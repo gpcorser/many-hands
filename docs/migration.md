@@ -1,106 +1,121 @@
-# Migration and deployment
+# Migration and release plan
 
-This moves the live single-community data into **one organization** and switches on the new rules and app. Nothing here has been run against production. Do it yourself, in this order.
+This moves the live single-community data into **one organization** and switches production to the new rules and app. Nothing here has been run against production. Every step is yours to run.
 
-> **Automatic deploys.** On a push or merge to `main`:
-> - `.github/workflows/deploy.yml` builds the app and **publishes it to GitHub Pages**.
-> - `.github/workflows/deploy-firestore-rules.yml` runs the rules tests and **deploys `firestore.rules`** whenever that file (or `firebase.json`, the rules tests, or the workflow) changes. This branch changes `firestore.rules`, so **merging it deploys the new rules immediately**.
->
-> The new rules hide every task, comment and issue that hasn't been migrated. **Run the migration (step 3) before merging (step 5).** If the order is reversed, nothing is lost, but members see empty screens until the migration runs.
+## 1. What deploys automatically
 
-## What the migration does
+| Trigger | Workflow | What it does |
+| --- | --- | --- |
+| Pull request to `main` | `ci.yml` | Tests and build only. **Never deploys.** |
+| Push/merge to `main` | `deploy.yml` | Builds the app and **publishes it to GitHub Pages** |
+| Push/merge to `main` that changes `firestore.rules`, `firebase.json`, `tests/firestore.rules.test.js` or that workflow | `deploy-firestore-rules.yml` | Runs the emulator tests, then **deploys `firestore.rules`** |
 
-| Legacy | Becomes |
+Merging this branch starts **both** deploy workflows at the same time. They are independent: either can finish first, and either can fail while the other succeeds. Merging is **not** atomic.
+
+## 2. What the migration changes
+
+| Collection | Change |
 | --- | --- |
-| each `members/{uid}` that isn't banned | `orgMembers/{org}_{uid}`: the owner you name becomes `owner`, console admins become `admin` (unless `--no-admins`), everyone else `member` |
-| each `issues/{id}` | `projects/{id}` (same id). A resolved issue becomes an archived project. |
-| issue owner, org owner | that project's `manager` |
-| every other member | `contributor` on every migrated project (`--project-access all`, the default: matches today's "everyone sees everything"), or nothing (`--project-access owners`) |
-| each `tasks/{id}` | same document, gains `orgId`, `projectId` (= old `issueId`), `priority: normal`, `assignedBy: null`, `followUpDate`, `updatedAt` |
-| each `comments/{id}` | same document, gains `orgId`, `projectId` |
+| `orgs/{orgId}` | **created**: one organization |
+| `orgMembers/{orgId}_{uid}` | **created**: one per member who isn't banned. Copies of name, email and phone go here. |
+| `projects/{issueId}` | **created**: one per issue, with the same id |
+| `projectMembers/{issueId}_{uid}` | **created**: managers (issue owner and org owner) plus contributors (everyone, with `--project-access all`) |
+| `tasks/{id}` | **fields added only**: `orgId`, `projectId`, `priority`, `assignedBy`, `updatedAt` |
+| `comments/{id}` | **fields added only**: `orgId`, `projectId` |
+| `members`, `issues`, `admins`, `bans`, `conversations` (+ messages) | **not touched** |
 
-Tasks whose issue was already deleted, and their comments, stay hidden (they were never visible). Legacy `issues` documents are not deleted. The new rules make them unreadable, and keeping them makes rollback possible.
+Nothing is deleted or overwritten. Fields the old app writes (title, description, status, assignee, due date, issue) are never written by the migration. So **an edit someone makes in the old app while the migration runs is never lost**. This is tested in "edits made in the old app between planning and writing are not overwritten".
 
-## 1. Rehearse on the emulator (no Firebase project needed)
+Records the old app *creates* after the migration has read the database (new tasks, issues, comments) aren't in that run. A **catch-up run** moves them after the new rules are live, when the old app can no longer create legacy-shaped records. A task deleted in the old app mid-run is skipped and reported, and everything else still migrates.
 
-```bash
-npm run emulators
+## 3. Every in-between state is safe
+
+Each combination below was checked against the emulator; the test that checks it is named in brackets.
+
+| State | Who sees it | Behavior | Secure? |
+| --- | --- | --- | --- |
+| **A.** Migrated data, **old rules**, old app (after the migration, before rules deploy) | Everyone | Reading works as today, and taking a task works. **Editing a migrated task or comment is refused** ("You don't have permission") because the old rules accept only the old shape. New tasks, issues and comments can still be created; the catch-up run moves them. [`release-gap.test.js`] | Same exposure as today: the old rules still let any signed-in account read all tasks. The new collections (including contact cards) are **not** readable through the old rules. |
+| **B.** **New app**, old rules (app deployed first, or the rules deploy failed) | Anyone who loads the new app | A full-screen "**Many Hands is being updated.** Your tasks are safe." with a Try again button. Nothing can be written. [checked in Chrome against the old rules] | Yes |
+| **C.** **Old app**, new rules (rules deployed first, the Pages deploy failed, or **an old cached PWA**) | Anyone still running the old version | Every read is refused, so it shows "Loading…" indefinitely. Its writes are refused. [`orgs.rules.test.js`: "the old app (cached PWA) can read nothing…"] | Yes: it can't read or change anything |
+| **D.** New app, new rules | Everyone | Normal | Yes |
+
+**Old cached PWA.** The version in production registers its service worker without any "reload when updated" hook. An installed or recently opened copy starts the old version once from its cache, which lands in state C, and downloads the new version in the background. **Closing and reopening the app (or pulling to refresh) fixes it.** This version adds automatic reload-on-update, so future releases won't need that.
+
+## 4. Backups
+
+| | Migration backup (automatic) | Full database backup (optional) |
+| --- | --- | --- |
+| Made by | `--apply`, before writing anything | `gcloud firestore export` (managed export) |
+| Covers | `members, issues, tasks, comments, admins, bans, orgs, orgMembers, projects, projectMembers`: **every collection the migration reads or changes** | Every collection and subcollection, including `conversations/*/messages`, `activity` and `invites` |
+| Doesn't cover | Conversations and messages, Firebase Auth accounts | Firebase Auth accounts |
+| Needs | Nothing extra | **Billing enabled** on the Firebase project and a Cloud Storage bucket (costs money; your decision) |
+| Restores | Through `--rollback` (tested on the emulator) | `gcloud firestore import` |
+| Where | `migration-backups/<time>-<project>/backup.json` and `report.json`. **`migration-backups/` is git-ignored.** The CLI refuses any other folder inside the repository. | Your bucket |
+
+Both kinds hold members' names, emails and phone numbers. Keep them private. Each run (the first run and each catch-up) writes its own backup folder.
+
+## 5. Controlled release sequence
+
+**Before the day:**
+1. Rehearse locally: `npm run preview:local` runs seed → migrate → app on the emulators (see `docs/local-preview.md`).
+2. Open the pull request and wait for CI to pass. Don't merge yet.
+3. Decide the destination organization, its id slug, the owner UID and `--project-access` (see section 8).
+4. Create a service-account key (Google Cloud console → IAM & Admin → Service accounts, role **Cloud Datastore User**). Save it **outside the repository**, for example `C:\keys\many-hands-prod.json`.
+5. Tell members: "Many Hands will be updated at TIME for about 15 minutes. Changes may fail during that time. Afterwards, close and reopen the app."
+
+**On the day.** Use a dedicated PowerShell window for production. Never set `FIRESTORE_EMULATOR_HOST` in it:
+
+```powershell
+$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\keys\many-hands-prod.json"
+$P = "many-hands-7ebea"
+$ORG = @("--project", $P, "--org-id", "alano-club", "--org-name", "Alano Club", "--owner-uid", "<OWNER UID>")
 ```
 
-In a second terminal (PowerShell: `$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"`):
+(The commands below call `node` directly, which passes "Alano Club" through intact. Checked in PowerShell.)
 
-```bash
-export FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
-npm run seed:emulator
-npm run migrate -- --project demo-many-hands --org-id alano-club --org-name "Alano Club" --owner-uid <Gina's UID printed above>
-npm run migrate -- --project demo-many-hands --org-id alano-club --org-name "Alano Club" --owner-uid <UID> --apply --confirm demo-many-hands
-```
+6. *(Optional)* Full backup: `gcloud firestore export gs://<bucket>/pre-orgs --project $P`
+7. Dry run. This only reads. Check the counts, warnings and skips: `node scripts/migrate-to-orgs.mjs @ORG`
+8. Migrate. This writes the backup, applies the changes and validates. Production is now in **state A**: `node scripts/migrate-to-orgs.mjs @ORG --apply --confirm $P`
+9. Merge the pull request. Watch both runs in **Actions**, "Deploy to GitHub Pages" and "Deploy Firestore rules". For a while you'll see state B or C, depending on which finishes first.
+   - **Rules workflow failed:** you're in state B. Fix it and re-run the workflow, or deploy by hand: `npx firebase login`, then `npx firebase deploy --only firestore:rules --project $P`.
+   - **Pages workflow failed:** you're in state C. Re-run the workflow from Actions.
+10. When both are green, run the catch-up. It moves records the old app created in step 8–9 and **never adds people**. Anyone who signed up in the meantime is listed, so you can invite them properly:
 
-Then run `npm run dev:emulator` and sign in as `gina@example.com` or `sam@example.com` (password `password123`).
+    ```powershell
+    node scripts/migrate-to-orgs.mjs @ORG --content-only
+    node scripts/migrate-to-orgs.mjs @ORG --content-only --apply --confirm $P
+    node scripts/migrate-to-orgs.mjs @ORG --validate
+    ```
 
-## 2. Back up production
+11. Check with two accounts on phones (`docs/manual-test-checklist.md`). If an installed app shows "Loading…", close and reopen it.
+12. Create the other organizations (for example *Meadow Lake Estates Homeowners Association* and *Corser Partners*) in the app: Projects → New organization.
+13. Delete or revoke the service-account key. Move the `migration-backups` folders somewhere private.
 
-The migration writes its own JSON backup before changing anything (step 3). Also take an independent backup if you can:
+## 6. Rollback
 
-- **Managed export** (needs billing enabled on the Firebase project. Don't enable it just for this):
-  `gcloud firestore export gs://<bucket>/pre-orgs-migration --project <project-id>`
-- **No billing:** the JSON backup from step 3 is your backup. Copy the folder somewhere private. It contains members' names, emails and phone numbers, so never commit it (`migration-backups/` is gitignored).
+Use rollback only if the new version can't be fixed forward.
 
-## 3. Run the migration against production
+1. Revert the merge on `main`. Both workflows redeploy the old app and the old rules (again in either order; while they're mismatched, people see "Loading…" or edits fail, but nothing is exposed).
+2. Undo the migration, **newest run first** (catch-up folders before the first run's folder):
 
-1. Find the owner's UID: Firebase console → **Authentication → Users** → copy the **User UID** of the account that should own the organization.
-2. Create a service-account key: Google Cloud console → **IAM & Admin → Service accounts** → a key with the **Cloud Datastore User** role. Save it **outside the repository**.
-3. Point the script at it (PowerShell: `$env:GOOGLE_APPLICATION_CREDENTIALS="C:\keys\many-hands.json"`):
-
-   ```bash
-   export GOOGLE_APPLICATION_CREDENTIALS=/path/outside/repo/key.json
+   ```powershell
+   node scripts/migrate-to-orgs.mjs --project $P --rollback migration-backups\<folder> --confirm $P
    ```
 
-4. Dry run. This reads only. Check the counts, warnings and skips:
+   The default mode, `undo`, removes only what the migration added and **keeps later edits**. It turns the new status *Waiting* back into *In progress*, because the old app doesn't know *Waiting*. It deletes the organization, projects and memberships that run created. `--rollback-mode exact` instead restores tasks and comments exactly as backed up, which **loses later edits**.
+3. Not undone: tasks, invitations, activity and organizations created in the new app. The old rules make them unreadable, and they're listed in the rollback output. The `orgId` that messaging added to conversations stays, which the old rules allow.
 
-   ```bash
-   npm run migrate -- --project <project-id> --org-id <slug, e.g. alano-club> --org-name "<Organization name>" --owner-uid <UID>
-   ```
+Rollback (both modes) and the CLI's backup → apply → rollback round trip are tested on the emulator (`tests/migration.test.js`).
 
-5. Apply. This writes a backup to `migration-backups/<timestamp>-<project-id>/`, migrates in batches, then validates:
+## 7. What the migration does with roles
 
-   ```bash
-   npm run migrate -- --project <project-id> --org-id <slug> --org-name "<Organization name>" --owner-uid <UID> --apply --confirm <project-id>
-   ```
+- The owner UID you give becomes the org `owner`. Console admins (`admins/{uid}`) become org `admin`, unless you pass `--no-admins`. Everyone else becomes `member`. Banned people are left out.
+- `--project-access all` (the default) makes everyone a contributor on every migrated project, matching today's "everyone sees everything". `--project-access owners` gives access only to issue owners and the org owner; you then add people per project.
 
-6. Validate again any time:
+## 8. Decisions needed before release
 
-   ```bash
-   npm run migrate -- --project <project-id> --org-id <slug> --org-name "<Organization name>" --owner-uid <UID> --validate
-   ```
-
-Re-running is safe: documents that already exist are left alone, and a second run plans zero writes.
-
-Create the other organizations (for example *Meadow Lake Estates Homeowners Association* and *Corser Partners*) **in the app** after deploying (Projects → New organization). Only the existing community data needs the script.
-
-## 4. Optional: check before merging
-
-Open a pull request. CI runs unit tests, the build, the rules and migration tests, and the UI tests. CI never deploys.
-
-## 5. Deploy
-
-Merge the pull request into `main`. Both workflows above run automatically. To deploy rules by hand instead: `npx firebase deploy --only firestore:rules --project <project-id>`.
-
-No Firestore composite indexes are required: every query uses only equality filters. If the browser console ever shows a "requires an index" link, open it and create the index.
-
-Firebase Authentication must still have **Email/Password** enabled. Email verification uses Firebase's built-in email template (Authentication → Templates). No paid service is involved.
-
-## 6. Check with two accounts
-
-Follow `docs/manual-test-checklist.md`, section "Two-account phone check".
-
-## Rollback
-
-1. Revert the merge on `main` (this redeploys the previous app and the previous `firestore.rules` through the same workflows), or deploy the old rules by hand from the previous commit.
-2. Restore tasks and comments exactly as they were, and delete the documents the migration created:
-
-   ```bash
-   npm run migrate -- --project <project-id> --rollback migration-backups/<folder> --confirm <project-id>
-   ```
-
-Rollback deletes only the documents listed in that run's `report.json`. Organizations, projects and tasks that people created in the new app after the migration are not deleted. Review them in the console. With the old rules in place, new-format tasks are readable by everyone in the old app, but the old app can't edit them.
+- Which organization receives the existing community, and its id slug (for example `alano-club`).
+- Which account owns it. The owner UID is in Firebase console → Authentication → Users.
+- `--project-access all` or `owners`, and whether console admins should become org administrators.
+- Whether to enable billing for a full managed export, or rely on the migration backup alone.
+- The update time to announce to members.

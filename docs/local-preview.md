@@ -1,0 +1,62 @@
+# Local preview on Windows (PowerShell)
+
+Everything here runs on your computer against the **Firebase emulators**. It never touches the real Firebase project and needs no credentials.
+
+## One-time setup
+
+1. **Java 21 or newer** (the Firestore emulator needs it). Check in PowerShell:
+
+   ```powershell
+   java -version
+   ```
+
+   If it says "not recognized", or a version below 21, install a permanent copy:
+
+   ```powershell
+   winget install EclipseAdoptium.Temurin.21.JDK
+   ```
+
+   Then **close PowerShell and open a new window** so it picks up the new `PATH`, and check `java -version` again. (Android Studio's built-in Java 17 is too old, and it isn't on `PATH` anyway.)
+
+2. Install the project's packages, in the `many-hands` folder:
+
+   ```powershell
+   npm install
+   ```
+
+## Preview
+
+```powershell
+npm run preview:local
+```
+
+This checks Java, starts the emulators, loads sample data **in the old single-community format**, runs the real migration script on it, and starts the app. When it prints **Ready**, open <http://localhost:5173/many-hands/>.
+
+| Sign in as | Password | Role |
+| --- | --- | --- |
+| `gina@example.com` | `password123` | owner of "Alano Club" |
+| `sam@example.com` | `password123` | member |
+
+You can sign up more accounts; they exist only until you stop. To confirm an email in the emulator (needed to accept an invitation), open <http://127.0.0.1:9099/emulator/v1/projects/demo-many-hands/oobCodes>, copy the `oobLink` for that address into the browser, then tap **I've confirmed it** in the app.
+
+Press **Ctrl+C** to stop. If you close the window instead and port 8080 or 5173 is busy next time, sign out of Windows or end the leftover `java`/`node` processes in Task Manager.
+
+For a phone on the same Wi-Fi, run `npx vite --mode emulator --host` in the preview's place instead. Note that the emulators only listen on this computer, so a phone can load the app but can't sign in. Real-phone testing needs a deployed build.
+
+## Keeping emulator and production apart
+
+| | Emulator (preview, tests) | Production |
+| --- | --- | --- |
+| Project id | `demo-many-hands` (a `demo-` id can only ever reach emulators) | `many-hands-7ebea` |
+| Credentials | **none** | `GOOGLE_APPLICATION_CREDENTIALS` = path to a service-account key kept **outside** the repository |
+| Switch | `FIRESTORE_EMULATOR_HOST` is set (`preview:local` and the test scripts set it themselves) | `FIRESTORE_EMULATOR_HOST` must **not** be set |
+
+The migration script refuses a `demo-` project without the emulator, refuses a real project while `FIRESTORE_EMULATOR_HOST` is set, and refuses production without a key. `preview:local` removes `GOOGLE_APPLICATION_CREDENTIALS` from what it runs. Use a separate PowerShell window for production work and close it afterwards, so variables never carry over.
+
+## Tests
+
+```powershell
+npm test             # unit tests, no Java needed
+npm run test:rules   # rules, chat, migration and release-gap tests (emulator)
+npm run test:e2e     # browser tests; first run once: npx playwright install chromium
+```

@@ -96,7 +96,7 @@ The emulator tests need Java 21 or newer. The first run downloads the emulator.
 ```bash
 npm install
 npm test             # unit tests (no emulator)
-npm run test:rules   # Firestore rules + migration tests (Firestore emulator)
+npm run test:rules   # rules, chat, migration and release-gap tests (Firestore emulator)
 npm run test:e2e     # UI tests in Chromium at phone and desktop sizes (Auth + Firestore emulators)
 ```
 
@@ -104,7 +104,9 @@ For `test:e2e`, install a browser once with `npx playwright install chromium`, o
 
 ## Run it locally
 
-No Firebase project is needed for this. Start the emulators in one terminal:
+Simplest (Windows, macOS or Linux): `npm run preview:local`. It checks Java, then runs the emulators with sample data, the migration and the app in one go. Step by step for Windows: [docs/local-preview.md](docs/local-preview.md).
+
+To run the pieces yourself (no Firebase project needed): Start the emulators in one terminal:
 
 ```bash
 npm run emulators
@@ -152,10 +154,10 @@ The UI expects the database owner to add:
 
 | Path | Fields |
 | --- | --- |
-| `conversations/{conversationId}` | `participantIds` (two sorted member UIDs), `createdAt`, `updatedAt`, `lastMessage`, `lastMessageId`, `lastSenderId` |
+| `conversations/{conversationId}` | `participantIds` (two sorted member UIDs), `orgId` (an organization both belong to), `createdAt`, `updatedAt`, `lastMessage`, `lastMessageId`, `lastSenderId` |
 | `conversations/{conversationId}/messages/{messageId}` | `senderId`, `text` (1–2000 characters), `createdAt` |
 
-`conversationId` is the two participant UIDs sorted lexically, URI-encoded (with `~` encoded as `%7E`), then joined with `~`. The database rules must restrict reads to active participants, validate participants and sender identity, make message documents immutable, and require each message creation and conversation-summary update to happen atomically. Until those collections and rules exist, the in-app chat UI will not be able to read or send messages.
+Messages can only be sent between people who currently share the conversation's organization. Sending may re-link a conversation to another organization they share. Conversations created before `orgId` existed stay readable and are linked on their next message. If the two people no longer share any organization, the history stays readable but nothing new can be sent. `conversationId` is the two participant UIDs sorted lexically, URI-encoded (with `~` encoded as `%7E`), then joined with `~`. The database rules must restrict reads to active participants, validate participants and sender identity, make message documents immutable, and require each message creation and conversation-summary update to happen atomically. Until those collections and rules exist, the in-app chat UI will not be able to read or send messages.
 
 ## Known limitations
 

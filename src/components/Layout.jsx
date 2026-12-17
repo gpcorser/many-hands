@@ -24,7 +24,7 @@ export default function Layout() {
   const { dark, toggle } = useTheme();
   const links = isAdmin ? [...LINKS, ADMIN_LINK] : LINKS;
   const phoneCount = links.filter((l) => !l.desktopOnly).length;
-  const { loading } = useData();
+  const { loading, updating } = useData();
   const online = useOnline();
   const { pathname } = useLocation();
 
@@ -68,10 +68,21 @@ export default function Layout() {
             You're offline. What you've already seen is saved on this device.
           </div>
         )}
-        {loading ? <Loading /> : <Outlet />}
+        {updating ? <Updating /> : loading ? <Loading /> : <Outlet />}
       </main>
       {!loading && <AssistantMount />}
     </div>
+  );
+}
+
+// Shown when this version of the app is newer than the database's security rules (during a release).
+function Updating() {
+  return (
+    <section className="page-head" role="status">
+      <h1 className="page-title">Many Hands is being updated.</h1>
+      <p className="muted">Your tasks are safe. Please try again in a few minutes.</p>
+      <button type="button" className="pill" onClick={() => window.location.reload()}>Try again</button>
+    </section>
   );
 }
 

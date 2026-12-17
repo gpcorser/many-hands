@@ -37,7 +37,7 @@ I also captured screenshots of every screen at 320, 390 and 1280px wide in light
 - **No notifications of any kind.** "Need help" is only visible in the app.
 - **Many Hands sends no invitation email.** The inviter copies a link. The invitee must verify their email (Firebase's built-in verification email).
 - **Owner transfer and organization deletion are not built.** Projects are archived, never deleted.
-- **Private messages** still allow a conversation between any two registered uids if someone knows the other uid. The app only reveals uids to people who share an organization. Tying conversations to a shared org would need a schema change to the chat contract.
+- ~~Private messages were not tied to a shared organization.~~ Fixed in the release-safety review below.
 - **Activity is written by the client** in the same batch as the change. The rules make it append-only and written as yourself, but a member could add a misleading note in their own name. It is a shared log, not a tamper-proof audit trail.
 - **Org owners and admins can see project names** (not tasks) for private projects in their organization, so they can manage them. Joining a project to see its tasks is visible on its member list.
 - **The `COMMUNITY_NAME` constant** in `src/firebase.config.js` is no longer used.
@@ -45,3 +45,27 @@ I also captured screenshots of every screen at 320, 390 and 1280px wide in light
 
 ### Environment notes for students
 The Firestore emulator needs **Java 21+**. On this machine, a portable JDK 21 was unzipped and put on `PATH` for the session only. Playwright can use the bundled Chromium (`npx playwright install chromium`) or an installed Chrome (`PW_CHANNEL=chrome`).
+
+## 2026-12-17 (later): Release-safety review
+
+Reviewed before any production migration or deployment. Nothing was pushed, merged or deployed.
+
+### Findings and fixes
+1. **The migration could overwrite a due date.** The first version rewrote `dueDate`/`followUpDate` from the copy it had read moments earlier. If someone changed a due date in the old app during the run, that change would have been lost. Now the migration writes only fields the old app never touches.
+2. **Records created in the old app after the migration started** would have stayed hidden after go-live. Added a `--content-only` catch-up run for after the rules deploy. It deliberately never adds people, because anyone who signed up in the gap must be invited, not swept in.
+3. **A task deleted mid-run** made a whole batch fail. Failed batches are now retried one write at a time, and missing documents are skipped and reported.
+4. **Rollback lost later edits.** It restored the whole backup. The default rollback (`undo`) now removes only what the migration added, and maps the new status *Waiting* to *In progress* so the old app can edit those tasks again. `exact` mode is still available.
+5. **Deploy order.** The two deploy workflows are independent. Each mixed state was tested: old rules + migrated data (`tests/release-gap.test.js`, loading a copy of the old rules in `tests/fixtures/`), and old app + new rules. The new app with the old rules was checked in Chrome, after adding a "being updated" screen instead of an empty first-run screen.
+6. **Old cached PWA.** The production build registers its service worker with no reload hook, which I confirmed by building `main`. One "close and reopen" is needed this time. From this version on, `registerSW({ immediate: true })` reloads onto new versions.
+7. **Private messages.** No contact details could leak, but anyone holding a uid could message without a shared organization, and could probe whether two others had talked. Conversations now carry an `orgId` that both people must currently share. Old conversations are preserved and re-linked on their next message (or become read-only).
+8. **Credential separation.** The migration CLI refuses `demo-` projects without the emulator, real projects with the emulator set, production without a key, and backup folders inside the repo other than the ignored `migration-backups/`.
+9. **One-command preview** (`npm run preview:local`) with a Java check. While testing it, I found the check reported Java missing when it was installed, because `java -version` prints to stderr. Fixed.
+
+### Tests after the review
+| Suite | Result |
+| --- | --- |
+| `npm test` | 62 passed |
+| `npm run test:rules` (now including chat, migration with CLI round trip, and release-gap under the old rules) | 95 passed |
+| `npm run test:e2e` | 6 passed (now includes messaging and the removal → read-only check) |
+| `npm run build` | succeeded |
+| `npm run preview:local` | started, seeded, migrated, served the app (HTTP 200) |

@@ -541,16 +541,26 @@ service cloud.firestore {
         && uid() in resource.data.participantIds;
     }
 
+    // Messaging is only for people who currently share an organization. A conversation records which
+    // one; if they stop sharing it, past messages stay readable but nothing new can be sent until the
+    // conversation is linked to another organization they both belong to.
+    function bothInOrg(orgId, ids) {
+      return orgId is string
+        && exists(orgMemberPath(orgId, ids[0]))
+        && exists(orgMemberPath(orgId, ids[1]));
+    }
+
     function validConversationCreate() {
       return incoming().keys().hasAll([
-          'participantIds', 'createdAt', 'updatedAt',
+          'participantIds', 'orgId', 'createdAt', 'updatedAt',
           'lastMessage', 'lastMessageId', 'lastSenderId'
         ])
         && incoming().keys().hasOnly([
-          'participantIds', 'createdAt', 'updatedAt',
+          'participantIds', 'orgId', 'createdAt', 'updatedAt',
           'lastMessage', 'lastMessageId', 'lastSenderId'
         ])
         && validParticipants(incoming().participantIds)
+        && bothInOrg(incoming().orgId, incoming().participantIds)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().lastMessage == ''
@@ -559,9 +569,10 @@ service cloud.firestore {
     }
 
     match /conversations/{conversationId} {
-      // The client transaction must read a missing document before creating it.
-      // Missing docs contain no private data; existing docs stay participant-only.
+      // The client transaction must read a missing document before creating it. Only someone whose
+      // uid is part of the id may check, so nobody can probe whether two other people have talked.
       allow get: if (active()
+          && uid() in conversationId.split('~')
           && !exists(/databases/$(database)/documents/conversations/$(conversationId)))
         || isParticipant();
       allow list: if isParticipant();
@@ -569,12 +580,15 @@ service cloud.firestore {
       allow create: if active()
         && validConversationCreate();
 
+      // Sending a message updates the summary. It may also (re)link the conversation to an
+      // organization both people currently share; it must end up linked to one.
       allow update: if isParticipant()
         && incoming().diff(existing()).affectedKeys()
           .hasOnly([
             'updatedAt', 'lastMessage',
-            'lastMessageId', 'lastSenderId'
+            'lastMessageId', 'lastSenderId', 'orgId'
           ])
+        && bothInOrg(incoming().orgId, existing().participantIds)
         && incoming().updatedAt == request.time
         && incoming().lastSenderId == uid()
         && incoming().lastMessage is string
@@ -611,6 +625,9 @@ service cloud.firestore {
         allow read: if canAccessConversation();
 
         allow create: if canAccessConversation()
+          && bothInOrg(getAfter(
+            /databases/$(database)/documents/conversations/$(conversationId)
+          ).data.get('orgId', null), parentConversation().participantIds)
           && hasExactly(['senderId', 'text', 'createdAt'])
           && incoming().senderId == uid()
           && isText(incoming().text, 1, 2000)

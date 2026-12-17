@@ -64,7 +64,8 @@ export default function Person() {
   const hasPhone = phoneDigits(person.phone).length === 10;
   const view = personView(tasks, uid, memberId);
   const shared = person.orgIds.map((id) => orgById.get(id)?.name).filter(Boolean).join(', ');
-  const message = () => run(async () => navigate(`/messages/${await openConversation(uid, memberId)}`));
+  // person.orgIds are organizations we both belong to (that's how this card is visible at all).
+  const message = () => run(async () => navigate(`/messages/${await openConversation(uid, memberId, person.orgIds[0])}`));
 
   return (
     <>

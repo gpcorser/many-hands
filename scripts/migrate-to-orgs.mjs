@@ -6,13 +6,19 @@
 //     node scripts/migrate-to-orgs.mjs --project <firebase-project-id> --org-id alano-club --org-name "Alano Club" --owner-uid <UID>
 //   Apply (writes a backup first, then migrates, then validates):
 //     ... same flags ... --apply --confirm <firebase-project-id>
+//   Catch-up after the new rules are live (moves stragglers, never adds people):  ... --content-only --apply --confirm <id>
 //   Validate only:        ... --validate
-//   Roll back:            node scripts/migrate-to-orgs.mjs --project <id> --rollback migration-backups/<folder> --confirm <id>
+//   Roll back one run:    node scripts/migrate-to-orgs.mjs --project <id> --rollback migration-backups/<folder> --confirm <id>
+//                         (add --rollback-mode exact to restore tasks/comments byte-for-byte, losing later edits)
+//
+// Emulator vs production is decided ONLY by FIRESTORE_EMULATOR_HOST, and the two are kept apart:
+//   - a "demo-" project id is refused unless FIRESTORE_EMULATOR_HOST is set;
+//   - a real project id is refused while FIRESTORE_EMULATOR_HOST is set.
 //
 // Credentials: against the emulator set FIRESTORE_EMULATOR_HOST=127.0.0.1:8080. Against a real project,
 // set GOOGLE_APPLICATION_CREDENTIALS to a service-account key file kept OUTSIDE this repository.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore';
@@ -28,6 +34,8 @@ const { values: args } = parseArgs({
     'owner-uid': { type: 'string' },
     'project-access': { type: 'string', default: 'all' },
     'no-admins': { type: 'boolean', default: false },
+    'content-only': { type: 'boolean', default: false },
+    'rollback-mode': { type: 'string', default: 'undo' },
     apply: { type: 'boolean', default: false },
     validate: { type: 'boolean', default: false },
     rollback: { type: 'string' },
@@ -43,11 +51,18 @@ const fail = (message) => {
 
 if (!args.project) fail('--project <firebase-project-id> is required.');
 const emulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const demo = args.project.startsWith('demo-');
+if (demo && !emulator) fail(`"${args.project}" is an emulator-only project id, but FIRESTORE_EMULATOR_HOST isn't set. Start the emulators and set it (see docs/local-preview.md).`);
+if (!demo && emulator) fail(`FIRESTORE_EMULATOR_HOST is set (${process.env.FIRESTORE_EMULATOR_HOST}) but "${args.project}" is a real project id. Use a separate terminal without FIRESTORE_EMULATOR_HOST for production.`);
+if (emulator && process.env.GOOGLE_APPLICATION_CREDENTIALS) console.log('Note: GOOGLE_APPLICATION_CREDENTIALS is ignored while using the emulator.');
+if (!emulator && !process.env.GOOGLE_APPLICATION_CREDENTIALS) fail('Production needs GOOGLE_APPLICATION_CREDENTIALS pointing at a service-account key stored outside this repository.');
+if (!['undo', 'exact'].includes(args['rollback-mode'])) fail('--rollback-mode must be "undo" or "exact".');
 const writing = args.apply || args.rollback;
 if (writing && args.confirm !== args.project) {
   fail(`Writing needs --confirm ${args.project} (the project id again), so a copy-pasted command can't hit the wrong database.`);
 }
 
+// On the emulator, no credentials are used at all.
 initializeApp(emulator ? { projectId: args.project } : { projectId: args.project, credential: applicationDefault() });
 const db = getFirestore();
 console.log(`Firestore: ${emulator ? `EMULATOR at ${process.env.FIRESTORE_EMULATOR_HOST}` : `REAL project ${args.project}`}`);
@@ -72,6 +87,7 @@ const store = {
     await batch.commit();
   },
   serverTimestamp: () => FieldValue.serverTimestamp(),
+  deleteField: () => FieldValue.delete(),
 };
 
 const isTs = (v) => v instanceof Timestamp;
@@ -82,6 +98,7 @@ const options = {
   ownerUid: args['owner-uid'],
   projectAccess: args['project-access'],
   adminsAsOrgAdmins: !args['no-admins'],
+  contentOnly: args['content-only'],
 };
 
 function printReport(report, writes) {
@@ -96,10 +113,11 @@ function printReport(report, writes) {
 if (args.rollback) {
   const backup = fromJSONSafe(JSON.parse(readFileSync(join(args.rollback, 'backup.json'), 'utf8')), makeTs);
   const report = JSON.parse(readFileSync(join(args.rollback, 'report.json'), 'utf8'));
-  const writes = planRollback(backup, report);
-  console.log(`Rolling back ${writes.length} writes from ${args.rollback} …`);
-  await applyPlan(store, writes);
-  console.log('Rollback complete. Tasks and comments are as they were; migration-created documents are deleted.');
+  const { writes, notes } = await planRollback(store, backup, report, { mode: args['rollback-mode'] });
+  console.log(`Rolling back (${args['rollback-mode']}) ${writes.length} writes from ${args.rollback} …`);
+  const { applied, missing } = await applyPlan(store, writes);
+  console.log(`Rollback complete: ${applied} writes.${missing.length ? ` ${missing.length} documents no longer existed: ${missing.join(', ')}` : ''}`);
+  notes.forEach((n) => console.log(`Note: ${n}`));
   console.log('Remember to redeploy the PREVIOUS firestore.rules and app build too (see docs/migration.md).');
   process.exit(0);
 }
@@ -121,6 +139,14 @@ if (!args.apply) {
   process.exit(0);
 }
 
+// Backups hold members' contact details. Inside this repository they may only go in the git-ignored
+// migration-backups/ folder; anywhere outside the repository is fine.
+const backupRoot = resolve(args['backup-dir']);
+const repoRoot = resolve('.');
+const insideRepo = backupRoot === repoRoot || backupRoot.startsWith(repoRoot + sep);
+if (insideRepo && !(backupRoot + sep).startsWith(resolve('migration-backups') + sep)) {
+  fail(`--backup-dir ${args['backup-dir']} is inside the repository but not in migration-backups/, so it could be committed. Use migration-backups/ or a folder outside the repository.`);
+}
 const folder = join(args['backup-dir'], `${new Date().toISOString().replace(/[:.]/g, '-')}-${args.project}`);
 mkdirSync(folder, { recursive: true });
 const backup = await takeBackup(store);
@@ -128,8 +154,13 @@ writeFileSync(join(folder, 'backup.json'), JSON.stringify(toJSONSafe(backup, isT
 writeFileSync(join(folder, 'report.json'), JSON.stringify(report, null, 1));
 console.log(`\nBackup written to ${folder} (contains member contact details: keep it private, never commit it).`);
 
-await applyPlan(store, writes);
-console.log(`Applied ${writes.length} writes.`);
+const { applied, missing } = await applyPlan(store, writes);
+console.log(`Applied ${applied} writes.`);
+if (missing.length) {
+  console.log(`${missing.length} document(s) were deleted by someone during the run and were skipped: ${missing.join(', ')}`);
+  report.deletedDuringRun = missing;
+  writeFileSync(join(folder, 'report.json'), JSON.stringify(report, null, 1));
+}
 const after = await validateMigration(store, options);
 console.log(after.length ? `\nValidation found ${after.length} problem(s):\n  - ${after.join('\n  - ')}` : '\nValidation passed.');
 process.exit(after.length ? 1 : 0);

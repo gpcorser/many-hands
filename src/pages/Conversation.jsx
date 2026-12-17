@@ -11,7 +11,7 @@ import { MAX_CHAT_MESSAGE_LENGTH } from '../lib/chat-contract.js';
 export default function Conversation() {
   const { conversationId } = useParams();
   const { user } = useAuth();
-  const { nameOf } = useData();
+  const { nameOf, personById } = useData();
   const [conversation, setConversation] = useState(undefined);
   const [messages, setMessages] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -41,10 +41,14 @@ export default function Conversation() {
 
   const otherId = conversation?.participantIds?.find((id) => id !== user.uid);
   const otherName = otherId ? nameOf(otherId) : 'Community member';
+  // Messages can only be sent while you share an organization. Keep the conversation's own org if it
+  // still applies; otherwise use another one you share (the rules re-check this).
+  const shared = (otherId && personById.get(otherId)?.orgIds) || [];
+  const sendOrgId = shared.includes(conversation?.orgId) ? conversation.orgId : shared[0];
   const post = (event) => {
     event.preventDefault();
     run(async () => {
-      await sendChatMessage(conversationId, user.uid, draft);
+      await sendChatMessage(conversationId, user.uid, draft, sendOrgId);
       setDraft('');
     });
   };
@@ -98,6 +102,11 @@ export default function Conversation() {
             )}
             <div ref={endRef} />
           </div>
+          {conversation && !sendOrgId ? (
+            <p className="note-box" role="status">
+              You and {otherName} no longer share an organization, so you can't send new messages. Earlier messages are kept here.
+            </p>
+          ) : (
           <form className="chat-compose" aria-label="Send a message" onSubmit={post}>
             <label className="sr-only" htmlFor="chat-draft">Message</label>
             <textarea
@@ -112,6 +121,7 @@ export default function Conversation() {
             />
             <button type="submit" className="pill" disabled={busy || !conversation || !draft.trim()}>Send</button>
           </form>
+          )}
           <ErrorNote>{error}</ErrorNote>
         </div>
       </section>

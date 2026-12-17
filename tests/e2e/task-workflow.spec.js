@@ -124,6 +124,27 @@ test('an invited person joins only after verifying their email, and sees only th
   await guest.goto('./#/');
   await expect(guest.getByText('Private task')).toHaveCount(0);
   await expect(guest.getByRole('link', { name: 'Bake cookies' })).toBeVisible();
+
+  // People who share an organization can message each other.
+  await guest.goto('./#/people');
+  await guest.getByRole('link', { name: /Olive Owner/ }).click();
+  await guest.getByRole('button', { name: 'Message' }).click();
+  await guest.getByLabel('Message', { exact: true }).fill('Hi Olive, cookies are on me.');
+  await guest.getByRole('button', { name: 'Send' }).click();
+  await expect(guest.getByText('Hi Olive, cookies are on me.')).toBeVisible();
+  const conversationUrl = guest.url();
+
+  // Once removed from the organization, the history stays but nothing new can be sent.
+  await owner.goto('./#/org');
+  const guestRow = owner.getByRole('listitem').filter({ hasText: 'Gus Guest' });
+  await guestRow.getByRole('button', { name: 'Remove' }).click();
+  await guestRow.getByRole('button', { name: 'Remove' }).click();
+  await expect(owner.getByText('Gus Guest')).toHaveCount(0);
+  await guest.goto('./#/');
+  await guest.goto(conversationUrl.replace(/^.*#/, './#'));
+  await expect(guest.getByText('Hi Olive, cookies are on me.')).toBeVisible();
+  await expect(guest.getByText("no longer share an organization")).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Send' })).toHaveCount(0);
 });
 
 test('on a shared device, logging out wipes the offline copy before the next person signs in', async ({ page }) => {

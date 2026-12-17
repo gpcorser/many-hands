@@ -14,7 +14,12 @@
 //   get(path)                   -> data | null
 //   commit(writes)              -> writes = [{ type: 'set' | 'update' | 'delete', path, data }]
 //   serverTimestamp()           -> a server-timestamp sentinel for this SDK
+//   deleteField()               -> a delete-this-field sentinel for this SDK (used by rollback)
 // }
+//
+// Running while the OLD app is still live: task and comment writes only ADD fields the old app never
+// writes, so nothing a person changes in the old app during the run is overwritten. Records the old app
+// creates after the run are picked up by a catch-up run (--content-only) after the new rules are live.
 
 export const MIGRATION_VERSION = 1;
 const ID = /^[A-Za-z0-9-]{3,64}$/;
@@ -47,7 +52,7 @@ async function readSnapshot(store, orgId) {
  * Returns { writes, report } where report explains counts, skips and warnings in plain language.
  */
 export async function planMigration(store, options) {
-  const { orgId, orgName, ownerUid, projectAccess = 'all', adminsAsOrgAdmins = true } = options;
+  const { orgId, orgName, ownerUid, projectAccess = 'all', adminsAsOrgAdmins = true, contentOnly = false } = options;
   const problems = checkOptions(options);
   if (problems.length) throw new Error(problems.join('\n'));
 
@@ -59,7 +64,15 @@ export async function planMigration(store, options) {
 
   const banned = new Set(snap.bans.map((b) => b.id));
   const adminIds = new Set(snap.admins.map((a) => a.id));
-  const people = snap.members.filter((m) => !banned.has(m.id));
+  // Content-only (catch-up) runs never add people: anyone who signed up after the first run must be
+  // invited properly, rather than being swept into the organization automatically.
+  const alreadyIn = new Set((await store.list('orgMembers')).map(({ data }) => data).filter((m) => m.orgId === orgId).map((m) => m.uid));
+  const people = snap.members.filter((m) => !banned.has(m.id) && (!contentOnly || alreadyIn.has(m.id)));
+  if (contentOnly) {
+    for (const m of snap.members) {
+      if (!banned.has(m.id) && !alreadyIn.has(m.id)) report.skipped.push(`Member ${m.id} (${m.email || 'no email'}) is not in ${orgId} and was not added (content-only run). Invite them if they belong.`);
+    }
+  }
   const memberIds = new Set(people.map((m) => m.id));
   if (!memberIds.has(ownerUid)) {
     throw new Error(`The owner UID ${ownerUid} has no profile in members/. Pick the UID of an existing, non-removed member.`);
@@ -158,13 +171,13 @@ export async function planMigration(store, options) {
       report.warnings.push(`tasks/${t.id} is assigned to ${t.assigneeId}, who is not a current member. A project manager can reassign it.`);
     }
     if (!STATUSES.includes(t.status)) report.warnings.push(`tasks/${t.id} has unknown status "${t.status}"; it will need editing by a manager.`);
+    // Only fields the old app never writes, so a concurrent edit in the old app can't be overwritten.
+    // dueDate and followUpDate are optional in the new rules and are deliberately left untouched.
     const patch = {
       orgId,
       projectId: t.issueId,
       priority: PRIORITIES.includes(t.priority) ? t.priority : 'normal',
       assignedBy: t.assignedBy ?? null,
-      dueDate: t.dueDate ?? null,
-      followUpDate: t.followUpDate ?? null,
       updatedAt: t.updatedAt || t.createdAt || now,
     };
     writes.push({ type: 'update', path: `tasks/${t.id}`, data: patch });
@@ -185,10 +198,35 @@ export async function planMigration(store, options) {
   return { writes, report, snapshot: snap };
 }
 
-/** Applies a plan in batches of at most 400 writes. */
+const isNotFound = (e) => e?.code === 5 || e?.code === 'not-found' || /NOT_FOUND|No document to update/i.test(e?.message || '');
+
+/**
+ * Applies a plan in batches of at most 400 writes. If a batch fails (typically because someone deleted
+ * a task in the old app mid-run), its writes are retried one at a time; updates to documents that no
+ * longer exist are skipped and reported. Any other failure stops the run (re-running is safe).
+ * Returns { applied, missing: [paths] }.
+ */
 export async function applyPlan(store, writes) {
-  for (let i = 0; i < writes.length; i += 400) await store.commit(writes.slice(i, i + 400));
-  return writes.length;
+  let applied = 0;
+  const missing = [];
+  for (let i = 0; i < writes.length; i += 400) {
+    const chunk = writes.slice(i, i + 400);
+    try {
+      await store.commit(chunk);
+      applied += chunk.length;
+    } catch (batchError) {
+      for (const w of chunk) {
+        try {
+          await store.commit([w]);
+          applied += 1;
+        } catch (e) {
+          if (w.type === 'update' && isNotFound(e)) missing.push(w.path);
+          else throw e;
+        }
+      }
+    }
+  }
+  return { applied, missing };
 }
 
 /**
@@ -207,8 +245,9 @@ export async function validateMigration(store, { orgId, ownerUid }) {
   const inOrg = orgMembers.filter((m) => m.orgId === orgId);
   const orgUids = new Set(inOrg.map((m) => m.uid));
   if (!inOrg.some((m) => m.uid === ownerUid && m.role === 'owner')) problems.push('The owner has no owner membership.');
-  const banned = new Set(bans.map((b) => b.id));
-  for (const m of members) if (!banned.has(m.id) && !orgUids.has(m.id)) problems.push(`Member ${m.id} has no membership in ${orgId}.`);
+  // Members who signed up after the first run are intentionally NOT added by catch-up runs, so a
+  // profile without a membership is not a problem here. (See the dry-run report for who they are.)
+  void members; void bans;
 
   const projectById = new Map(projects.filter((p) => p.orgId === orgId).map((p) => [p.id, p]));
   for (const i of issues) if (!projectById.has(i.id)) problems.push(`Issue ${i.id} has no matching project.`);
@@ -258,18 +297,61 @@ export async function takeBackup(store) {
   return out;
 }
 
+const ADDED_TASK_FIELDS = ['orgId', 'projectId', 'priority', 'assignedBy', 'followUpDate', 'updatedAt'];
+const ADDED_COMMENT_FIELDS = ['orgId', 'projectId'];
+
 /**
- * Puts tasks and comments back exactly as backed up, and deletes the documents the migration created
- * (listed in its report). Documents created later by people using the new app are reported, not deleted.
+ * Plans a rollback of one migration run.
+ *
+ * mode 'undo' (default): removes only what the migration added (and new-app fields the old app would
+ * reject), so edits people made to titles, status, assignees or comments after the migration are kept.
+ *   - legacy tasks: the added fields are deleted; status 'waiting' (new) becomes 'doing'
+ *   - comments on those tasks: orgId/projectId deleted
+ *   - documents the run created (report.created) are deleted
+ * mode 'exact': puts every backed-up task and comment back exactly as it was (later edits are lost),
+ *   then deletes the created documents.
+ * Documents created in the new app after the migration are never deleted; they are counted in `notes`.
+ * Returns { writes, notes }.
  */
-export function planRollback(backup, report) {
+export async function planRollback(store, backup, report, { mode = 'undo' } = {}) {
   const writes = [];
-  for (const name of ['tasks', 'comments']) {
-    for (const { id, data } of backup.collections[name] || []) writes.push({ type: 'set', path: `${name}/${id}`, data });
+  const notes = [];
+  const del = store.deleteField();
+  const backedUp = (name) => new Map((backup.collections[name] || []).map(({ id, data }) => [id, data]));
+  const oldTasks = backedUp('tasks');
+  const oldComments = backedUp('comments');
+
+  if (mode === 'exact') {
+    for (const [id, data] of oldTasks) writes.push({ type: 'set', path: `tasks/${id}`, data });
+    for (const [id, data] of oldComments) writes.push({ type: 'set', path: `comments/${id}`, data });
+  } else {
+    const legacyTaskIds = new Set([...oldTasks].filter(([, d]) => !d.orgId).map(([id]) => id));
+    let newerTasks = 0;
+    for (const { id, data } of await store.list('tasks')) {
+      if (!legacyTaskIds.has(id)) {
+        if (data.orgId === report.orgId) newerTasks += 1;
+        continue;
+      }
+      const original = oldTasks.get(id);
+      const patch = {};
+      for (const f of ADDED_TASK_FIELDS) if (f in data && !(f in original)) patch[f] = del;
+      if (data.status === 'waiting') patch.status = 'doing';
+      if (Object.keys(patch).length) writes.push({ type: 'update', path: `tasks/${id}`, data: patch });
+    }
+    for (const { id, data } of await store.list('comments')) {
+      if (!legacyTaskIds.has(data.taskId)) continue;
+      const original = oldComments.get(id) || {};
+      const patch = {};
+      for (const f of ADDED_COMMENT_FIELDS) if (f in data && !(f in original)) patch[f] = del;
+      if (Object.keys(patch).length) writes.push({ type: 'update', path: `comments/${id}`, data: patch });
+    }
+    if (newerTasks) notes.push(`${newerTasks} task(s) created in the new app after the migration were left in place. The old app won't show them.`);
   }
+
   const existedBefore = new Set(
     ['orgs', 'orgMembers', 'projects', 'projectMembers'].flatMap((n) => (backup.collections[n] || []).map(({ id }) => `${n}/${id}`)),
   );
   for (const path of report.created) if (!existedBefore.has(path)) writes.push({ type: 'delete', path });
-  return writes;
+  notes.push('Activity entries, invitations, and organizations/projects/memberships created in the new app are not deleted; the old rules make them unreadable.');
+  return { writes, notes };
 }

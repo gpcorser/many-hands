@@ -74,10 +74,18 @@ export function DataProvider({ children }) {
   const uid = user.uid;
   const [orgMemberships, setOrgMemberships] = useState(null);
   const [projectMemberships, setProjectMemberships] = useState(null);
+  // Reading your own memberships is always allowed by the current rules. If it's refused, the database
+  // is still on the previous rules (mid-release), so the app says so instead of looking empty.
+  const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
-    const stopOrgs = watchMyOrgMemberships(db, uid, setOrgMemberships, (e) => { console.error(e); setOrgMemberships([]); });
-    const stopProjects = watchMyProjectMemberships(db, uid, setProjectMemberships, (e) => { console.error(e); setProjectMemberships([]); });
+    const refused = (setter) => (e) => {
+      console.error(e);
+      if (e.code === 'permission-denied') setUpdating(true);
+      setter([]);
+    };
+    const stopOrgs = watchMyOrgMemberships(db, uid, setOrgMemberships, refused(setOrgMemberships));
+    const stopProjects = watchMyProjectMemberships(db, uid, setProjectMemberships, refused(setProjectMemberships));
     return () => {
       stopOrgs();
       stopProjects();
@@ -165,6 +173,7 @@ export function DataProvider({ children }) {
     const orgRole = (orgId) => roleByOrg.get(orgId) || null;
 
     return {
+      updating,
       loading: orgMemberships === null || projectMemberships === null || orgIds.some((id) => orgDocs[id] === undefined),
       uid,
       orgs,
@@ -193,7 +202,7 @@ export function DataProvider({ children }) {
       // Used by permission checks in src/lib/permissions.js.
       can: { uid, orgRole, projectRole },
     };
-  }, [uid, orgMemberships, projectMemberships, orgIds, projectKeys, orgDocs, directories, orgProjectLists, projectDocs, taskLists, rosters, chosenOrgId, setCurrentOrgId]);
+  }, [updating, uid, orgMemberships, projectMemberships, orgIds, projectKeys, orgDocs, directories, orgProjectLists, projectDocs, taskLists, rosters, chosenOrgId, setCurrentOrgId]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

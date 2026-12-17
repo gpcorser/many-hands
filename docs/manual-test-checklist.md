@@ -31,6 +31,16 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 - [ ] Dark mode (Me → Dark mode): text is readable on every screen.
 - [ ] VoiceOver (iOS) or TalkBack (Android): the tab names, "Add task", "Mark … done" and "Take it" are announced clearly.
 
+## Messages
+
+- [ ] A and B (who share an organization) can message each other from People → person → Message.
+- [ ] After B is removed from the organization, B still sees the old messages but gets "no longer share an organization" and no Send box.
+
+## After the production release
+
+- [ ] An installed copy that was opened before the release: if it shows "Loading…", close and reopen it, and it comes back as the new version.
+- [ ] Opened again a day later, it starts the new version directly.
+
 ## Install and offline
 
 - [ ] Android Chrome: the install prompt appears, the app opens from the home screen, and the icon looks right.

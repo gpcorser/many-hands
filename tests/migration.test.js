@@ -4,8 +4,12 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
-  Timestamp, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, writeBatch,
+  Timestamp, collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from 'firebase/firestore';
 import {
   applyPlan, fromJSONSafe, planMigration, planRollback, takeBackup, toJSONSafe, validateMigration,
@@ -37,8 +41,11 @@ function emulatorStore() {
       await batch.commit();
     }),
     serverTimestamp: () => serverTimestamp(),
+    deleteField: () => deleteField(),
   };
 }
+// What the OLD app (or the console) does, bypassing rules: used to simulate people working mid-migration.
+const legacyWrite = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
 
 const asUser = (uid) => env.authenticatedContext(uid, { email: `${uid}@example.com` }).firestore();
 const person = (name, phone = '(555) 555-0100') => ({ name, email: `${name}@example.com`, phone, createdAt: when });
@@ -152,7 +159,7 @@ test('bad options and a non-member owner are refused before anything is read or 
   await assert.rejects(planMigration(store, { ...OPTS, ownerUid: 'nobody' }));
 });
 
-test('rollback restores tasks and comments and removes what the migration created', async () => {
+test('exact rollback restores tasks and comments and removes what the migration created', async () => {
   const store = emulatorStore();
   const backup = await takeBackup(store);
   const { writes, report } = await planMigration(store, OPTS);
@@ -160,7 +167,8 @@ test('rollback restores tasks and comments and removes what the migration create
   // Round-trip the backup through JSON exactly as the CLI stores it.
   const isTs = (v) => v instanceof Timestamp;
   const restored = fromJSONSafe(JSON.parse(JSON.stringify(toJSONSafe(backup, isTs))), (s, n) => new Timestamp(s, n));
-  await applyPlan(store, planRollback(restored, JSON.parse(JSON.stringify(report))));
+  const { writes: undo } = await planRollback(store, restored, JSON.parse(JSON.stringify(report)), { mode: 'exact' });
+  await applyPlan(store, undo);
   const t1 = await store.get('tasks/t1');
   assert.equal(t1.orgId, undefined);
   assert.equal(t1.projectId, undefined);
@@ -169,4 +177,134 @@ test('rollback restores tasks and comments and removes what the migration create
   assert.equal(await store.get('projects/issueA'), null);
   assert.equal(await store.get('orgMembers/alano-club_gina'), null);
   assert.ok(await store.get('issues/issueA'), 'legacy issues were never touched');
+});
+
+test('edits made in the old app between planning and writing are not overwritten', async () => {
+  const store = emulatorStore();
+  const { writes } = await planMigration(store, OPTS);
+  // Someone changes a task in the old app while the migration is running.
+  await legacyWrite((db) => updateDoc(doc(db, 'tasks/t2'), { title: 'Sort coats by size', dueDate: '2025-12-24', status: 'doing', assigneeId: 'ivy' }));
+  await applyPlan(store, writes);
+  const t2 = await store.get('tasks/t2');
+  assert.equal(t2.title, 'Sort coats by size');
+  assert.equal(t2.dueDate, '2025-12-24');
+  assert.equal(t2.status, 'doing');
+  assert.equal(t2.assigneeId, 'ivy');
+  assert.equal(t2.projectId, 'issueA');
+});
+
+test('a task deleted in the old app mid-run is skipped and reported, and the rest still migrates', async () => {
+  const store = emulatorStore();
+  const { writes } = await planMigration(store, OPTS);
+  await legacyWrite((db) => deleteDoc(doc(db, 'tasks/t2')));
+  const { missing } = await applyPlan(store, writes);
+  assert.deepEqual(missing, ['tasks/t2']);
+  assert.equal(await store.get('tasks/t2'), null, 'not recreated');
+  assert.equal((await store.get('tasks/t1')).projectId, 'issueA');
+  assert.deepEqual(await validateMigration(store, OPTS), []);
+});
+
+test('catch-up (content-only) moves records the old app created after the run, but never adds people', async () => {
+  const store = emulatorStore();
+  await applyPlan(store, (await planMigration(store, OPTS)).writes);
+  // In the gap before the new rules went live: a stranger signs up, and old-app users add records.
+  await legacyWrite(async (db) => {
+    await setDoc(doc(db, 'members/stranger'), person('stranger'));
+    await setDoc(doc(db, 'issues/issueC'), { title: 'Bake sale', description: '', status: 'open', ownerId: 'hal', createdAt: when });
+    await setDoc(doc(db, 'tasks/late1'), { issueId: 'issueA', title: 'Late task', description: '', status: 'todo', assigneeId: null, createdBy: 'ivy', createdAt: when });
+    await setDoc(doc(db, 'tasks/late2'), { issueId: 'issueC', title: 'Buy flour', description: '', status: 'todo', assigneeId: null, createdBy: 'hal', createdAt: when });
+    await setDoc(doc(db, 'comments/late3'), { taskId: 't1', authorId: 'ivy', text: 'Done with the library', createdAt: when });
+  });
+  const { writes, report } = await planMigration(store, { ...OPTS, contentOnly: true });
+  await applyPlan(store, writes);
+  assert.equal((await store.get('tasks/late1')).projectId, 'issueA');
+  assert.equal((await store.get('tasks/late2')).projectId, 'issueC');
+  assert.equal((await store.get('comments/late3')).projectId, 'issueA');
+  assert.equal((await store.get('projectMembers/issueC_hal')).role, 'manager');
+  assert.equal(await store.get('orgMembers/alano-club_stranger'), null, 'the stranger was not added');
+  assert.equal(await store.get('projectMembers/issueC_stranger'), null);
+  assert.ok(report.skipped.some((x) => x.includes('stranger')), 'the stranger is reported so the owner can decide');
+  assert.deepEqual(await validateMigration(store, OPTS), []);
+  await assertFails(getDoc(doc(asUser('stranger'), 'tasks/late1')));
+  await assertSucceeds(getDoc(doc(asUser('ivy'), 'tasks/late2')));
+});
+
+test('undo rollback keeps later edits and makes tasks editable by the old app again', async () => {
+  const store = emulatorStore();
+  const backup = await takeBackup(store);
+  const { writes, report } = await planMigration(store, OPTS);
+  await applyPlan(store, writes);
+  // After go-live, people work in the new app.
+  await tasks.needHelp(asUser('ivy'), 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA', status: 'doing' }, 'Need tape');
+  await tasks.editTask(asUser('ivy'), 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, { title: 'Collect coats (east side)', followUpDate: '2025-12-01' });
+  const newTask = await tasks.createTask(asUser('hal'), 'hal', { orgId: 'alano-club', projectId: 'issueA', title: 'Made in new app' });
+
+  const { writes: undo, notes } = await planRollback(store, backup, report);
+  await applyPlan(store, undo);
+  const t1 = await store.get('tasks/t1');
+  assert.equal(t1.title, 'Collect coats (east side)', 'the later edit survives');
+  assert.equal(t1.status, 'doing', 'Waiting became In progress, which the old app understands');
+  for (const f of ['orgId', 'projectId', 'priority', 'assignedBy', 'followUpDate', 'updatedAt']) assert.equal(f in t1, false, `${f} removed`);
+  assert.equal('orgId' in (await store.get('comments/c1')), false);
+  assert.equal(await store.get('orgs/alano-club'), null);
+  assert.ok(await store.get(`tasks/${newTask}`), 'new-app tasks are left alone');
+  assert.ok(notes.some((n) => n.includes('1 task')));
+});
+
+// ---- the command-line tool itself, against the emulator (FIRESTORE_EMULATOR_HOST comes from emulators:exec)
+function cli(args, env = process.env) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, ['scripts/migrate-to-orgs.mjs', ...args], { env }, (error, stdout, stderr) => {
+      resolve({ code: error ? error.code ?? 1 : 0, out: `${stdout}${stderr}` });
+    });
+  });
+}
+const cliOpts = ['--project', 'demo-many-hands', '--org-id', 'alano-club', '--org-name', 'Alano Club', '--owner-uid', 'gina'];
+
+test('CLI: dry run writes nothing; apply needs --confirm; apply, validate and rollback round-trip', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+  const store = emulatorStore();
+  const before = await takeBackup(store);
+  const dir = mkdtempSync(join(tmpdir(), 'mh-migration-'));
+  try {
+    const dry = await cli(cliOpts);
+    assert.equal(dry.code, 0, dry.out);
+    assert.match(dry.out, /DRY RUN/);
+    assert.deepEqual((await takeBackup(store)).collections, before.collections);
+
+    assert.notEqual((await cli([...cliOpts, '--apply'])).code, 0, 'refused without --confirm');
+
+    const applied = await cli([...cliOpts, '--apply', '--confirm', 'demo-many-hands', '--backup-dir', dir]);
+    assert.equal(applied.code, 0, applied.out);
+    assert.match(applied.out, /Validation passed/);
+    assert.equal((await store.get('tasks/t1')).projectId, 'issueA');
+
+    const [folder] = readdirSync(dir);
+    const back = await cli(['--project', 'demo-many-hands', '--rollback', join(dir, folder), '--confirm', 'demo-many-hands']);
+    assert.equal(back.code, 0, back.out);
+    assert.equal((await store.get('tasks/t1')).orgId, undefined);
+    assert.equal(await store.get('orgs/alano-club'), null);
+    assert.deepEqual((await store.get('tasks/t1')), before.collections.tasks.find((t) => t.id === 't1').data);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI keeps emulator and production apart', async () => {
+  const { FIRESTORE_EMULATOR_HOST, ...noEmulator } = process.env;
+  const demoWithoutEmulator = await cli(cliOpts, noEmulator);
+  assert.notEqual(demoWithoutEmulator.code, 0);
+  assert.match(demoWithoutEmulator.out, /emulator-only project id/);
+  const realWithEmulator = await cli(['--project', 'many-hands-real', '--org-id', 'x-org', '--org-name', 'X', '--owner-uid', 'gina'], { ...process.env, FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080' });
+  assert.notEqual(realWithEmulator.code, 0);
+  assert.match(realWithEmulator.out, /real project id/);
+  const realWithoutKey = await cli(['--project', 'many-hands-real', '--org-id', 'x-org', '--org-name', 'X', '--owner-uid', 'gina'], { ...noEmulator, GOOGLE_APPLICATION_CREDENTIALS: '' });
+  assert.notEqual(realWithoutKey.code, 0);
+  assert.match(realWithoutKey.out, /GOOGLE_APPLICATION_CREDENTIALS/);
+});
+
+test('CLI refuses to write a backup inside the repository outside migration-backups/', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+  const r = await cli([...cliOpts, '--apply', '--confirm', 'demo-many-hands', '--backup-dir', 'docs']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /could be committed/);
+  assert.equal(await emulatorStore().get('orgs/alano-club'), null, 'nothing was written');
 });

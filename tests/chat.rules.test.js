@@ -7,6 +7,7 @@ import {
   assertFails,
 } from '@firebase/rules-unit-testing';
 import {
+  deleteDoc,
   doc,
   collection,
   getDoc,
@@ -52,6 +53,12 @@ beforeEach(async () => {
         createdAt: new Date(),
       });
     }
+    // Alice and Bob share the organization "club"; Charlie is in a different one ("other").
+    for (const [orgId, uid] of [['club', 'alice'], ['club', 'bob'], ['other', 'charlie'], ['other', 'alice']]) {
+      await setDoc(doc(db, 'orgMembers', `${orgId}_${uid}`), {
+        orgId, uid, role: 'member', name: uid, email: `${uid}@example.com`, phone: '', addedBy: uid, createdAt: new Date(), viaInvite: null,
+      });
+    }
   });
 });
 
@@ -62,6 +69,7 @@ function userDb(uid) {
 async function createConversation(db) {
   await setDoc(doc(db, conversationPath), {
     participantIds: ['alice', 'bob'],
+    orgId: 'club',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     lastMessage: '',
@@ -70,7 +78,7 @@ async function createConversation(db) {
   });
 }
 
-async function sendMessage(db, senderId, text) {
+async function sendMessage(db, senderId, text, orgId = 'club') {
   const conversationRef = doc(db, conversationPath);
   const messageRef = doc(collection(db, conversationPath, 'messages'));
   await runTransaction(db, async (transaction) => {
@@ -81,6 +89,7 @@ async function sendMessage(db, senderId, text) {
       createdAt: serverTimestamp(),
     });
     transaction.update(conversationRef, {
+      orgId,
       updatedAt: serverTimestamp(),
       lastMessage: text,
       lastMessageId: messageRef.id,
@@ -101,6 +110,7 @@ test('a registered member can create a conversation after reading the missing do
     if (snapshot.exists()) throw new Error('Expected a new conversation');
     transaction.set(ref, {
       participantIds: ['alice', 'bob'],
+      orgId: 'club',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       lastMessage: '',
@@ -165,6 +175,7 @@ test('Unauthenticated users cannot read conversations', async () => {
 test('a conversation cannot include a UID without a registered member document', async () => {
   await assertFails(setDoc(doc(userDb('alice'), 'conversations/alice~unknown'), {
     participantIds: ['alice', 'unknown'],
+    orgId: 'club',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     lastMessage: '',
@@ -189,10 +200,60 @@ test('Alice can send a message to Bob', async () => {
     });
 
     transaction.update(doc(db, conversationPath), {
+      orgId: 'club',
       updatedAt: serverTimestamp(),
       lastMessage: 'Hello Bob!',
       lastMessageId: messageRef.id,
       lastSenderId: 'alice',
     });
   }));
+});
+
+// ---- conversations are only for people who currently share an organization ----
+const blank = (ids, extra = {}) => ({
+  participantIds: ids, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  lastMessage: '', lastMessageId: null, lastSenderId: null, ...extra,
+});
+
+test('people who share no organization cannot start a conversation', async () => {
+  // Bob and Charlie share nothing; naming either one's org doesn't help.
+  await assertFails(setDoc(doc(userDb('charlie'), 'conversations/bob~charlie'), blank(['bob', 'charlie'], { orgId: 'other' })));
+  await assertFails(setDoc(doc(userDb('charlie'), 'conversations/bob~charlie'), blank(['bob', 'charlie'], { orgId: 'club' })));
+  await assertFails(setDoc(doc(userDb('charlie'), 'conversations/bob~charlie'), blank(['bob', 'charlie'])));
+  // Alice and Charlie do share "other".
+  await assertSucceeds(setDoc(doc(userDb('charlie'), 'conversations/alice~charlie'), blank(['alice', 'charlie'], { orgId: 'other' })));
+});
+
+test('nobody can probe whether two other people have a conversation', async () => {
+  await assertFails(getDoc(doc(userDb('charlie'), conversationPath)));          // missing, not charlie's id
+  await assertSucceeds(getDoc(doc(userDb('alice'), 'conversations/alice~zed'))); // missing, alice's own id
+});
+
+test('after leaving the shared organization, history stays readable but new messages are refused', async () => {
+  const alice = userDb('alice');
+  await createConversation(alice);
+  await sendMessage(alice, 'alice', 'Before');
+  await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'orgMembers/club_bob')));
+  await assertSucceeds(getDocs(collection(userDb('bob'), conversationPath, 'messages')));
+  await assertFails(sendMessage(alice, 'alice', 'After'));
+  await assertFails(sendMessage(userDb('bob'), 'bob', 'After'));
+  // Relinking to an organization they don't both belong to doesn't work either.
+  await assertFails(sendMessage(alice, 'alice', 'After', 'other'));
+});
+
+test('a conversation from before this change is kept, and is linked to a shared organization on the next message', async () => {
+  // Legacy shape: no orgId.
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), conversationPath), {
+    participantIds: ['alice', 'bob'], createdAt: new Date(), updatedAt: new Date(), lastMessage: 'old', lastMessageId: 'm0', lastSenderId: 'bob',
+  }));
+  await assertSucceeds(getDoc(doc(userDb('bob'), conversationPath)));
+  // Sending without naming a shared org is refused; naming one links it.
+  const bob = userDb('bob');
+  const messageRef = doc(collection(bob, conversationPath, 'messages'));
+  await assertFails(runTransaction(bob, async (tx) => {
+    await tx.get(doc(bob, conversationPath));
+    tx.set(messageRef, { senderId: 'bob', text: 'hi', createdAt: serverTimestamp() });
+    tx.update(doc(bob, conversationPath), { updatedAt: serverTimestamp(), lastMessage: 'hi', lastMessageId: messageRef.id, lastSenderId: 'bob' });
+  }));
+  await assertSucceeds(sendMessage(bob, 'bob', 'hi again'));
 });

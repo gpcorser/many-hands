@@ -69,6 +69,16 @@ Rules that apply to everyone:
 
 **Cost.** The data is duplicated. If someone edits a card directly, only their own card changes. Private messages still identify people by uid. Starting a conversation requires knowing a uid, which the app only exposes to people who share an organization (see limitations in the journal).
 
+## ADR-003b: Private messages only between people who share an organization
+
+**Context.** Version 1 allowed a conversation between any two registered accounts, and its messages were checked only for participation. Profiles are now private and uids are only shown inside shared organizations. But someone who learned a uid earlier (from the old app's open member list, or from an organization they later left) could still start or continue a conversation.
+
+**Decision.** Each conversation carries `orgId`. Creating a conversation, updating its summary, and adding a message all require **both** participants to be members of that organization right now. Sending may re-link the conversation to another organization they both still share. Conversations created before this change (no `orgId`) remain readable by their two participants, and are linked on the next message if the two still share an organization. Otherwise they become read-only. Checking whether a conversation exists is only allowed for ids that include your own uid, so nobody can probe whether two other people have talked.
+
+**What could leak before the fix.** No contact details: profiles were already private and conversations hold no contact fields. The exposure was unsolicited messages from someone with no shared organization, plus probing whether a conversation existed between two other uids.
+
+**Verified by.** `tests/chat.rules.test.js` (strangers, people who left, legacy conversations, probing) and the invite UI test (message, then removal makes the thread read-only).
+
 ## ADR-004: Invitations without a server
 
 **Context.** There is no backend apart from a Cloudflare Worker that proxies the AI assistant. That Worker holds no Firebase credentials, and adding them would give it broad database power.
@@ -97,6 +107,19 @@ Rules that apply to everyone:
 - The service worker (Workbox) precaches only static files (`js, css, html, svg, png`). It caches no Firestore responses.
 
 **Verified by.** The UI test "on a shared device, logging out wipes the offline copy…".
+
+## ADR-008: Releases that tolerate partial deploys
+
+**Context.** Merging deploys the app (GitHub Pages) and the rules (Firebase) through two independent workflows. Installed PWAs may keep running an old version.
+
+**Decision.**
+- The migration only *adds* fields the old app never writes, so it can run while people use the old app. A `--content-only` catch-up run moves records created in the gap, and never adds people.
+- If the new app finds its membership query refused (the database is still on the old rules), it shows "being updated" instead of an empty first-run screen.
+- The old app under the new rules can read nothing (it shows "Loading…") and can't write. That's unfriendly but safe.
+- The service worker now registers with `registerSW({ immediate: true })`, so future versions replace an open old version automatically. The version currently in production doesn't have this, so this one release needs "close and reopen".
+- The migration CLI separates emulator and production by project id (`demo-` ids are emulator-only) and by whether `FIRESTORE_EMULATOR_HOST` is set, and it refuses backup folders that Git could pick up.
+
+**Verified by.** `tests/release-gap.test.js` (old rules + migrated data), `tests/migration.test.js` (concurrent edits, deletion mid-run, catch-up, rollback modes, CLI round trip and guards), and a browser check of the "being updated" screen against the old rules.
 
 ## ADR-007: Phone-first navigation
 

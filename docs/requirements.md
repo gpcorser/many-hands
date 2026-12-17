@@ -51,6 +51,8 @@ Status: **Done** = implemented and covered by automated tests; **Manual** = impl
 | R4.3 | Legacy records invisible to new accounts until migrated | Done |
 | R4.4 | Repeatable migration with dry run, backup, chosen org and owner, id preservation, validation, rollback | Done (emulator); never run against production |
 | R4.5 | No private data left on a shared device after logout or an account switch | Done |
+| R4.6 | Private messages only between people who currently share an organization; existing conversations preserved | Done |
+| R4.7 | Release tolerates either deploy order, failed deploys and old cached PWAs without data loss or exposure | Done (emulator); see `migration.md` |
 
 ## R5. Future agents
 

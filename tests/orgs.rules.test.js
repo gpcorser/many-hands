@@ -457,3 +457,15 @@ test('comments and activity follow project access and cannot be forged', async (
   await assertSucceeds(updateDoc(doc(asUser('mia'), 'comments/c1'), { text: 'edited' }));
   await assertSucceeds(tasks.deleteComment(asUser('mia'), 'c1'));
 });
+
+// ------------------------------------------------------------------ old app after the new rules go live
+test('the old app (cached PWA) can read nothing under the new rules, so it shows no stale or private data', async () => {
+  const db = asUser('cal');
+  // The old app's three listeners read whole collections; all are refused, so it can only show "Loading…".
+  for (const name of ['members', 'issues', 'tasks']) await assertFails(getDocs(collection(db, name)));
+  // And its writes in the old shape are refused.
+  await assertFails(setDoc(doc(db, 'tasks/oldShape'), {
+    issueId: 'meet', title: 'x', description: '', status: 'todo', assigneeId: null, createdBy: 'cal', createdAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(db, 'tasks/open'), { assigneeId: 'cal' }));
+});

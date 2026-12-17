@@ -87,3 +87,17 @@ I signed in as each of the four accounts at phone size. Each saw exactly the pro
 
 ### Finding
 The "Deploy Firestore rules" workflow has never run in gpcorser/many-hands. It needs the `FIREBASE_SERVICE_ACCOUNT` repository secret. If that's missing, the rules are deployed once by hand with `npx firebase login` (see `docs/migration.md`, section 0).
+
+## 2026-12-17 (night): Release, and the rules workflow's wrong project
+
+### Release (clean initialization)
+- The reviewed rules (commit b3ab80a) were deployed to `many-hands-7ebea` with the Firebase CLI, then PR #1 was merged (91b808a, with the same tree as b3ab80a). "Deploy to GitHub Pages" succeeded. No old records were deleted.
+- "Deploy Firestore rules" ran on the merge, passed its tests, and failed at Google sign-in because `FIREBASE_SERVICE_ACCOUNT` doesn't exist. The CLI had already released the identical rules file.
+
+### Finding
+That workflow took the project id from `src/firebase.config.js` with a pattern that matched only single-quoted values. The only single-quoted `projectId` there is in the **commented-out** class config, `tasks-f16b8`. With a working secret, merges would have deployed these rules to the wrong project.
+
+### Fix
+- The workflow is **manual only** (`workflow_dispatch`, with a typed confirmation) and names `many-hands-7ebea` explicitly. Its first step fails if the target or the confirmation isn't `many-hands-7ebea`, or if the secret is missing.
+- `tests/deploy-workflow.test.js` (in `npm test`, so in CI) checks the triggers, the explicit target, the check's position before credentials and deploy, that no other project id appears, and, in bash, that the check refuses a tampered target. All four structural tests failed against the old workflow.
+- The CLI procedure is in `docs/deploying-rules.md`.

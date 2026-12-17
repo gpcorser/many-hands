@@ -42,7 +42,7 @@ The rest of this document describes the **alternative**: migrating the old recor
 | --- | --- | --- |
 | Pull request to `main` | `ci.yml` | Tests and build only. **Never deploys.** |
 | Push/merge to `main` | `deploy.yml` | Builds the app and **publishes it to GitHub Pages** |
-| Push/merge to `main` that changes `firestore.rules`, `firebase.json`, `tests/firestore.rules.test.js` or that workflow | `deploy-firestore-rules.yml` | Runs the emulator tests, then **deploys `firestore.rules`** |
+| Manual only (Actions → Run workflow, typing `many-hands-7ebea`) | `deploy-firestore-rules.yml` | Deploys `firestore.rules` to `many-hands-7ebea` only. Refuses to run without the `FIREBASE_SERVICE_ACCOUNT` secret, which isn't configured. **Rules are deployed with the CLI: `docs/deploying-rules.md`.** (Changed after the release; at release time, this workflow ran on push.) |
 
 Merging this branch starts **both** deploy workflows at the same time. They are independent: either can finish first, and either can fail while the other succeeds. Merging is **not** atomic.
 

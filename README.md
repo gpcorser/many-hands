@@ -104,7 +104,7 @@ For `test:e2e`, install a browser once with `npx playwright install chromium`, o
 
 ## Run it locally
 
-Simplest (Windows, macOS or Linux): `npm run preview:local`. It checks Java, then runs the emulators with sample data, the migration and the app in one go. Step by step for Windows: [docs/local-preview.md](docs/local-preview.md).
+Simplest (Windows, macOS or Linux): `npm run preview:local`. It checks Java, then runs the emulators, sets up a test organization with sample accounts, and starts the app in one go. Step by step for Windows: [docs/local-preview.md](docs/local-preview.md).
 
 To run the pieces yourself (no Firebase project needed): Start the emulators in one terminal:
 
@@ -112,7 +112,7 @@ To run the pieces yourself (no Firebase project needed): Start the emulators in 
 npm run emulators
 ```
 
-Optionally load sample data in the old format and migrate it (see [docs/migration.md](docs/migration.md), step 1). Then start the app in a second terminal and open <http://localhost:5173/many-hands/>:
+Optionally load the test organization and accounts with `npm run seed:emulator` (see [docs/local-preview.md](docs/local-preview.md)). Then start the app in a second terminal and open <http://localhost:5173/many-hands/>:
 
 ```bash
 npm run dev:emulator

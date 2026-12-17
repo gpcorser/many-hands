@@ -1,6 +1,40 @@
-# Migration and release plan
+# Release plan
 
-This moves the live single-community data into **one organization** and switches production to the new rules and app. Nothing here has been run against production. Every step is yours to run.
+Nothing here has been run against production. Every step is yours to run.
+
+## 0. Chosen path: clean initialization (no migration)
+
+All current records are disposable test data, so they are **not migrated**. Production switches to the new rules and app, and the starting organization is created in the app itself, the same way any organization is created after go-live.
+
+**Why this path is simpler than migrating:** it needs no service-account key, backup, dry run or catch-up run. It also avoids the in-between states with half-migrated data (sections 2–4), and it uses only code paths the app uses every day. Rolling back is a revert: the old records were never changed. The exact setup is tested under the real rules (`tests/starting-org.test.js`) and is what `npm run preview:local` builds.
+
+**Old records** (`issues`, old-format `tasks` and `comments`) stay in Firestore, untouched and unreadable under the new rules (tested). Existing sign-in accounts and their profiles (`members/{uid}`) keep working. You can delete the old records later in the Firebase console. That isn't part of the release.
+
+**Credentials (one of these, for the rules deploy only):**
+- **A.** GitHub repository secret `FIREBASE_SERVICE_ACCOUNT`, used by the "Deploy Firestore rules" workflow. That workflow has **never run in gpcorser/many-hands**, so check *Settings → Secrets and variables → Actions*. If the secret is there, merging deploys everything.
+- **B.** No secret: sign in to the Firebase CLI with the Google account that owns `many-hands-7ebea` (a browser sign-in; no key file) and deploy the rules by hand once.
+
+**Steps:**
+1. Merge the pull request. "Deploy to GitHub Pages" publishes the app, and "Deploy Firestore rules" runs (it fails at sign-in if the secret is missing).
+2. Only if the rules workflow failed or was skipped. Until this is done, the new app shows "Many Hands is being updated":
+   ```powershell
+   git checkout main; git pull
+   npx firebase login
+   npx firebase deploy --only firestore:rules --project many-hands-7ebea
+   ```
+3. At <https://gpcorser.github.io/many-hands/> (close and reopen an installed copy once):
+   1. **gcorser@gmail.com**: Projects → New organization "George Corser" → create the test projects.
+   2. **gcorser@gmail.com**: Members and invitations → invite `gpcorser@svsu.edu` as **Administrator** → Copy link.
+   3. **gpcorser@svsu.edu**: sign in → Me → Invitations → confirm the email (Firebase sends the link) → **I've confirmed it** → Accept.
+   4. **gcorser@gmail.com**: in each project → People → add `gpcorser@svsu.edu` as **Project manager**.
+   5. For restriction checks, invite one more, ordinary account to a single project as Contributor.
+4. Run `docs/manual-test-checklist.md`.
+
+**Rollback:** revert the merge on `main`. If you deployed the rules by hand in step 2, also run step 2 again from the reverted `main`. The old app then works on the untouched old records. Anything created in the new app becomes unreadable under the old rules.
+
+---
+
+The rest of this document describes the **alternative**: migrating the old records into one organization. It's kept for reference and isn't needed for the chosen path (section 1 applies to both).
 
 ## 1. What deploys automatically
 
@@ -45,7 +79,7 @@ Each combination below was checked against the emulator; the test that checks it
 
 | | Migration backup (automatic) | Full database backup (optional) |
 | --- | --- | --- |
-| Made by | `--apply`, before writing anything | `gcloud firestore export` (managed export) |
+| Made by | `--apply`, before writing anything (also on demand with `--backup-only`, which writes nothing to Firestore) | `gcloud firestore export` (managed export) |
 | Covers | `members, issues, tasks, comments, admins, bans, orgs, orgMembers, projects, projectMembers`: **every collection the migration reads or changes** | Every collection and subcollection, including `conversations/*/messages`, `activity` and `invites` |
 | Doesn't cover | Conversations and messages, Firebase Auth accounts | Firebase Auth accounts |
 | Needs | Nothing extra | **Billing enabled** on the Firebase project and a Cloud Storage bucket (costs money; your decision) |
@@ -66,15 +100,18 @@ Both kinds hold members' names, emails and phone numbers. Keep them private. Eac
 **On the day.** Use a dedicated PowerShell window for production. Never set `FIRESTORE_EMULATOR_HOST` in it:
 
 ```powershell
+Remove-Item Env:FIRESTORE_EMULATOR_HOST -ErrorAction SilentlyContinue
 $env:GOOGLE_APPLICATION_CREDENTIALS = "C:\keys\many-hands-prod.json"
 $P = "many-hands-7ebea"
-$ORG = @("--project", $P, "--org-id", "alano-club", "--org-name", "Alano Club", "--owner-uid", "<OWNER UID>")
+# Find your UID (reads members/ only; prints only the matching profile):
+node scripts/migrate-to-orgs.mjs --project $P --find-uid "<the email you sign in to Many Hands with>"
+$ORG = @("--project", $P, "--org-id", "george-corser", "--org-name", "George Corser", "--owner-uid", "<UID from the line above>", "--project-access", "owners", "--no-admins")
 ```
 
-(The commands below call `node` directly, which passes "Alano Club" through intact. Checked in PowerShell.)
+(The commands below call `node` directly, which passes "George Corser" through intact. Checked in PowerShell.)
 
-6. *(Optional)* Full backup: `gcloud firestore export gs://<bucket>/pre-orgs --project $P`
-7. Dry run. This only reads. Check the counts, warnings and skips: `node scripts/migrate-to-orgs.mjs @ORG`
+6. Snapshot (reads only, writes `migration-backups\<time>-many-hands-7ebea-snapshot\backup.json`): `node scripts/migrate-to-orgs.mjs --project $P --backup-only`. *(Optional, costs money)* full backup: `gcloud firestore export gs://<bucket>/pre-orgs --project $P`
+7. Dry run. This only reads. Check the counts, warnings and skips: `node scripts/migrate-to-orgs.mjs @ORG`. With `--project-access owners`, it lists every person who is assigned tasks in a project they won't have access to.
 8. Migrate. This writes the backup, applies the changes and validates. Production is now in **state A**: `node scripts/migrate-to-orgs.mjs @ORG --apply --confirm $P`
 9. Merge the pull request. Watch both runs in **Actions**, "Deploy to GitHub Pages" and "Deploy Firestore rules". For a while you'll see state B or C, depending on which finishes first.
    - **Rules workflow failed:** you're in state B. Fix it and re-run the workflow, or deploy by hand: `npx firebase login`, then `npx firebase deploy --only firestore:rules --project $P`.
@@ -114,8 +151,7 @@ Rollback (both modes) and the CLI's backup → apply → rollback round trip are
 
 ## 8. Decisions needed before release
 
-- Which organization receives the existing community, and its id slug (for example `alano-club`).
-- Which account owns it. The owner UID is in Firebase console → Authentication → Users.
-- `--project-access all` or `owners`, and whether console admins should become org administrators.
+- **Superseded by section 0 (clean initialization).** If you switch back to migrating: organization *George Corser*, slug `george-corser`, owner `gcorser@gmail.com`, `--project-access owners`. Then add `gpcorser@svsu.edu` as admin and project manager in the app.
+- Which account owns it: `--find-uid <email>` (above), cross-checked in Firebase console → Authentication → Users → User UID.
 - Whether to enable billing for a full managed export, or rely on the migration backup alone.
 - The update time to announce to members.

@@ -8,6 +8,8 @@
 //     ... same flags ... --apply --confirm <firebase-project-id>
 //   Catch-up after the new rules are live (moves stragglers, never adds people):  ... --content-only --apply --confirm <id>
 //   Validate only:        ... --validate
+//   Find a UID (reads):   node scripts/migrate-to-orgs.mjs --project <id> --find-uid you@example.com
+//   Snapshot (reads):     node scripts/migrate-to-orgs.mjs --project <id> --backup-only
 //   Roll back one run:    node scripts/migrate-to-orgs.mjs --project <id> --rollback migration-backups/<folder> --confirm <id>
 //                         (add --rollback-mode exact to restore tasks/comments byte-for-byte, losing later edits)
 //
@@ -41,6 +43,8 @@ const { values: args } = parseArgs({
     rollback: { type: 'string' },
     confirm: { type: 'string' },
     'backup-dir': { type: 'string', default: 'migration-backups' },
+    'find-uid': { type: 'string' },
+    'backup-only': { type: 'boolean', default: false },
   },
 });
 
@@ -110,6 +114,40 @@ function printReport(report, writes) {
   if (report.skipped.length) console.log(`\nSkipped (${report.skipped.length}):\n  - ${report.skipped.slice(0, 50).join('\n  - ')}${report.skipped.length > 50 ? '\n  - …' : ''}`);
 }
 
+// Backups hold members' contact details. Inside this repository they may only go in the git-ignored
+// migration-backups/ folder; anywhere outside the repository is fine.
+function backupFolder(suffix = '') {
+  const backupRoot = resolve(args['backup-dir']);
+  const repoRoot = resolve('.');
+  const insideRepo = backupRoot === repoRoot || backupRoot.startsWith(repoRoot + sep);
+  if (insideRepo && !(backupRoot + sep).startsWith(resolve('migration-backups') + sep)) {
+    fail(`--backup-dir ${args['backup-dir']} is inside the repository but not in migration-backups/, so it could be committed. Use migration-backups/ or a folder outside the repository.`);
+  }
+  const folder = join(args['backup-dir'], `${new Date().toISOString().replace(/[:.]/g, '-')}-${args.project}${suffix}`);
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+// Read-only: which UID belongs to this email? Prints only the matching profile(s).
+if (args['find-uid']) {
+  const wanted = args['find-uid'].trim().toLowerCase();
+  const matches = (await store.list('members')).filter(({ data }) => String(data.email || '').trim().toLowerCase() === wanted);
+  if (!matches.length) console.log(`\nNo profile in members/ has the email ${wanted}. Check Firebase console > Authentication > Users instead.`);
+  for (const { id, data } of matches) console.log(`\nUID ${id}  name "${data.name || ''}"  admin: ${Boolean(await store.get(`admins/${id}`))}  removed: ${Boolean(await store.get(`bans/${id}`))}`);
+  process.exit(matches.length === 1 ? 0 : 1);
+}
+
+// Read-only: a snapshot of every collection the migration reads or changes. Writes nothing to Firestore.
+if (args['backup-only']) {
+  const folder = backupFolder('-snapshot');
+  const backup = await takeBackup(store);
+  writeFileSync(join(folder, 'backup.json'), JSON.stringify(toJSONSafe(backup, isTs), null, 1));
+  const sizes = Object.fromEntries(Object.entries(backup.collections).map(([k, v]) => [k, v.length]));
+  console.log(`\nSnapshot written to ${folder} (contains member contact details: keep it private, never commit it).`);
+  console.log('Documents per collection:', sizes);
+  process.exit(0);
+}
+
 if (args.rollback) {
   const backup = fromJSONSafe(JSON.parse(readFileSync(join(args.rollback, 'backup.json'), 'utf8')), makeTs);
   const report = JSON.parse(readFileSync(join(args.rollback, 'report.json'), 'utf8'));
@@ -139,16 +177,7 @@ if (!args.apply) {
   process.exit(0);
 }
 
-// Backups hold members' contact details. Inside this repository they may only go in the git-ignored
-// migration-backups/ folder; anywhere outside the repository is fine.
-const backupRoot = resolve(args['backup-dir']);
-const repoRoot = resolve('.');
-const insideRepo = backupRoot === repoRoot || backupRoot.startsWith(repoRoot + sep);
-if (insideRepo && !(backupRoot + sep).startsWith(resolve('migration-backups') + sep)) {
-  fail(`--backup-dir ${args['backup-dir']} is inside the repository but not in migration-backups/, so it could be committed. Use migration-backups/ or a folder outside the repository.`);
-}
-const folder = join(args['backup-dir'], `${new Date().toISOString().replace(/[:.]/g, '-')}-${args.project}`);
-mkdirSync(folder, { recursive: true });
+const folder = backupFolder();
 const backup = await takeBackup(store);
 writeFileSync(join(folder, 'backup.json'), JSON.stringify(toJSONSafe(backup, isTs), null, 1));
 writeFileSync(join(folder, 'report.json'), JSON.stringify(report, null, 1));

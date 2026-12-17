@@ -1,13 +1,10 @@
 #!/usr/bin/env node
 // One command for a local preview, entirely on the Firebase emulators (never a real project):
 //   npm run preview:local
-// It checks Java, starts the Auth + Firestore emulators, loads sample data in the OLD format,
-// migrates it with the real migration script, and starts the app at http://localhost:5173/many-hands/
+// It checks Java, starts the Auth + Firestore emulators, sets up the starting organization
+// (scripts/seed-emulator.mjs), and starts the app at http://localhost:5173/many-hands/
 // Press Ctrl+C to stop everything. Nothing is kept between runs.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 const PROJECT = 'demo-many-hands'; // "demo-" ids can only ever reach the emulators
 const isWindows = process.platform === 'win32';
@@ -53,17 +50,10 @@ Check with:  java -version
     console.error('Refusing to run: not inside the emulators.');
     process.exit(1);
   }
-  const seeded = execFileSync(process.execPath, ['scripts/seed-emulator.mjs'], { encoding: 'utf8', env });
-  const owner = (seeded.match(/Gina \(owner\) UID: (\S+)/) || [])[1];
-  console.log(seeded);
-  await run(process.execPath, [
-    'scripts/migrate-to-orgs.mjs', '--project', PROJECT, '--org-id', 'alano-club', '--org-name', 'Alano Club',
-    '--owner-uid', owner, '--apply', '--confirm', PROJECT, '--backup-dir', mkdtempSync(join(tmpdir(), 'mh-preview-')),
-  ], { shell: false });
+  console.log(execFileSync(process.execPath, ['scripts/seed-emulator.mjs'], { encoding: 'utf8', env }));
   console.log(`
   Ready: open http://localhost:5173/many-hands/
-  Sign in as gina@example.com (organization owner) or sam@example.com (member).
-  Password for both: password123. Sign up new accounts freely; they exist only until you stop.
+  Accounts and password are listed above (emulator only). Sign up new accounts freely; nothing is kept after you stop.
   Ctrl+C stops the app and the emulators.
 `);
   await run('npx', ['vite', '--mode', 'emulator', '--port', '5173', '--strictPort']).catch(() => {});

@@ -30,12 +30,16 @@ Everything here runs on your computer against the **Firebase emulators**. It nev
 npm run preview:local
 ```
 
-This checks Java, starts the emulators, loads sample data **in the old single-community format**, runs the real migration script on it, and starts the app. When it prints **Ready**, open <http://localhost:5173/many-hands/>.
+This checks Java, starts the emulators, and sets up the organization "George Corser" the same way it will be done on the live app (the clean-initialization path in `docs/migration.md`): each step is made through the app's own code, signed in as each person, under the real security rules. Then it starts the app. When it prints **Ready**, open <http://localhost:5173/many-hands/>.
 
-| Sign in as | Password | Role |
+| Sign in as | Role | Sees |
 | --- | --- | --- |
-| `gina@example.com` | `password123` | owner of "Alano Club" |
-| `sam@example.com` | `password123` | member |
+| `gcorser@gmail.com` | organization **owner** (an administrator) | both test projects, as their manager; Members and invitations |
+| `gpcorser@svsu.edu` | organization **admin** | both test projects, as their manager; Members and invitations |
+| `sam@example.com` (synthetic) | ordinary member | only "Spring cleanup" |
+| `olive@example.com` (synthetic) | outsider, in no organization | nothing but the get-started screen |
+
+The password for all four is `password123`, **in the emulator only**. These emulator accounts are separate from the live ones; never set this password on the live app. A few records in the old format are also loaded, to show that they stay invisible.
 
 You can sign up more accounts; they exist only until you stop. To confirm an email in the emulator (needed to accept an invitation), open <http://127.0.0.1:9099/emulator/v1/projects/demo-many-hands/oobCodes>, copy the `oobLink` for that address into the browser, then tap **I've confirmed it** in the app.
 
@@ -57,6 +61,6 @@ The migration script refuses a `demo-` project without the emulator, refuses a r
 
 ```powershell
 npm test             # unit tests, no Java needed
-npm run test:rules   # rules, chat, migration and release-gap tests (emulator)
+npm run test:rules   # rules, chat, migration, release-gap and starting-organization tests (emulator)
 npm run test:e2e     # browser tests; first run once: npx playwright install chromium
 ```

@@ -1,68 +1,81 @@
 #!/usr/bin/env node
-// Seeds the LOCAL emulators with synthetic data in the OLD single-community format, so the migration
-// and the new app can be rehearsed end to end. Refuses to run against anything but the emulators.
+// Seeds the LOCAL emulators for a preview or manual acceptance test, following the clean-initialization
+// release path (docs/migration.md): the starting organization is built through the app's own services,
+// signed in as each person, so the real security rules check every write. Refuses to run anywhere else.
 //
-//   npm run emulators                       (terminal 1)
-//   npm run seed:emulator                   (terminal 2)  -> prints the owner UID
-//   npm run migrate -- --project demo-many-hands --org-id alano-club --org-name "Alano Club" --owner-uid <UID>
+//   npm run emulators          (terminal 1)
+//   npm run seed:emulator      (terminal 2)
 //
-// Accounts (password for both: password123):
-//   gina@example.com  "Gina Owner"   becomes the organization owner in the rehearsal
-//   sam@example.com   "Sam Helper"   an ordinary member
-import { initializeApp } from 'firebase-admin/app';
-import { Timestamp, getFirestore } from 'firebase-admin/firestore';
+// EMULATOR-ONLY accounts. password123 exists only in the local Auth emulator; never use it on the live app.
+//   gcorser@gmail.com    organization OWNER (and administrator), manages both test projects
+//   gpcorser@svsu.edu    organization ADMIN, manages both test projects
+//   sam@example.com      synthetic ordinary member: only the "Spring cleanup" project
+//   olive@example.com    synthetic outsider: signed up, in no organization
+import { initializeApp as initAdmin } from 'firebase-admin/app';
+import { getAuth as adminAuth } from 'firebase-admin/auth';
+import { Timestamp, getFirestore as adminFirestore } from 'firebase-admin/firestore';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { buildStartingOrg } from './starting-org.js';
 
 const FS = process.env.FIRESTORE_EMULATOR_HOST;
-const AUTH = process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099';
-if (!FS) {
-  console.error('Set FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 (this script only ever seeds the emulator).');
+const AUTH = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+if (!FS || !AUTH) {
+  console.error('Set FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST (this script only ever seeds the emulators).');
   process.exit(1);
 }
 const projectId = 'demo-many-hands';
+const PASSWORD = 'password123'; // emulator only
 
-async function signUp(email, password) {
-  const res = await fetch(`http://${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, returnSecureToken: true }),
-  });
-  const body = await res.json();
-  if (body.localId) return body.localId;
-  // Already there from an earlier run: sign in instead.
-  const again = await fetch(`http://${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, returnSecureToken: true }),
-  });
-  const existing = await again.json();
-  if (!existing.localId) throw new Error(`Could not create ${email}: ${JSON.stringify(body)}`);
-  return existing.localId;
-}
-
-initializeApp({ projectId });
-const db = getFirestore();
-const gina = await signUp('gina@example.com', 'password123');
-const sam = await signUp('sam@example.com', 'password123');
-const days = (n) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+const PEOPLE = {
+  owner: { email: 'gcorser@gmail.com', name: 'George Corser' },
+  admin: { email: 'gpcorser@svsu.edu', name: 'George Corser (SVSU)' },
+  member: { email: 'sam@example.com', name: 'Sam Helper', phone: '(555) 555-0102' },
+  outsider: { email: 'olive@example.com', name: 'Olive Outsider' },
 };
+
+initAdmin({ projectId });
+const auth = adminAuth();
+const db = adminFirestore();
 const at = Timestamp.fromDate(new Date(Date.now() - 7 * 86400000));
 
-const docs = {
-  [`members/${gina}`]: { name: 'Gina Owner', email: 'gina@example.com', phone: '(555) 555-0101', createdAt: at },
-  [`members/${sam}`]: { name: 'Sam Helper', email: 'sam@example.com', phone: '(555) 555-0102', createdAt: at },
-  'issues/coatDrive01': { title: 'Winter coat drive', description: 'Collect and sort donated coats.', status: 'open', ownerId: gina, createdAt: at, dueDate: days(20) },
-  'issues/picnic00001': { title: 'Summer picnic', description: '', status: 'resolved', ownerId: sam, createdAt: at },
-  'tasks/legacyTask01': { issueId: 'coatDrive01', title: 'Put up collection flyers', description: 'Library and grocery store.', status: 'doing', assigneeId: sam, createdBy: gina, createdAt: at, dueDate: days(-2) },
-  'tasks/legacyTask02': { issueId: 'coatDrive01', title: 'Book the church hall', description: '', status: 'todo', assigneeId: gina, createdBy: gina, createdAt: at, dueDate: days(0) },
-  'tasks/legacyTask03': { issueId: 'coatDrive01', title: 'Find two volunteers to sort', description: '', status: 'todo', assigneeId: null, createdBy: gina, createdAt: at },
-  'tasks/legacyTask04': { issueId: 'picnic00001', title: 'Return the grill', description: '', status: 'done', assigneeId: sam, createdBy: sam, createdAt: at },
-  'comments/legacyComment1': { taskId: 'legacyTask01', authorId: gina, text: 'Thanks for doing this!', createdAt: at },
-};
-const batch = db.batch();
-for (const [path, data] of Object.entries(docs)) batch.set(db.doc(path), data);
-await batch.commit();
-console.log(`Seeded legacy community data in the emulator.\n  Gina (owner) UID: ${gina}\n  Sam UID:          ${sam}`);
-console.log(`\nNext: npm run migrate -- --project ${projectId} --org-id alano-club --org-name "Alano Club" --owner-uid ${gina}`);
+// Accounts with verified emails (as if each person had clicked the verification link), plus their profiles.
+for (const p of Object.values(PEOPLE)) {
+  const user = await auth.getUserByEmail(p.email).catch(() => null)
+    || await auth.createUser({ email: p.email, password: PASSWORD, displayName: p.name, emailVerified: true });
+  p.uid = user.uid;
+  p.card = { name: p.name, email: p.email, phone: p.phone || '' };
+  await db.doc(`members/${p.uid}`).set({ ...p.card, createdAt: at });
+}
+
+// A few disposable records in the old format, like the ones in production. They stay unreadable.
+await db.doc('issues/oldIssue01').set({ title: 'Old test issue', description: '', status: 'open', ownerId: PEOPLE.owner.uid, createdAt: at });
+await db.doc('tasks/oldTask01').set({ issueId: 'oldIssue01', title: 'Old test task', description: '', status: 'todo', assigneeId: PEOPLE.member.uid, createdBy: PEOPLE.owner.uid, createdAt: at });
+
+// One signed-in client per person, like separate phones.
+const [fsHost, fsPort] = FS.split(':');
+const apps = [];
+const dbs = {};
+for (const p of Object.values(PEOPLE)) {
+  const app = initializeApp({ projectId, apiKey: 'demo-key' }, p.uid);
+  apps.push(app);
+  const a = getAuth(app);
+  connectAuthEmulator(a, `http://${AUTH}`, { disableWarnings: true });
+  await signInWithEmailAndPassword(a, p.email, PASSWORD);
+  const f = getFirestore(app);
+  connectFirestoreEmulator(f, fsHost, Number(fsPort));
+  dbs[p.uid] = f;
+}
+
+const { owner, admin, member } = PEOPLE;
+await buildStartingOrg((uid) => dbs[uid], { owner, admin, member });
+await Promise.all(apps.map(deleteApp));
+
+console.log(`Seeded the emulators: organization "George Corser" with two test projects.
+  ${owner.email.padEnd(20)} owner + administrator, manages both projects
+  ${admin.email.padEnd(20)} administrator, manages both projects
+  ${member.email.padEnd(20)} ordinary member, "Spring cleanup" only
+  ${PEOPLE.outsider.email.padEnd(20)} outsider, in no organization
+  Password for all (emulator only): ${PASSWORD}`);
+process.exit(0);

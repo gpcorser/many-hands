@@ -1,0 +1,95 @@
+// The clean-initialization release path: the starting organization is built in the app (here: through
+// the same services) under the real rules, with two administrators, an ordinary member and an outsider.
+// Runs in the Firestore emulator (npm run test:rules). All accounts are synthetic.
+import test, { before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { Timestamp, collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { buildStartingOrg } from '../scripts/starting-org.js';
+import { setOrgRole } from '../src/services/orgs.js';
+import { addProjectMember, removeProjectMember } from '../src/services/projects.js';
+import { assignTask, createTask, projectTasksQuery } from '../src/services/tasks.js';
+import { createInvite } from '../src/services/invites.js';
+
+let env;
+let built;
+const card = (name) => ({ name, email: `${name}@example.com`, phone: '' });
+const people = {
+  owner: { uid: 'owner', card: card('owner') },
+  admin: { uid: 'admin', card: card('admin') },
+  member: { uid: 'member', card: card('member') },
+};
+const as = (uid) => env.authenticatedContext(uid, { email: `${uid}@example.com`, email_verified: true }).firestore();
+
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: 'demo-many-hands', firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
+});
+after(async () => env.cleanup());
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  // Disposable records left over from the old app stay in the database, untouched.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const at = Timestamp.now();
+    for (const uid of ['owner', 'admin', 'member', 'outsider']) await setDoc(doc(db, 'members', uid), { ...card(uid), createdAt: at });
+    await setDoc(doc(db, 'issues/oldIssue'), { title: 'Old', description: '', status: 'open', ownerId: 'outsider', createdAt: at });
+    await setDoc(doc(db, 'tasks/oldTask'), { issueId: 'oldIssue', title: 'Old task', description: '', status: 'todo', assigneeId: 'owner', createdBy: 'outsider', createdAt: at });
+  });
+  built = await buildStartingOrg(as, people);
+});
+
+const tasksIn = (uid, projectId) => getDocs(projectTasksQuery(as(uid), built.orgId, projectId));
+
+test('the owner and the admin both manage both test projects', async () => {
+  const { cleanup, newsletter } = built.projects;
+  for (const uid of ['owner', 'admin']) {
+    assert.equal((await tasksIn(uid, cleanup)).size, 3);
+    assert.equal((await tasksIn(uid, newsletter)).size, 2);
+  }
+  const m = await getDoc(doc(as('owner'), `orgMembers/${built.orgId}_admin`));
+  assert.equal(m.data().role, 'admin');
+  // The admin assigns work and manages project membership in both projects.
+  await assertSucceeds(createTask(as('admin'), 'admin', { orgId: built.orgId, projectId: cleanup, title: 'Admin-assigned', assigneeId: 'member' }));
+  await assertSucceeds(addProjectMember(as('admin'), 'admin', { projectId: newsletter, orgId: built.orgId, uid: 'member' }));
+  await assertSucceeds(removeProjectMember(as('admin'), newsletter, 'member'));
+});
+
+test('an ordinary member sees only the project they were invited to, and cannot manage', async () => {
+  const { cleanup, newsletter } = built.projects;
+  assert.equal((await tasksIn('member', cleanup)).size, 3);
+  await assertFails(tasksIn('member', newsletter));
+  await assertFails(getDoc(doc(as('member'), `tasks/${built.tasks.draft}`)));
+  await assertFails(getDoc(doc(as('member'), `projects/${newsletter}`)));
+  await assertFails(addProjectMember(as('member'), 'member', { projectId: newsletter, orgId: built.orgId, uid: 'member' }));
+  await assertFails(setOrgRole(as('member'), built.orgId, 'member', 'admin'));
+  await assertFails(createInvite(as('member'), { uid: 'member', name: 'member' }, { org: { id: built.orgId, name: 'x' }, email: 'friend@example.com' }));
+  // A contributor can't hand a task to someone else.
+  const bags = { id: built.tasks.bags, orgId: built.orgId, projectId: cleanup };
+  await assertFails(assignTask(as('member'), 'member', bags, 'admin'));
+});
+
+test('only the owner changes roles; an admin cannot promote anyone', async () => {
+  await assertFails(setOrgRole(as('admin'), built.orgId, 'member', 'admin'));
+  await assertSucceeds(setOrgRole(as('owner'), built.orgId, 'member', 'admin'));
+});
+
+test('an outsider sees nothing of the organization', async () => {
+  const o = as('outsider');
+  const { cleanup, newsletter } = built.projects;
+  await assertFails(getDoc(doc(o, `orgs/${built.orgId}`)));
+  await assertFails(getDocs(query(collection(o, 'orgMembers'), where('orgId', '==', built.orgId))));
+  await assertFails(getDoc(doc(o, `projects/${cleanup}`)));
+  await assertFails(tasksIn('outsider', cleanup));
+  await assertFails(tasksIn('outsider', newsletter));
+  await assertFails(getDoc(doc(o, `tasks/${built.tasks.bags}`)));
+});
+
+test('records left over from the old app are unreadable and stay untouched', async () => {
+  await assertFails(getDoc(doc(as('owner'), 'tasks/oldTask')));
+  await assertFails(getDoc(doc(as('owner'), 'issues/oldIssue')));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    assert.equal((await getDoc(doc(ctx.firestore(), 'tasks/oldTask'))).data().title, 'Old task');
+  });
+});

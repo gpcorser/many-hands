@@ -2,7 +2,7 @@
 
 Run these on real devices. The automated tests cover rules, migration and the main flows in desktop Chrome with phone emulation. They do not cover real touch screens, on-screen keyboards, installation, or iOS Safari.
 
-Use synthetic accounts (for example `tester.a@example.com`) or the emulator accounts from `npm run seed:emulator`.
+Acceptance accounts: **A = `gcorser@gmail.com`** (organization owner) and **B = `gpcorser@svsu.edu`** (organization admin). On the live app, use their real passwords; `password123` exists only in the emulator. For the restriction checks below, also use a third, ordinary account (in the emulator: `sam@example.com`, plus `olive@example.com` as an outsider). The emulator preview starts with this setup already in place (`docs/local-preview.md`). On the live app, the setup steps under "Clean initialization" in `docs/migration.md` create it.
 
 ## Two-account phone check
 

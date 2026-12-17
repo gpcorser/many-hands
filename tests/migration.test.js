@@ -139,7 +139,13 @@ test('after migration, the new rules give members exactly the old shared view', 
 
 test('"owners" project access only adds issue owners and the org owner', async () => {
   const store = emulatorStore();
-  await applyPlan(store, (await planMigration(store, { ...OPTS, projectAccess: 'owners' })).writes);
+  const { writes, report } = await planMigration(store, { ...OPTS, projectAccess: 'owners' });
+  // The dry run must say that ivy would lose sight of the task assigned to her.
+  assert.deepEqual(report.accessGaps, [{ uid: 'ivy', projectId: 'issueA', open: 1, done: 0 }]);
+  assert.ok(report.warnings.some((w) => w.includes('ivy') && w.includes('Coat drive')));
+  // "all" access has no such gaps.
+  assert.deepEqual((await planMigration(store, OPTS)).report.accessGaps, []);
+  await applyPlan(store, writes);
   assert.equal(await store.get('projectMembers/issueA_ivy'), null);
   await assertFails(getDoc(doc(asUser('ivy'), 'tasks/t1')));
   await assertSucceeds(getDoc(doc(asUser('hal'), 'tasks/t1')));
@@ -287,6 +293,30 @@ test('CLI: dry run writes nothing; apply needs --confirm; apply, validate and ro
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('CLI: --find-uid and --backup-only only read', { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+  const store = emulatorStore();
+  const before = await takeBackup(store);
+  const found = await cli(['--project', 'demo-many-hands', '--find-uid', ' GINA@Example.com ']);
+  assert.equal(found.code, 0, found.out);
+  assert.match(found.out, /UID gina {2}name "gina" {2}admin: false {2}removed: false/);
+  assert.doesNotMatch(found.out, /hal|ivy/, 'prints only the match');
+  assert.notEqual((await cli(['--project', 'demo-many-hands', '--find-uid', 'nobody@example.com'])).code, 0);
+
+  const dir = mkdtempSync(join(tmpdir(), 'mh-snapshot-'));
+  try {
+    const snap = await cli(['--project', 'demo-many-hands', '--backup-only', '--backup-dir', dir]);
+    assert.equal(snap.code, 0, snap.out);
+    const [folder] = readdirSync(dir);
+    assert.match(folder, /-demo-many-hands-snapshot$/);
+    const saved = JSON.parse(readFileSync(join(dir, folder, 'backup.json'), 'utf8'));
+    assert.equal(saved.collections.tasks.length, before.collections.tasks.length);
+    assert.equal((await cli(['--project', 'demo-many-hands', '--backup-only', '--backup-dir', 'docs'])).code, 1, 'same in-repo guard');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual((await takeBackup(store)).collections, before.collections, 'nothing in Firestore changed');
 });
 
 test('CLI keeps emulator and production apart', async () => {

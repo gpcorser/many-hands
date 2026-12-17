@@ -69,3 +69,21 @@ Reviewed before any production migration or deployment. Nothing was pushed, merg
 | `npm run test:e2e` | 6 passed (now includes messaging and the removal → read-only check) |
 | `npm run build` | succeeded |
 | `npm run preview:local` | started, seeded, migrated, served the app (HTTP 200) |
+
+## 2026-12-17 (evening): Release path and acceptance accounts
+
+### Decisions
+- **The current records are disposable test data**, so the release uses **clean initialization** rather than the migration (`docs/migration.md`, section 0). The organization "George Corser" is created in the app after go-live. The old records stay untouched and unreadable. The migration tool and its tests stay in the repository as a documented alternative.
+- **Acceptance accounts:** `gcorser@gmail.com` (organization owner) and `gpcorser@svsu.edu` (organization admin). Both manage both test projects. The emulator gives them `password123`; live passwords are never set or stored by this project.
+
+### Changes
+- **The migration dry run reports access gaps:** with `--project-access owners`, it lists each person assigned tasks in a project they won't be able to open. It also gained two read-only options, `--find-uid <email>` and `--backup-only`. These were prepared before the clean-initialization decision.
+- **`scripts/starting-org.js`** builds the starting organization through the app's own services, signed in as each person, so the real rules check every write. The emulator seed (`npm run seed:emulator`, used by `npm run preview:local`) and `tests/starting-org.test.js` share it.
+- **The preview** now starts with the two acceptance accounts, a synthetic ordinary member (`sam@example.com`, one project only) and a synthetic outsider (`olive@example.com`). It no longer runs the migration.
+- **`tests/starting-org.test.js`** (synthetic accounts): both administrators manage both projects; the member sees only their project and can't manage, invite, assign or change roles; an admin can't change roles (only the owner can); an outsider sees nothing; old records stay unreadable and unchanged.
+
+### Checked in the browser (preview)
+I signed in as each of the four accounts at phone size. Each saw exactly the projects listed above, with no console errors.
+
+### Finding
+The "Deploy Firestore rules" workflow has never run in gpcorser/many-hands. It needs the `FIREBASE_SERVICE_ACCOUNT` repository secret. If that's missing, the rules are deployed once by hand with `npx firebase login` (see `docs/migration.md`, section 0).

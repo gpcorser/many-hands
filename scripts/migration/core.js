@@ -110,6 +110,7 @@ export async function planMigration(store, options) {
 
   // 3. Issues become projects with the same id.
   const projectIds = new Set();
+  const projectRosters = new Map(); // projectId -> uids given access in this run
   for (const issue of snap.issues) {
     if (!ID.test(issue.id)) { report.warnings.push(`Issue ${issue.id}: id can't be used as a project id; skipped with its tasks.`); continue; }
     projectIds.add(issue.id);
@@ -140,6 +141,7 @@ export async function planMigration(store, options) {
     // Project access. "all" keeps today's behaviour (everyone in the community sees every issue).
     const managers = new Set([ownerUid, issue.ownerId].filter((id) => memberIds.has(id)));
     const roster = projectAccess === 'all' ? people.map((p) => p.id) : [...managers];
+    projectRosters.set(issue.id, new Set(roster));
     for (const uid of roster) {
       const pmPath = projectMemberPath(issue.id, uid);
       if (await store.get(pmPath)) continue;
@@ -156,6 +158,7 @@ export async function planMigration(store, options) {
 
   // 4. Tasks: same document, same id, same issueId; new fields added.
   const migratedTasks = new Map();
+  const accessGaps = new Map();
   for (const t of snap.tasks) {
     if (t.orgId) {
       if (t.orgId === orgId) migratedTasks.set(t.id, t);
@@ -169,6 +172,12 @@ export async function planMigration(store, options) {
     }
     if (t.assigneeId && !memberIds.has(t.assigneeId)) {
       report.warnings.push(`tasks/${t.id} is assigned to ${t.assigneeId}, who is not a current member. A project manager can reassign it.`);
+    } else if (t.assigneeId && projectAccess === 'owners' && !projectRosters.get(t.issueId)?.has(t.assigneeId)) {
+      // With "owners" access an assignee who doesn't own the issue can no longer open their own task.
+      const key = `${t.assigneeId}|${t.issueId}`;
+      const gap = accessGaps.get(key) || { uid: t.assigneeId, projectId: t.issueId, open: 0, done: 0 };
+      gap[t.status === 'done' ? 'done' : 'open'] += 1;
+      accessGaps.set(key, gap);
     }
     if (!STATUSES.includes(t.status)) report.warnings.push(`tasks/${t.id} has unknown status "${t.status}"; it will need editing by a manager.`);
     // Only fields the old app never writes, so a concurrent edit in the old app can't be overwritten.
@@ -192,6 +201,13 @@ export async function planMigration(store, options) {
     if (!task) { report.skipped.push(`comments/${c.id} belongs to a task that isn't migrated; stays hidden.`); count('comments left hidden'); continue; }
     writes.push({ type: 'update', path: `comments/${c.id}`, data: { orgId, projectId: task.projectId } });
     count('comments');
+  }
+
+  report.accessGaps = [...accessGaps.values()];
+  for (const g of report.accessGaps) {
+    const name = snap.members.find((m) => m.id === g.uid)?.name || g.uid;
+    const title = snap.issues.find((i) => i.id === g.projectId)?.title || g.projectId;
+    report.warnings.push(`${name} (${g.uid}) is assigned ${g.open} open and ${g.done} done task(s) in "${title}" (${g.projectId}) but gets no access to it with --project-access owners. Add them to the project afterwards (Project > People) or they can't see those tasks.`);
   }
 
   report.legacy = { members: snap.members.length, issues: snap.issues.length, tasks: snap.tasks.length, comments: snap.comments.length, bans: snap.bans.length };

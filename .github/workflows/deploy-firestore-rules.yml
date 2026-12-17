@@ -2,16 +2,22 @@ name: Deploy Firestore rules
 
 # firestore.rules in this repo is the source of truth. Don't edit rules in the
 # Firebase console: the next deploy from here overwrites them.
+#
+# MANUAL ONLY. Automated deployment credentials (the FIREBASE_SERVICE_ACCOUNT secret)
+# aren't configured, so this never runs on a push. Deploy rules with the Firebase CLI
+# instead: docs/deploying-rules.md. Once the secret exists, you can run this from
+# Actions > Deploy Firestore rules > Run workflow.
+#
+# The target project is written here explicitly. It is never read from the app's source,
+# where a commented-out config once caused the wrong project to be picked.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - firestore.rules
-      - firebase.json
-      - tests/firestore.rules.test.js
-      - .github/workflows/deploy-firestore-rules.yml
   workflow_dispatch:
+    inputs:
+      confirm_project:
+        description: Type the project id to deploy to (must be many-hands-7ebea)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,10 +26,33 @@ concurrency:
   group: firestore-rules
   cancel-in-progress: false
 
+env:
+  # The only project this workflow may deploy to.
+  FIREBASE_PROJECT: many-hands-7ebea
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      # Fails before anything else if the target, or the typed confirmation, isn't many-hands-7ebea,
+      # or if there are no credentials.
+      - name: Check deploy target and credentials
+        env:
+          EXPECTED_PROJECT: many-hands-7ebea
+          CONFIRMED_PROJECT: ${{ inputs.confirm_project }}
+          HAS_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        run: |
+          if [ "$FIREBASE_PROJECT" != "$EXPECTED_PROJECT" ]; then
+            echo "::error::Deploy target '$FIREBASE_PROJECT' is not $EXPECTED_PROJECT. Refusing to deploy."; exit 1
+          fi
+          if [ "$CONFIRMED_PROJECT" != "$EXPECTED_PROJECT" ]; then
+            echo "::error::You typed '$CONFIRMED_PROJECT'; this workflow only deploys to $EXPECTED_PROJECT."; exit 1
+          fi
+          if [ "$HAS_CREDENTIALS" != "true" ]; then
+            echo "::error::The FIREBASE_SERVICE_ACCOUNT secret isn't configured. Deploy with the Firebase CLI instead: docs/deploying-rules.md"; exit 1
+          fi
+          echo "Deploying firestore.rules to $FIREBASE_PROJECT."
+
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -39,15 +68,8 @@ jobs:
       # Don't deploy rules that fail their own tests.
       - run: npm run test:rules
 
-      # Use the same project the web app talks to.
-      - id: project
-        run: |
-          id=$(grep -oP "projectId:\s*'\K[^']+" src/firebase.config.js)
-          if [ -z "$id" ]; then echo "Could not read projectId from src/firebase.config.js" >&2; exit 1; fi
-          echo "id=$id" >> "$GITHUB_OUTPUT"
-
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
 
-      - run: npx firebase deploy --only firestore:rules --project "${{ steps.project.outputs.id }}" --non-interactive
+      - run: npx firebase deploy --only firestore:rules --project "$FIREBASE_PROJECT" --non-interactive

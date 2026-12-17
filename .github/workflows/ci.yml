@@ -41,4 +41,8 @@ jobs:
           VITE_ENABLE_ASSISTANT: ${{ vars.VITE_ENABLE_ASSISTANT || 'true' }}
           VITE_CHAT_ENDPOINT: https://many-hands-chat.jmielk92.workers.dev
       # Catch broken Firestore rules before they reach main and fail the rules deploy.
+      # Also runs the migration tests against the emulator.
       - run: npm run test:rules
+      # UI tests of the main task workflow, in Chromium at phone and desktop sizes, against the emulators.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

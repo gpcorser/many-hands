@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { COMMUNITY_NAME } from '../firebase.config.js';
+import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useAction } from '../lib/errors.js';
-import { saveNewMember } from '../lib/api.js';
+import { saveNewMember } from '../services/profile.js';
 import { ErrorNote, FormHead, Logo, PasswordInput, PhoneInput } from '../components/ui.jsx';
 
 export default function AuthPage() {
@@ -58,7 +58,7 @@ export default function AuthPage() {
         <div className="form-head">
           <Logo size={64} />
           <h1>{isLogin ? 'Welcome back.' : 'Join Many Hands.'}</h1>
-          <p>{COMMUNITY_NAME}</p>
+          <p>Shared tasks for the groups you're part of.</p>
         </div>
         <div role="tablist" aria-label="Choose" className="seg seg-two">
           <button type="button" role="tab" aria-selected={isLogin} className={`seg-tab${isLogin ? ' is-on' : ''}`} onClick={() => switchTab('login')}>Log in</button>
@@ -92,7 +92,7 @@ export default function AuthPage() {
           {isLogin ? (
             <button type="button" className="textlink center" onClick={forgot}>Forgot your password?</button>
           ) : (
-            <p className="hint center-text">Other members will see your name, email and phone. Only you can change them.</p>
+            <p className="hint center-text">People in organizations you join will see your name, email and phone. Only you can change them.</p>
           )}
         </form>
       </div>
@@ -109,7 +109,7 @@ export function FinishProfile() {
 
   const submit = (e) => {
     e.preventDefault();
-    run(() => saveNewMember(user.uid, { name: name.trim(), phone: phone.trim(), email: user.email }));
+    run(() => saveNewMember(db, user.uid, { name: name.trim(), phone: phone.trim(), email: user.email }));
   };
 
   return (

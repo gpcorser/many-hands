@@ -9,3 +9,9 @@ dev-dist/
 # Local secrets for `wrangler dev` (the OpenRouter key). Never commit.
 worker/.dev.vars
 worker/.wrangler/
+
+# Migration backups contain member contact details. Never commit them.
+migration-backups/
+# Playwright output
+test-results/
+playwright-report/

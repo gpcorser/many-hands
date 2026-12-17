@@ -1,42 +1,42 @@
-import { Link, useSearchParams } from 'react-router-dom';
-import { COMMUNITY_NAME } from '../firebase.config.js';
-import { useAuth } from '../lib/auth.jsx';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { isISODate, isMonthKey, isOverdue, monthDays, parseLocal, shiftMonth, todayISO } from '../lib/dates.js';
-import { TopBar } from '../components/Layout.jsx';
+import { PageHead, TopBar } from '../components/Layout.jsx';
 import { taskPath } from '../components/cards.jsx';
 import { Icons, StatusBadge } from '../components/ui.jsx';
 
 // Jan 1 2023 was a Sunday, so these come out Sun to Sat in the viewer's language.
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i));
 
-const FINISHED = new Set(['done', 'resolved']);
+const FINISHED = new Set(['done', 'archived']);
 
 function chipTone(entry) {
   if (isOverdue(entry.item)) return 'tone-risk';
   if (FINISHED.has(entry.item.status)) return 'tone-todo is-finished';
-  return entry.kind === 'issue' ? 'tone-open' : 'tone-todo';
+  if (entry.kind === 'followup') return 'tone-thin';
+  return entry.kind === 'project' ? 'tone-open' : 'tone-todo';
 }
 
-// Every dated issue and task, grouped by day. Tasks of a deleted issue are skipped, since nobody can open them.
+const KIND_LABEL = { project: 'Project due', task: 'Task due', followup: 'Follow up' };
+
+// Due dates and follow-up dates already stored on projects and tasks you can see. These are not
+// appointments, and nothing here is synced with any other calendar.
 function useDueEntries() {
-  const { issues, tasks } = useData();
-  const issueById = new Map(issues.map((i) => [i.id, i]));
+  const { projects, tasks, projectById } = useData();
   const byDay = new Map();
   let undated = 0;
   const add = (day, entry) => {
     if (!byDay.has(day)) byDay.set(day, []);
     byDay.get(day).push(entry);
   };
-  for (const issue of issues) {
-    if (issue.dueDate) add(issue.dueDate, { kind: 'issue', item: issue, to: `/issues/${issue.id}` });
-    else undated += 1;
+  for (const project of projects) {
+    if (project.dueDate) add(project.dueDate, { kind: 'project', item: project, to: `/projects/${project.id}` });
   }
   for (const task of tasks) {
-    const issue = issueById.get(task.issueId);
-    if (!issue) continue;
-    if (task.dueDate) add(task.dueDate, { kind: 'task', item: task, issue, to: taskPath(task) });
+    const project = projectById.get(task.projectId);
+    if (task.dueDate) add(task.dueDate, { kind: 'task', item: task, project, to: taskPath(task) });
     else undated += 1;
+    if (task.followUpDate && task.status !== 'done') add(task.followUpDate, { kind: 'followup', item: task, project, to: taskPath(task) });
   }
   return { byDay, undated };
 }
@@ -72,18 +72,17 @@ function DayCell({ day, entries, inMonth, isToday, isSelected, onSelect }) {
 }
 
 function AgendaRow({ entry }) {
-  const { user } = useAuth();
   const { nameOf } = useData();
-  const { kind, item, issue, to } = entry;
-  const who = (id) => (id === user.uid ? 'you' : nameOf(id));
-  const detail = kind === 'issue'
-    ? `Owner: ${who(item.ownerId)}`
-    : `Part of ${issue.title} · ${item.assigneeId ? `Assigned to ${who(item.assigneeId)}` : 'No one yet'}`;
+  const location = useLocation();
+  const { kind, item, project, to } = entry;
+  const detail = kind === 'project'
+    ? 'Project'
+    : `${project?.name || 'Project'} · ${item.assigneeId ? nameOf(item.assigneeId) : 'Nobody yet'}`;
   return (
     <li>
-      <Link to={to} className="card agenda-row">
+      <Link to={to} state={kind === 'project' ? undefined : { backgroundLocation: location }} className="card agenda-row">
         <span className="row-badges">
-          <span className={`badge ${kind === 'issue' ? 'tone-open' : 'tone-todo'}`}>{kind === 'issue' ? 'Issue' : 'Task'}</span>
+          <span className={`badge ${chipTone(entry)}`}>{KIND_LABEL[kind]}</span>
           <StatusBadge status={item.status} />
           {isOverdue(item) && <span className="badge tone-risk">Overdue</span>}
         </span>
@@ -113,11 +112,9 @@ export default function CalendarPage() {
   return (
     <>
       <TopBar>Calendar</TopBar>
-      <section className="hero enter">
-        <p className="eyebrow">{COMMUNITY_NAME}</p>
-        <h1 className="display">Calendar.</h1>
-        <p className="lede">Every issue and task with a due date. Select a day to see what's due.</p>
-      </section>
+      <PageHead title="Calendar.">
+        <p className="muted">Due dates and follow-up dates from your projects. Select a day to see what's on it. This is not linked to any other calendar.</p>
+      </PageHead>
 
       <section className="band band-alt" aria-label="Calendar">
         <div className="band-inner">
@@ -158,7 +155,7 @@ export default function CalendarPage() {
             )}
             {undated > 0 && (
               <p className="muted-sm">
-                {undated} {undated === 1 ? 'issue or task has' : 'issues and tasks have'} no due date, so {undated === 1 ? "it isn't" : "they aren't"} on the calendar.
+                {undated} {undated === 1 ? 'task has' : 'tasks have'} no due date, so {undated === 1 ? "it isn't" : "they aren't"} on the calendar.
               </p>
             )}
           </div>

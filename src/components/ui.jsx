@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { formatDue, isOverdue } from '../lib/dates.js';
+import { formatDue, isOverdue, todayISO } from '../lib/dates.js';
 import { PHONE_PATTERN, PHONE_PLACEHOLDER, formatPhone } from '../lib/phone.js';
+import { PRIORITY, PROJECT_STATUS, TASK_STATUS } from '../lib/model.js';
 
-export const TASK_STATUS = { todo: 'To do', doing: 'Doing', done: 'Done' };
-export const ISSUE_STATUS = { open: 'Open', in_progress: 'In progress', resolved: 'Resolved' };
+export { TASK_STATUS };
 
 export const firstName = (name = '') => name.trim().split(/\s+/)[0];
 
@@ -27,6 +27,11 @@ const svgProps = {
 };
 
 export const Icons = {
+  plus: (p) => (<svg width="22" height="22" strokeWidth="2.2" {...svgProps} {...p}><path d="M12 5v14M5 12h14" /></svg>),
+  check: (p) => (<svg width="20" height="20" strokeWidth="2.4" {...svgProps} {...p}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>),
+  today: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" /></svg>),
+  tasks: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><path d="M4 6.5l1.8 1.8L9 5" /><path d="M4 12.5l1.8 1.8L9 11" /><path d="M4 18.5l1.8 1.8L9 17" /><path d="M12 7h8M12 13h8M12 19h8" /></svg>),
+  projects: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" /></svg>),
   home: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /></svg>),
   issues: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8" /><path d="M8 13h8" /><path d="M8 17h5" /></svg>),
   members: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c1-3.5 3.6-5.5 6.5-5.5s5.5 2 6.5 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M16.5 14.6c2.4.3 4.2 2 5 5.4" /></svg>),
@@ -93,16 +98,28 @@ export function HealthBadge({ label }) {
   );
 }
 
-const STATUS_TONE = { todo: 'todo', doing: 'open', done: 'covered', open: 'open', in_progress: 'thin', resolved: 'covered' };
+const STATUS_TONE = { todo: 'todo', doing: 'open', waiting: 'thin', done: 'covered', active: 'open', archived: 'todo' };
 
 export function StatusBadge({ status }) {
   return (
-    <span className={`badge tone-${STATUS_TONE[status]}`}>{TASK_STATUS[status] || ISSUE_STATUS[status]}</span>
+    <span className={`badge tone-${STATUS_TONE[status] || 'todo'}`}>{TASK_STATUS[status] || PROJECT_STATUS[status] || status}</span>
   );
 }
 
+// Only "High" is shown on lists; normal and low stay quiet so the list isn't noisy.
+export function PriorityBadge({ priority, always = false }) {
+  if (!always && priority !== 'high') return null;
+  return <span className={`badge ${priority === 'high' ? 'tone-risk' : 'tone-todo'}`}>{PRIORITY[priority] || 'Normal'} priority</span>;
+}
+
+export function FollowUpBadge({ item }) {
+  if (!item.followUpDate || item.status === 'done') return null;
+  const due = item.followUpDate <= todayISO();
+  return <span className={`badge ${due ? 'tone-thin' : 'tone-todo'}`}>Follow up {formatDue(item.followUpDate)}</span>;
+}
+
 // The text says "Overdue", so the warning never depends on color alone.
-// Takes a task or an issue.
+// Takes a task or a project.
 export function DueBadge({ item }) {
   if (!item.dueDate) return null;
   const when = formatDue(item.dueDate);

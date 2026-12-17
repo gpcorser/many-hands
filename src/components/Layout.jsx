@@ -6,29 +6,32 @@ import { useTheme } from '../lib/theme.jsx';
 import AssistantMount from '../assistant/index.jsx';
 import { Avatar, Icons, Loading, Logo } from './ui.jsx';
 
+// Phones get six tabs. Calendar is one tap away from Today and My tasks; desktops list it too.
 const LINKS = [
-  { to: '/', label: 'Home', icon: Icons.home, end: true },
-  { to: '/issues', label: 'Issues', icon: Icons.issues },
-  { to: '/calendar', label: 'Calendar', icon: Icons.calendar },
-  { to: '/members', label: 'Members', icon: Icons.members },
+  { to: '/', label: 'Today', icon: Icons.today, end: true },
+  { to: '/tasks', label: 'My tasks', icon: Icons.tasks },
+  { to: '/projects', label: 'Projects', icon: Icons.projects },
+  { to: '/people', label: 'People', icon: Icons.members },
+  { to: '/calendar', label: 'Calendar', icon: Icons.calendar, desktopOnly: true },
   { to: '/messages', label: 'Messages', icon: Icons.messages },
   { to: '/me', label: 'Me', icon: Icons.me },
 ];
-const ADMIN_LINK = { to: '/admin', label: 'Admin', icon: Icons.admin };
+const ADMIN_LINK = { to: '/admin', label: 'Admin', icon: Icons.admin, desktopOnly: true };
 
 // One <nav>: a bottom bar under 900px, a left sidebar from 900px up.
 export default function Layout() {
   const { member, isAdmin } = useAuth();
   const { dark, toggle } = useTheme();
   const links = isAdmin ? [...LINKS, ADMIN_LINK] : LINKS;
-  const { loading } = useData();
+  const phoneCount = links.filter((l) => !l.desktopOnly).length;
+  const { loading, updating } = useData();
   const online = useOnline();
   const { pathname } = useLocation();
 
-  // Scroll to the top on a new page, but not when a dialog opens over the current one.
-  const page = pathname.replace(/\/(tasks\/.*|edit|new)$/, '');
+  // Scroll to the top on a new page, but not when a task opens over the current one.
+  const page = pathname.startsWith('/task/') ? null : pathname.replace(/\/(edit|new)$/, '');
   useEffect(() => {
-    // 'instant', so the CSS smooth scrolling for in-page links doesn't animate a page change.
+    if (page === null) return;
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [page]);
 
@@ -39,9 +42,9 @@ export default function Layout() {
           <Logo size={30} />
           Many Hands
         </NavLink>
-        <nav aria-label="Main" className="nav-links" style={{ gridTemplateColumns: `repeat(${links.length}, minmax(0, 1fr))` }}>
-          {links.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} className="nav-link">
+        <nav aria-label="Main" className="nav-links" style={{ '--nav-count': phoneCount }}>
+          {links.map(({ to, label, icon: Icon, end, desktopOnly }) => (
+            <NavLink key={to} to={to} end={end} className={`nav-link${desktopOnly ? ' desktop-only' : ''}`}>
               <Icon />
               {label}
             </NavLink>
@@ -65,14 +68,50 @@ export default function Layout() {
             You're offline. What you've already seen is saved on this device.
           </div>
         )}
-        {loading ? <Loading /> : <Outlet />}
+        {updating ? <Updating /> : loading ? <Loading /> : <Outlet />}
       </main>
       {!loading && <AssistantMount />}
     </div>
   );
 }
 
+// Shown when this version of the app is newer than the database's security rules (during a release).
+function Updating() {
+  return (
+    <section className="page-head" role="status">
+      <h1 className="page-title">Many Hands is being updated.</h1>
+      <p className="muted">Your tasks are safe. Please try again in a few minutes.</p>
+      <button type="button" className="pill" onClick={() => window.location.reload()}>Try again</button>
+    </section>
+  );
+}
+
 // The small centered title bar at the top of each mobile screen.
 export function TopBar({ children }) {
   return <header className="topbar">{children}</header>;
+}
+
+// A compact page heading: no oversized hero, so the work starts near the top of a phone screen.
+export function PageHead({ eyebrow, title, children }) {
+  return (
+    <section className="page-head">
+      {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+      <h1 className="page-title">{title}</h1>
+      {children}
+    </section>
+  );
+}
+
+// Shown only when there's a choice to make.
+export function OrgSwitcher() {
+  const { orgs, currentOrg, setCurrentOrgId } = useData();
+  if (orgs.length < 2 || !currentOrg) return null;
+  return (
+    <label className="org-switch">
+      <span className="sr-only">Organization</span>
+      <select className="field select" value={currentOrg.id} onChange={(e) => setCurrentOrgId(e.target.value)} aria-label="Organization">
+        {orgs.map((o) => <option key={o.id} value={o.id}>{o.kind === 'personal' ? 'Personal (only you)' : o.name}</option>)}
+      </select>
+    </label>
+  );
 }

@@ -1,0 +1,89 @@
+# Development journal
+
+## 2026-12-17: Organizations, projects and the Today screen
+
+### Starting point
+- React 19 + Vite, Firebase Auth (email/password), Firestore with persistent offline cache, PWA via `vite-plugin-pwa`, GitHub Pages deploy, plus a Cloudflare Worker for the optional AI assistant.
+- One community: every signed-in account could read every member, issue, task and comment.
+- Baseline: 50 unit tests and 74 rules tests passed. `tests/chat.rules.test.js` existed but wasn't in `npm run test:rules`, so it was added.
+
+### Decisions (details in `architecture-decisions.md`)
+1. **Issues became projects, keeping their ids.** That was the smallest change that gives the plain-language model "projects contain tasks" and keeps every relationship intact.
+2. **Membership is stored as documents with predictable ids**, so the rules can check access cheaply. Project access needs org membership too, which makes removal from an org a single action that revokes everything.
+3. **Profiles became private.** People see each other through a "directory card" copied onto each org membership. The rules can't answer "do we share any organization?", but they can answer "are we both in *this* one?".
+4. **Invitations without a server.** The rules require a verified email, an expiry date and a one-time status flip. Adding Firebase credentials to the existing Worker would have created a powerful backend with a much larger attack surface.
+5. **The service layer takes `db` as a parameter.** That one choice lets the emulator tests call the exact functions the screens use.
+
+### Things that went wrong, and what they teach
+- **My own test was wrong, not the rules.** A "second person can't claim a taken task" test failed because the second person was a *manager*, and managers may reassign tasks. Lesson: when a security test fails, check the test's assumptions before loosening a rule.
+- **`withSecurityRulesDisabled` doesn't return the callback's value.** The migration test's storage adapter had to capture results in a variable.
+- **A listener race on brand-new memberships.** Firestore fires listeners immediately with *pending local writes*. The app saw "I'm in this new org", subscribed to the org before the server had committed it, and got `permission-denied`. A refused listener never restarts, so the new org silently never appeared. The Playwright UI test caught it; the rules tests could not have. Fix: membership listeners ignore snapshots with pending writes (which needs `includeMetadataChanges`, or the confirming snapshot never arrives), and keyed listeners retry a refused subscription twice.
+- **Nested `<Routes location>` isn't allowed inside a matched route** in React Router 7. Switched to the standard "background location" modal pattern: the task panel layers over whichever page opened it.
+- **Narrow phones (320px)**: the "Messages" tab label broke mid-word because the global `overflow-wrap: anywhere` reached it. The Done button also wrapped below the task title. Both were fixed with targeted CSS.
+- **Windows-only test cleanup failure**: Playwright's trace screenshots hit `EBUSY` file locks. Traces now run only in CI.
+
+### Tests
+| Suite | Command | Result |
+| --- | --- | --- |
+| Unit (dates, filters, phone, forms, health, chat contract, Today/person selectors, permissions) | `npm test` | 62 passed |
+| Firestore rules, chat rules, org/project/invite rules, migration (emulator) | `npm run test:rules` | 78 passed |
+| UI workflow in Chromium (Pixel 7 emulation + 1280px desktop) | `npm run test:e2e` | 6 passed (3 scenarios × 2 sizes) |
+| Production build | `npm run build` | succeeded (the existing >500 kB chunk warning remains; it is mostly the Firebase SDK) |
+| Migration CLI against the emulator | `npm run seed:emulator`, then `npm run migrate` (dry run, refused apply, apply, validate) | worked as designed |
+
+I also captured screenshots of every screen at 320, 390 and 1280px wide in light mode, and at 390px in dark mode. No console errors and no horizontal overflow were found after the fixes above.
+
+### Known limitations
+- **No notifications of any kind.** "Need help" is only visible in the app.
+- **Many Hands sends no invitation email.** The inviter copies a link. The invitee must verify their email (Firebase's built-in verification email).
+- **Owner transfer and organization deletion are not built.** Projects are archived, never deleted.
+- ~~Private messages were not tied to a shared organization.~~ Fixed in the release-safety review below.
+- **Activity is written by the client** in the same batch as the change. The rules make it append-only and written as yourself, but a member could add a misleading note in their own name. It is a shared log, not a tamper-proof audit trail.
+- **Org owners and admins can see project names** (not tasks) for private projects in their organization, so they can manage them. Joining a project to see its tasks is visible on its member list.
+- **The `COMMUNITY_NAME` constant** in `src/firebase.config.js` is no longer used.
+- **Real devices still need checking:** iOS Safari, on-screen keyboards, installation, screen readers (see `manual-test-checklist.md`).
+
+### Environment notes for students
+The Firestore emulator needs **Java 21+**. On this machine, a portable JDK 21 was unzipped and put on `PATH` for the session only. Playwright can use the bundled Chromium (`npx playwright install chromium`) or an installed Chrome (`PW_CHANNEL=chrome`).
+
+## 2026-12-17 (later): Release-safety review
+
+Reviewed before any production migration or deployment. Nothing was pushed, merged or deployed.
+
+### Findings and fixes
+1. **The migration could overwrite a due date.** The first version rewrote `dueDate`/`followUpDate` from the copy it had read moments earlier. If someone changed a due date in the old app during the run, that change would have been lost. Now the migration writes only fields the old app never touches.
+2. **Records created in the old app after the migration started** would have stayed hidden after go-live. Added a `--content-only` catch-up run for after the rules deploy. It deliberately never adds people, because anyone who signed up in the gap must be invited, not swept in.
+3. **A task deleted mid-run** made a whole batch fail. Failed batches are now retried one write at a time, and missing documents are skipped and reported.
+4. **Rollback lost later edits.** It restored the whole backup. The default rollback (`undo`) now removes only what the migration added, and maps the new status *Waiting* to *In progress* so the old app can edit those tasks again. `exact` mode is still available.
+5. **Deploy order.** The two deploy workflows are independent. Each mixed state was tested: old rules + migrated data (`tests/release-gap.test.js`, loading a copy of the old rules in `tests/fixtures/`), and old app + new rules. The new app with the old rules was checked in Chrome, after adding a "being updated" screen instead of an empty first-run screen.
+6. **Old cached PWA.** The production build registers its service worker with no reload hook, which I confirmed by building `main`. One "close and reopen" is needed this time. From this version on, `registerSW({ immediate: true })` reloads onto new versions.
+7. **Private messages.** No contact details could leak, but anyone holding a uid could message without a shared organization, and could probe whether two others had talked. Conversations now carry an `orgId` that both people must currently share. Old conversations are preserved and re-linked on their next message (or become read-only).
+8. **Credential separation.** The migration CLI refuses `demo-` projects without the emulator, real projects with the emulator set, production without a key, and backup folders inside the repo other than the ignored `migration-backups/`.
+9. **One-command preview** (`npm run preview:local`) with a Java check. While testing it, I found the check reported Java missing when it was installed, because `java -version` prints to stderr. Fixed.
+
+### Tests after the review
+| Suite | Result |
+| --- | --- |
+| `npm test` | 62 passed |
+| `npm run test:rules` (now including chat, migration with CLI round trip, and release-gap under the old rules) | 95 passed |
+| `npm run test:e2e` | 6 passed (now includes messaging and the removal → read-only check) |
+| `npm run build` | succeeded |
+| `npm run preview:local` | started, seeded, migrated, served the app (HTTP 200) |
+
+## 2026-12-17 (evening): Release path and acceptance accounts
+
+### Decisions
+- **The current records are disposable test data**, so the release uses **clean initialization** rather than the migration (`docs/migration.md`, section 0). The organization "George Corser" is created in the app after go-live. The old records stay untouched and unreadable. The migration tool and its tests stay in the repository as a documented alternative.
+- **Acceptance accounts:** `gcorser@gmail.com` (organization owner) and `gpcorser@svsu.edu` (organization admin). Both manage both test projects. The emulator gives them `password123`; live passwords are never set or stored by this project.
+
+### Changes
+- **The migration dry run reports access gaps:** with `--project-access owners`, it lists each person assigned tasks in a project they won't be able to open. It also gained two read-only options, `--find-uid <email>` and `--backup-only`. These were prepared before the clean-initialization decision.
+- **`scripts/starting-org.js`** builds the starting organization through the app's own services, signed in as each person, so the real rules check every write. The emulator seed (`npm run seed:emulator`, used by `npm run preview:local`) and `tests/starting-org.test.js` share it.
+- **The preview** now starts with the two acceptance accounts, a synthetic ordinary member (`sam@example.com`, one project only) and a synthetic outsider (`olive@example.com`). It no longer runs the migration.
+- **`tests/starting-org.test.js`** (synthetic accounts): both administrators manage both projects; the member sees only their project and can't manage, invite, assign or change roles; an admin can't change roles (only the owner can); an outsider sees nothing; old records stay unreadable and unchanged.
+
+### Checked in the browser (preview)
+I signed in as each of the four accounts at phone size. Each saw exactly the projects listed above, with no console errors.
+
+### Finding
+The "Deploy Firestore rules" workflow has never run in gpcorser/many-hands. It needs the `FIREBASE_SERVICE_ACCOUNT` repository secret. If that's missing, the rules are deployed once by hand with `npx firebase login` (see `docs/migration.md`, section 0).

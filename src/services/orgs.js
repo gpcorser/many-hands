@@ -1,0 +1,83 @@
+// Organizations, personal workspaces, and organization membership.
+import { collection, doc, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import { orgMemberId, personalOrgId, projectMemberId } from '../lib/model.js';
+import { newId, requireOnline, watch, watchDoc } from './common.js';
+
+// card = { name, email, phone }: the directory details other org members will see.
+const memberDoc = (orgId, uid, role, card, { addedBy = uid, viaInvite = null } = {}) => ({
+  orgId,
+  uid,
+  role,
+  name: card.name,
+  email: card.email,
+  phone: card.phone || '',
+  addedBy,
+  createdAt: serverTimestamp(),
+  viaInvite,
+});
+
+/** Starts a new organization with the signed-in person as its owner. Returns the org id. */
+export async function createOrganization(db, uid, card, name) {
+  requireOnline();
+  const orgId = newId(db, 'orgs');
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'orgs', orgId), { name: name.trim(), kind: 'org', ownerId: uid, createdAt: serverTimestamp() });
+  batch.set(doc(db, 'orgMembers', orgMemberId(orgId, uid)), memberDoc(orgId, uid, 'owner', card));
+  await batch.commit();
+  return orgId;
+}
+
+/** Creates the person's private workspace. Nobody else can ever be added to it. */
+export async function createPersonalWorkspace(db, uid, card) {
+  requireOnline();
+  const orgId = personalOrgId(uid);
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'orgs', orgId), { name: 'Personal', kind: 'personal', ownerId: uid, createdAt: serverTimestamp() });
+  batch.set(doc(db, 'orgMembers', orgMemberId(orgId, uid)), memberDoc(orgId, uid, 'owner', card));
+  await batch.commit();
+  return orgId;
+}
+
+export async function renameOrganization(db, orgId, name) {
+  requireOnline();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'orgs', orgId), { name: name.trim() });
+  await batch.commit();
+}
+
+export async function setOrgRole(db, orgId, uid, role) {
+  requireOnline();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'orgMembers', orgMemberId(orgId, uid)), { role });
+  await batch.commit();
+}
+
+/**
+ * Removes someone from an organization (or, with their own uid, leaves it). Their project
+ * memberships in that org go too, for the projects the caller can see. Access to the rest is already
+ * gone, because project access also requires org membership.
+ */
+export async function removeOrgMember(db, orgId, uid, projectIds = []) {
+  requireOnline();
+  const batch = writeBatch(db);
+  projectIds.forEach((projectId) => batch.delete(doc(db, 'projectMembers', projectMemberId(projectId, uid))));
+  batch.delete(doc(db, 'orgMembers', orgMemberId(orgId, uid)));
+  await batch.commit();
+}
+
+/** Keeps the directory card on every membership in step with the person's profile. */
+export async function updateDirectoryCards(db, uid, orgIds, card) {
+  if (!orgIds.length) return;
+  const batch = writeBatch(db);
+  orgIds.forEach((orgId) => batch.update(doc(db, 'orgMembers', orgMemberId(orgId, uid)), {
+    name: card.name, email: card.email, phone: card.phone || '',
+  }));
+  await batch.commit();
+}
+
+export const myOrgMembershipsQuery = (db, uid) => query(collection(db, 'orgMembers'), where('uid', '==', uid));
+export const orgDirectoryQuery = (db, orgId) => query(collection(db, 'orgMembers'), where('orgId', '==', orgId));
+
+export const watchMyOrgMemberships = (db, uid, onRows, onError) => watch(myOrgMembershipsQuery(db, uid), onRows, onError, { confirmedOnly: true });
+export const watchOrgDirectory = (db, orgId, onRows, onError) => watch(orgDirectoryQuery(db, orgId), onRows, onError);
+export const watchOrg = (db, orgId, onRow, onError) => watchDoc(doc(db, 'orgs', orgId), onRow, onError);

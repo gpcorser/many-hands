@@ -43,7 +43,8 @@ export function subscribeToMessages(conversationId, onChange, onError) {
   );
 }
 
-export async function openConversation(uid, otherUid) {
+// orgId: an organization both people belong to (the rules check it).
+export async function openConversation(uid, otherUid, orgId) {
   requireOnline();
   const id = conversationIdFor(uid, otherUid);
   const participantIds = [uid, otherUid].sort();
@@ -61,6 +62,7 @@ export async function openConversation(uid, otherUid) {
 
     transaction.set(conversationRef, {
       participantIds,
+      orgId,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       lastMessage: '',
@@ -72,7 +74,8 @@ export async function openConversation(uid, otherUid) {
   return id;
 }
 
-export async function sendChatMessage(conversationId, senderId, value) {
+// orgId: an organization both people currently share. Sending also links older conversations to it.
+export async function sendChatMessage(conversationId, senderId, value, orgId) {
   requireOnline();
   const text = value.trim();
   if (!text || text.length > MAX_CHAT_MESSAGE_LENGTH) {
@@ -94,6 +97,7 @@ export async function sendChatMessage(conversationId, senderId, value) {
       createdAt: serverTimestamp(),
     });
     transaction.update(conversationRef, {
+      orgId,
       updatedAt: serverTimestamp(),
       lastMessage: text,
       lastMessageId: messageRef.id,

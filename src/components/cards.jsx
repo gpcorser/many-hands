@@ -1,116 +1,121 @@
-import { Link } from 'react-router-dom';
-import { useAuth } from '../lib/auth.jsx';
+import { Link, useLocation } from 'react-router-dom';
+import { db } from '../firebase.js';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { issueHealth } from '../lib/health.js';
-import { takeTask } from '../lib/api.js';
-import { DueBadge, ErrorNote, HealthBadge, ISSUE_STATUS, LockNote, StatusBadge, firstName } from './ui.jsx';
+import { canClaim } from '../lib/permissions.js';
+import { claimTask, markDone } from '../services/tasks.js';
+import { DueBadge, ErrorNote, FollowUpBadge, Icons, PriorityBadge, StatusBadge, firstName } from './ui.jsx';
 
-const BAR_COLOR = { Covered: 'var(--covered-fg)', Thin: 'var(--bar-thin)', 'At risk': 'var(--risk-fg)', Orphaned: 'var(--orphan-fg)' };
+export const taskPath = (task) => `/task/${task.id}`;
 
-export function TakeButton({ taskId }) {
-  const { user } = useAuth();
+// Opening a task keeps the page you came from, so closing it goes straight back.
+export function TaskLink({ task, className, children }) {
+  const location = useLocation();
+  return (
+    <Link to={taskPath(task)} state={{ backgroundLocation: location.state?.backgroundLocation || location }} className={className}>
+      {children}
+    </Link>
+  );
+}
+
+export function TakeButton({ task, label = 'Take it' }) {
+  const { uid } = useData();
   const { busy, error, run } = useAction();
   return (
     <>
-      <button type="button" className="pill pill-sm take" disabled={busy} onClick={() => run(() => takeTask(taskId, user.uid))}>
-        {busy ? 'Taking…' : 'Take this task'}
+      <button type="button" className="pill pill-sm take" disabled={busy} onClick={() => run(() => claimTask(db, uid, task))}>
+        {busy ? 'Taking…' : label}
       </button>
       <ErrorNote>{error}</ErrorNote>
     </>
   );
 }
 
-export const taskPath = (task) => `/issues/${task.issueId}/tasks/${task.id}`;
-
-// Unclaimed task card, as used on Home and at the top of the board.
-export function OpenTaskCard({ task, issueTitle, large }) {
+function DoneButton({ task }) {
+  const { uid } = useData();
+  const { busy, error, run } = useAction();
   return (
-    <article className={`card task-card${large ? ' task-card-lg' : ''}`}>
-      {issueTitle && <span className="muted-sm">{issueTitle}</span>}
-      <h3><Link to={taskPath(task)} className="stretched">{task.title}</Link></h3>
-      {task.description && <p className="clamp muted">{task.description}</p>}
-      <div className="task-card-foot">
-        <StatusBadge status={task.status} />
-        <DueBadge item={task} />
-        <span className="muted-sm">No one yet</span>
-        <TakeButton taskId={task.id} />
-      </div>
-    </article>
+    <>
+      <button
+        type="button"
+        className="row-done"
+        aria-label={`Mark “${task.title}” done`}
+        title="Mark done"
+        disabled={busy}
+        onClick={() => run(() => markDone(db, uid, task))}
+      >
+        <Icons.check />
+      </button>
+      <ErrorNote>{error}</ErrorNote>
+    </>
   );
 }
 
-// Task somebody holds: who holds it, and who can change it.
-export function HeldTaskCard({ task }) {
-  const { user } = useAuth();
-  const { nameOf } = useData();
-  const mine = task.assigneeId === user.uid;
-  const name = nameOf(task.assigneeId);
+/**
+ * One task in a list. The whole row opens the task. My open tasks get a one-tap Done button;
+ * unassigned tasks get Take it.
+ */
+export function TaskRow({ task, showProject = true, showAssignee = true }) {
+  const { uid, projectById, orgById, nameOf, can } = useData();
+  const project = projectById.get(task.projectId);
+  const org = project && orgById.get(project.orgId);
+  const mine = task.assigneeId === uid;
+  const open = task.status !== 'done';
+  const where = [project?.name, org && org.kind === 'org' && orgById.size > 1 ? org.name : null].filter(Boolean).join(' · ');
+  const who = !task.assigneeId ? 'Needs someone' : mine ? 'You' : firstName(nameOf(task.assigneeId));
+
   return (
-    <article className={`card task-card${mine ? ' is-mine' : ''}`}>
-      <div className="row-between">
-        <h3><Link to={taskPath(task)} className="stretched">{task.title}</Link></h3>
-        {mine ? <span className="badge tone-accent">Yours</span> : <StatusBadge status={task.status} />}
+    <li className={`task-row${mine && open ? ' is-mine' : ''}${task.status === 'done' ? ' is-done' : ''}`}>
+      <div className="task-row-main">
+        <TaskLink task={task} className="stretched task-row-title">{task.title}</TaskLink>
+        {showProject && where && <span className="muted-sm">{where}</span>}
+        <span className="row-badges">
+          {task.status !== 'todo' && <StatusBadge status={task.status} />}
+          <DueBadge item={task} />
+          <FollowUpBadge item={task} />
+          <PriorityBadge priority={task.priority} />
+          {showAssignee && <span className={`badge ${task.assigneeId ? 'tone-todo' : 'tone-open'}`}>{who}</span>}
+        </span>
       </div>
-      <DueBadge item={task} />
-      {mine ? (
-        <>
-          <span className="muted">{TASK_LABEL[task.status]}</span>
-          <span className="accent-text">Open, edit or comment ›</span>
-        </>
-      ) : (
-        <>
-          <span className="muted">{name}</span>
-          <LockNote>Only {firstName(name)} can edit this.</LockNote>
-        </>
-      )}
-    </article>
+      {mine && open && <DoneButton task={task} />}
+      {!task.assigneeId && open && canClaim(can, task) && <TakeButton task={task} />}
+    </li>
   );
 }
 
-const TASK_LABEL = { todo: 'To do', doing: 'Doing', done: 'Done' };
+export function TaskList({ tasks, empty, ...rowProps }) {
+  if (!tasks.length) return empty ? <p className="empty">{empty}</p> : null;
+  return (
+    <ul className="task-list">
+      {tasks.map((t) => <TaskRow key={t.id} task={t} {...rowProps} />)}
+    </ul>
+  );
+}
 
-export function IssueCard({ issue, selected, tinted }) {
-  const { user } = useAuth();
-  const { tasksFor, nameOf } = useData();
-  const health = issueHealth(tasksFor(issue.id));
-  const owner = issue.ownerId === user.uid ? 'you' : nameOf(issue.ownerId);
+const BAR_COLOR = { Covered: 'var(--covered-fg)', Thin: 'var(--bar-thin)', 'At risk': 'var(--risk-fg)', Orphaned: 'var(--orphan-fg)' };
+
+export function ProjectCard({ project }) {
+  const { tasksIn } = useData();
+  const tasks = tasksIn(project.id);
+  const open = tasks.filter((t) => t.status !== 'done');
+  const health = issueHealth(open);
   const percent = health.total ? (health.assigned / health.total) * 100 : 0;
   return (
-    <Link
-      to={`/issues/${issue.id}`}
-      aria-current={selected ? 'true' : undefined}
-      className={`card issue-card${tinted ? ' is-tinted' : ''}${selected ? ' is-selected' : ''}`}
-    >
+    <Link to={`/projects/${project.id}`} className="card project-card">
       <div className="row-between">
-        <div className="stack-xs">
-          <h3>{issue.title}</h3>
-          <span className="muted">Owner: {owner} · {ISSUE_STATUS[issue.status]}</span>
-        </div>
-        <HealthBadge label={health.label} />
+        <h3>{project.name}</h3>
+        {project.status === 'archived' && <StatusBadge status="archived" />}
       </div>
-      <DueBadge item={issue} />
+      <DueBadge item={project} />
       <div className="bar" aria-hidden="true">
         <div style={{ width: `${percent}%`, background: BAR_COLOR[health.label] }} />
       </div>
       <span className="muted">
-        {health.total ? `${health.assigned} of ${health.total} ${health.total === 1 ? 'task has' : 'tasks have'} someone` : 'No tasks yet'}
+        {open.length
+          ? `${open.length} open ${open.length === 1 ? 'task' : 'tasks'} · ${health.unassigned} ${health.unassigned === 1 ? 'needs' : 'need'} someone`
+          : 'No open tasks'}
       </span>
-    </Link>
-  );
-}
-
-export function MyTaskCard({ task }) {
-  const { issues } = useData();
-  const issue = issues.find((i) => i.id === task.issueId);
-  return (
-    <Link to={taskPath(task)} className="card my-task">
-      <div className="row-between">
-        <h3>{task.title}</h3>
-        <StatusBadge status={task.status} />
-      </div>
-      <span className="muted">{issue?.title || 'Issue removed'}</span>
-      <DueBadge item={task} />
     </Link>
   );
 }

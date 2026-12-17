@@ -1,8 +1,12 @@
 # Many Hands
 
-A volunteer coordination Progressive Web App. A community shares member profiles, issues, tasks, and comments, and can see at a glance which tasks still need someone.
+A phone-first shared task system. People belong to **organizations**; organizations contain **projects**; projects contain **tasks**. Each person also gets an optional private personal workspace. The home screen, **Today**, shows what's overdue, due today, and due for follow-up.
 
-Built with Vite, React, React Router (HashRouter), Firebase Authentication, and Cloud Firestore. There is no custom server: `firestore.rules` is what enforces ownership. It is hosted on GitHub Pages.
+Built with Vite, React, React Router (HashRouter), Firebase Authentication, and Cloud Firestore. There is no custom server: `firestore.rules` enforces who can see and change what. It is hosted on GitHub Pages.
+
+**Upgrading an existing single-community deployment?** Read [docs/migration.md](docs/migration.md) **before** merging. Merging to `main` deploys the new rules automatically, and they hide data until it has been migrated.
+
+More: [requirements](docs/requirements.md) · [architecture decisions and exact permissions](docs/architecture-decisions.md) · [development journal](docs/development-journal.md) · [manual test checklist](docs/manual-test-checklist.md).
 
 ## Set it up
 
@@ -13,8 +17,6 @@ Follow these steps in order. You need a Google account and a GitHub account.
 1. Go to <https://console.firebase.google.com> and click **Create a project**. Google Analytics is not needed.
 2. On the project overview page, click the **Web** icon (`</>`) to add a Web app. Name it `Many Hands`. Leave Firebase Hosting unchecked.
 3. Firebase shows a `firebaseConfig` object. Copy its values into [`src/firebase.config.js`](src/firebase.config.js), replacing every `YOUR_...` placeholder.
-4. While you're in that file, change `COMMUNITY_NAME` to your group's name.
-
 These web config values are public by design, so it's fine to commit them. Never commit a service-account key or any other secret.
 
 ### 2. Enable email and password sign-in
@@ -81,49 +83,24 @@ Your site will be at `https://<username>.github.io/<repo-name>/`. Every later pu
 
 ### 6. Verify it works
 
-Open the site in two separate browser profiles, or one normal window and one private window. Sign up as account A in one and account B in the other.
+Follow the two-account check in [docs/manual-test-checklist.md](docs/manual-test-checklist.md). In short: account A creates an organization and a project and invites B's email; B signs up, confirms the email, accepts, and works a task; B never sees A's private list; removing B revokes access immediately. To confirm the server enforces this, run the rules tests below.
 
-| As A, create | As B, check that |
-| --- | --- |
-| Nothing extra | **Members > A** shows no Edit button and says "Only A can edit this profile." |
-| An issue | The issue shows no Delete button. Anyone can still edit it and add tasks to it. |
-| A task assigned to A | The task shows no status control, Edit, or Delete, and says "Only A can edit, update or delete this task." |
-| A comment on that task | The comment has no Edit or Delete. B can still add their own comment and edit it. |
-| An unassigned task | **Take this task** works and assigns it to B. |
+### 7. App admins (optional)
 
-To confirm the server enforces this, and not only the UI, run the rules tests in the next section. They try these same writes directly against the rules.
-
-Also confirm that the browser offers to install the app, and that it still opens with the network turned off once you've visited it.
-
-### 7. Make yourself an admin
-
-Admins get an **Admin** tab where they can kick members and edit or delete any issue. For safety, admins can only be added in the Firebase console, never from the app.
-
-1. In the Firebase console, open **Authentication > Users** and copy the person's **User UID**.
-2. Open **Firestore Database > Data**, click **Start collection**, and name it `admins`.
-3. Use the UID as the **Document ID**. The document needs no fields, so add one throwaway field if the console insists (for example `note` = `admin`).
-
-To remove an admin, delete their document from `admins`.
-
-**What kicking does:** it adds the person to `bans`, deletes their profile, and puts their tasks back to Unclaimed. Their login still exists, but the rules refuse everything they try and the app tells them they've been removed. An admin can undo this from **Admin > Removed > Let back in**, which puts their profile back as it was. Their old tasks stay Unclaimed. To delete the login itself, use **Authentication > Users** in the console.
+App admins can only lift app-wide bans from the **Admin** page. They have **no** access to any organization's data. Organizations are run by their own owners and administrators. To make someone an app admin, add a document with their UID to the `admins` collection in the Firestore console.
 
 ## Run the tests
 
-The rules tests need Java 21 or newer for the Firebase emulator. The first run downloads the emulator.
+The emulator tests need Java 21 or newer. The first run downloads the emulator.
 
 ```bash
 npm install
+npm test             # unit tests (no emulator)
+npm run test:rules   # Firestore rules + migration tests (Firestore emulator)
+npm run test:e2e     # UI tests in Chromium at phone and desktop sizes (Auth + Firestore emulators)
 ```
 
-```bash
-npm run test:rules
-```
-
-The health label unit tests need nothing extra:
-
-```bash
-npm test
-```
+For `test:e2e`, install a browser once with `npx playwright install chromium`, or use an installed Chrome with `PW_CHANNEL=chrome`.
 
 ## Run it locally
 
@@ -133,7 +110,7 @@ No Firebase project is needed for this. Start the emulators in one terminal:
 npm run emulators
 ```
 
-Start the app in a second terminal, then open <http://localhost:5173/many-hands/>:
+Optionally load sample data in the old format and migrate it (see [docs/migration.md](docs/migration.md), step 1). Then start the app in a second terminal and open <http://localhost:5173/many-hands/>:
 
 ```bash
 npm run dev:emulator
@@ -153,12 +130,19 @@ npm run preview
 
 | Collection | Fields |
 | --- | --- |
-| `members/{uid}` | `name`, `email`, `phone`, `createdAt` |
-| `issues/{id}` | `title`, `description`, `status` (`open`, `in_progress`, `resolved`), `dueDate` (optional: a `YYYY-MM-DD` day or `null`), `ownerId`, `createdAt` |
-| `tasks/{id}` | `issueId`, `title`, `description`, `status` (`todo`, `doing`, `done`), `assigneeId` (a uid or `null`), `dueDate` (optional: a `YYYY-MM-DD` day or `null`), `createdBy`, `createdAt` |
-| `comments/{id}` | `taskId`, `authorId`, `text`, `createdAt` |
-| `admins/{uid}` | No fields needed. Added in the console only. |
-| `bans/{uid}` | `name`, `email`, `phone`, `memberCreatedAt` (a saved copy of the profile), `bannedBy`, `createdAt` |
+| `members/{uid}` | `name`, `email`, `phone`, `createdAt`. Private: only the owner can read it. |
+| `orgs/{orgId}` | `name`, `kind` (`org` or `personal`), `ownerId`, `createdAt`. A personal workspace's id is `personal-{uid}`. |
+| `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `member`), directory card `name`/`email`/`phone`, `addedBy`, `createdAt`, `viaInvite` |
+| `projects/{id}` | `orgId`, `name`, `description`, `status` (`active`, `archived`), `dueDate`, `createdBy`, `createdAt`, `updatedAt` |
+| `projectMembers/{projectId}_{uid}` | `projectId`, `orgId`, `uid`, `role` (`manager`, `contributor`), `addedBy`, `createdAt`, `viaInvite` |
+| `tasks/{id}` | `orgId`, `projectId`, `title`, `description`, `status` (`todo`, `doing` = In progress, `waiting`, `done`), `priority` (`low`, `normal`, `high`), `assigneeId`, `assignedBy`, `createdBy`, `createdAt`, `updatedAt`, `dueDate`, `followUpDate`, and `issueId` on migrated tasks |
+| `comments/{id}` | `taskId`, `projectId`, `orgId`, `authorId`, `text`, `createdAt` |
+| `activity/{id}` | `taskId`, `projectId`, `orgId`, `actorId`, `type`, `text`, `createdAt` (append-only) |
+| `invites/{id}` | `orgId`, `orgName`, `projectId`, `projectName`, `email`, `orgRole`, `projectRole`, `invitedBy`, `invitedByName`, `status` (`pending`, `accepted`, `revoked`), `createdAt`, `expiresAt`, `acceptedBy`, `acceptedAt` |
+| `issues/{id}` | Legacy only. Closed to all access and kept for rollback. |
+| `admins/{uid}`, `bans/{uid}` | App-wide moderation, as before |
+
+All task reads and writes go through `src/services/` (no React), so future agents can reuse them under the same rules.
 
 On a member's profile, **Call** opens the phone app using the saved number, **Email** opens the default mail app, and **Message** opens a private in-app conversation. The in-app conversation feature requires the database contract below and participant-only rules to be deployed by the database owner.
 
@@ -173,6 +157,6 @@ The UI expects the database owner to add:
 
 `conversationId` is the two participant UIDs sorted lexically, URI-encoded (with `~` encoded as `%7E`), then joined with `~`. The database rules must restrict reads to active participants, validate participants and sender identity, make message documents immutable, and require each message creation and conversation-summary update to happen atomically. Until those collections and rules exist, the in-app chat UI will not be able to read or send messages.
 
-## Known limitation
+## Known limitations
 
-Firestore rules can't delete child documents. The UI blocks deleting an issue that still has tasks. Comments on a deleted task stay in the database, but the app only ever loads comments for a task that exists, so they never show up.
+See [docs/development-journal.md](docs/development-journal.md#known-limitations). Comments and activity on a deleted task stay in the database, but they are only ever loaded for a task that exists.

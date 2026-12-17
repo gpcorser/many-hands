@@ -648,3 +648,125 @@ textarea.field { padding: var(--space-3) var(--space-4); line-height: 1.4; resiz
   .cal-dots { display: none; }
   .agenda { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 }
+
+/* =====================================================================================
+   Daily-use screens (Today, My tasks, Projects, People, task panel). Phone first:
+   compact headings, full-width rows, 44px+ touch targets, no horizontal scrolling.
+   ===================================================================================== */
+.nav-links { grid-template-columns: repeat(var(--nav-count, 6), minmax(0, 1fr)); }
+.desktop-only { display: none; }
+.nav-link { text-align: center; }
+
+/* Floating and fixed controls step aside while someone types, so they never cover the field. */
+html { scroll-padding-bottom: calc(var(--nav-h) + 96px); scroll-padding-top: calc(var(--topbar-h) + var(--space-4)); }
+@media (max-width: 899px) {
+  body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .sidebar { display: none; }
+  body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .content { padding-bottom: var(--space-6); }
+}
+body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .chat-fab { display: none; }
+
+.page-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); max-width: 760px; margin: 0 auto; padding: var(--space-6) var(--gutter) var(--space-4); }
+.page-title { font-size: clamp(30px, 7vw, 44px); line-height: 1.08; font-weight: 700; letter-spacing: var(--tracking-head); }
+.page-head .eyebrow { margin-bottom: calc(var(--space-2) * -1); }
+/* Room at the bottom so the last row can scroll clear of the assistant button. */
+.page-body { display: flex; flex-direction: column; gap: var(--space-6); max-width: 760px; margin: 0 auto; padding: var(--space-2) var(--gutter) 104px; }
+.lede-sm { font-size: 18px; line-height: 1.45; color: var(--ink-2); }
+
+.add-task { width: 100%; }
+.add-task-btn { width: 100%; gap: var(--space-2); font-weight: 600; }
+.sr-live:empty { display: none; }
+.sr-live { margin-top: var(--space-2); font-size: 15px; color: var(--covered-fg); font-weight: 600; }
+
+.today-section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.section-title { display: flex; align-items: center; gap: var(--space-2); font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
+.count { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--todo-bg); font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.count-risk { background: var(--risk-bg); color: var(--risk-fg); }
+.section-note { margin-top: calc(var(--space-2) * -1); }
+.all-clear { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); background: var(--covered-bg); color: var(--covered-fg); font-weight: 600; }
+.all-clear svg { flex-shrink: 0; }
+.quick-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); }
+
+/* Task rows: the whole row opens the task; Done / Take it sit above the link. */
+.task-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.task-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--card-tint); }
+.task-row:hover { background: var(--hover-tint); }
+.task-row.is-mine { box-shadow: inset 3px 0 0 var(--link); }
+.task-row.is-done .task-row-title { color: var(--ink-2); text-decoration: line-through; }
+.task-row-main { flex: 1 1 220px; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.task-row-title { font-size: 17px; font-weight: 600; line-height: 1.3; }
+.task-row .take, .row-done { position: relative; z-index: 1; }
+.task-row .take { margin-left: auto; }
+.task-row > .error-note { position: relative; z-index: 1; width: 100%; }
+.row-done { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 48px; height: 48px; border: 2px solid var(--separator-strong); border-radius: 50%; background: var(--surface-raised); color: var(--covered-fg); }
+.row-done:hover { border-color: var(--covered-fg); background: var(--covered-bg); }
+
+.grid-projects { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.project-card { gap: var(--space-3); padding: var(--space-5); border-radius: var(--radius-card-sm); background: var(--card-tint); }
+.project-card h3 { font-size: 19px; }
+
+.plain-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.plain-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); min-height: 56px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-lg); background: var(--card-tint); }
+.plain-row .confirm { max-width: none; }
+.plain-row > .error-note { width: 100%; }
+.member-row-main { display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--tap); color: var(--ink); text-decoration: none; }
+.member-row-main:hover { color: var(--ink); }
+.member-row-main:hover strong { text-decoration: underline; }
+.field-sm { min-height: var(--tap); width: auto; font-size: 15px; padding: 0 var(--space-8) 0 var(--space-3); }
+.person-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 64px; padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-lg); background: var(--card-tint); color: var(--ink); font-size: 17px; text-align: left; text-decoration: none; }
+.person-row:hover { background: var(--hover-tint); color: var(--ink); }
+.person-row-text { flex: 1; }
+.person-row > svg { flex-shrink: 0; color: var(--ink-2); }
+
+.inline-create { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--card-tint); }
+.inline-create .field { background: var(--surface-raised); }
+.page-body > .pill-plain { align-self: flex-start; }
+.copy-field { margin-top: var(--space-2); font-size: 14px; }
+
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-5); border-radius: var(--radius-card-sm); background: var(--card-tint); }
+.choice h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.choice .inline-create { width: 100%; padding: 0; background: none; }
+.choice .error-note { width: 100%; }
+
+.org-switch { width: 100%; max-width: 420px; }
+
+.more-details summary { cursor: pointer; list-style: none; }
+.more-details summary::-webkit-details-marker { display: none; }
+.more-details summary::before { content: '+ '; }
+.more-details[open] summary::before { content: '− '; }
+.more-details-body { padding-top: var(--space-3); }
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+@media (min-width: 420px) { .two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.form-compact { padding-top: var(--space-6); }
+
+/* Task panel */
+.action-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.action-bar .pill { padding: var(--space-3) var(--space-2); font-weight: 600; }
+.action-bar .pill:only-child { grid-column: 1 / -1; }
+.action-done { background: var(--covered-fg); }
+.note-form { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--card-tint); }
+.note-form .field { background: var(--surface-raised); }
+.activity { display: flex; gap: var(--space-3); padding: var(--space-2) var(--space-2); font-size: 15px; line-height: 1.45; }
+.activity.is-help { padding: var(--space-3); border-radius: var(--radius-card-sm); background: var(--thin-bg); }
+.activity-dot { flex-shrink: 0; width: 10px; height: 10px; margin-top: 7px; border-radius: 50%; }
+.activity-text { min-width: 0; }
+.activity-quote { font-style: italic; }
+.activity-when { display: block; }
+
+@media (min-width: 900px) {
+  .desktop-only { display: flex; }
+  .page-head { padding: var(--space-12) var(--space-8) var(--space-5); }
+  .page-body { padding: var(--space-2) var(--space-8) var(--space-16); }
+  .add-task-btn { width: auto; padding: 0 var(--space-8); }
+  .grid-projects { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+}
+
+/* Secondary buttons need a visible edge on light surfaces, so they read as buttons, not text. */
+.pill-plain { box-shadow: inset 0 0 0 1.5px var(--separator-strong); }
+.plain-row .field, .inline-create .field, .note-form .field { background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--separator-strong); }
+.action-bar .pill-plain { background: var(--surface-raised); }
+
+/* Tab labels never break mid-word; the narrowest phones get slightly smaller labels. */
+.nav-link { overflow-wrap: normal; word-break: keep-all; white-space: nowrap; }
+@media (max-width: 374px) { .nav-link { font-size: 11px; letter-spacing: -0.01em; } }
+/* The row's text shrinks before the Done / Take it button would wrap underneath it. */
+.task-row-main { flex: 1 1 0; }

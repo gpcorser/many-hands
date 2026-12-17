@@ -1,0 +1,57 @@
+# Requirements
+
+Many Hands is a shared task system for people (and, later, AI agents). The overriding requirement is that it be **extremely simple to use on a phone** for collaborators with little technical experience.
+
+Status: **Done** = implemented and covered by automated tests; **Manual** = implemented and checked by hand only; **Not done** = not implemented.
+
+## R1. Organizations, projects, membership
+
+| # | Requirement | Status |
+| --- | --- | --- |
+| R1.1 | A person can belong to several organizations and projects | Done |
+| R1.2 | Roles: org owner, org administrator, project manager, contributor (plus plain org member) | Done |
+| R1.3 | People see only authorized organizations, projects, tasks, profiles and documents | Done (rules tests) |
+| R1.4 | Organization membership alone does not expose a project's tasks | Done |
+| R1.5 | Authorized members create projects | Done (any org member; they become its manager) |
+| R1.6 | Everyone can create a private personal workspace that nobody else can join, including app admins and org owners | Done |
+| R1.7 | Simple organization switcher, hidden when there is only one choice | Done |
+| R1.8 | Invite an existing or new person to an org and, optionally, a project; bound to a verified email; expiring; single-use | Done |
+| R1.9 | Invitations are emailed automatically | Not done (by design: no email service; the inviter shares a link) |
+
+## R2. Tasks
+
+| # | Requirement | Status |
+| --- | --- | --- |
+| R2.1 | Title (required), description, project, one responsible person or none, created by | Done |
+| R2.2 | Status: To do, In progress, Waiting, Done | Done |
+| R2.3 | Optional due date and follow-up date; priority High / Normal / Low | Done |
+| R2.4 | Comments and a timestamped activity history | Done |
+| R2.5 | Contributors create tasks and claim unassigned ones; assignees update their own | Done |
+| R2.6 | Managers assign, reassign and manage, but only to eligible project members | Done |
+| R2.7 | One-tap Done, Update and Need help; Need help sets Waiting and records a visible request, with no notification promised | Done |
+
+## R3. Daily use on a phone
+
+| # | Requirement | Status |
+| --- | --- | --- |
+| R3.1 | Home is "Today": overdue, due today, follow-ups, a short prioritized list, clear empty states | Done |
+| R3.2 | "My tasks" and a prominent Add task button; title-only add when the project is known | Done |
+| R3.3 | Person view: their tasks (in shared projects), tasks I assigned them, tasks they assigned me, waiting, recent updates | Done |
+| R3.4 | Calendar, messages and profile remain reachable; no fake appointments or external-calendar claims | Done |
+| R3.5 | Readable text, 44px+ touch targets, labels, contrast, no horizontal scrolling at 320–390px | Done at 320/390/1280 in Chrome; real-device check outstanding |
+| R3.6 | Floating controls don't cover content or focused fields | Manual (assistant button and tab bar hide while typing; pages pad the bottom) |
+| R3.7 | Installable PWA and desktop layout preserved | Build checked; installation needs a real device |
+
+## R4. Security and migration
+
+| # | Requirement | Status |
+| --- | --- | --- |
+| R4.1 | Enforced in Firestore rules (reads, queries, comments, activity, profiles, invites, membership, reassignment) | Done |
+| R4.2 | No moving records across boundaries; no role self-escalation | Done |
+| R4.3 | Legacy records invisible to new accounts until migrated | Done |
+| R4.4 | Repeatable migration with dry run, backup, chosen org and owner, id preservation, validation, rollback | Done (emulator); never run against production |
+| R4.5 | No private data left on a shared device after logout or an account switch | Done |
+
+## R5. Future agents
+
+Task data access goes only through `src/services/`. No AI providers were added and agents have no special privileges. The existing in-app assistant now uses the same services and only sees what the signed-in person can see.

@@ -1,9 +1,13 @@
-// What the assistant can do, and only through the app's existing functions in src/lib/api.js.
+// What the assistant can do, and only through the service layer in src/services/tasks.js.
 // It acts as the signed-in member, so the Firestore rules still decide in the end. The checks here mirror
 // those rules so the assistant can refuse up front, say why, and offer something the member can do instead.
-import { addComment, deleteComment, takeTask, updateTask } from '../lib/api.js';
+// It only ever sees tasks the member can already read.
+import { db } from '../firebase.js';
+import { addComment, claimTask, deleteComment, giveBack, setStatus } from '../services/tasks.js';
+import { TASK_STATUS } from '../lib/model.js';
+import { canClaim, canEditTask } from '../lib/permissions.js';
 
-export const TASK_STATUS = { todo: 'To do', doing: 'Doing', done: 'Done' };
+export { TASK_STATUS };
 export const READ_TOOLS = new Set(['find_tasks']);
 export const WRITE_TOOLS = new Set(['take_task', 'set_my_task_status', 'add_comment']);
 const COMMENT_MAX = 2000;
@@ -18,11 +22,12 @@ export function parseArgs(raw) {
   }
 }
 
-// ctx: { uid, tasks, issues, nameOf }
+// ctx: { uid, tasks, projects, nameOf, can }
 const findTask = (ctx, id) => (typeof id === 'string' ? ctx.tasks.find((t) => t.id === id) : undefined);
-const issueOf = (ctx, task) => ctx.issues.find((i) => i.id === task.issueId);
+const projectOf = (ctx, task) => ctx.projects.find((p) => p.id === task.projectId);
 const holderName = (ctx, task) => (task.assigneeId === ctx.uid ? 'you' : task.assigneeId ? ctx.nameOf(task.assigneeId) : 'no one');
-export const taskPath = (task) => `/issues/${task.issueId}/tasks/${task.id}`;
+export const taskPath = (task) => `/task/${task.id}`;
+const ref = (action) => ({ id: action.taskId, projectId: action.projectId, orgId: action.orgId });
 
 const commentInstead = (title, who) => ({
   label: `Leave ${who} a comment instead`,
@@ -36,17 +41,17 @@ export function findTasks(args, ctx) {
   const status = TASK_STATUS[args?.status] ? args.status : null;
   const rows = [];
   for (const task of ctx.tasks) {
-    const issue = issueOf(ctx, task);
-    if (!issue) continue; // left behind by a deleted issue; nobody can open it
+    const project = projectOf(ctx, task);
+    if (!project) continue;
     if (scope === 'needs_someone' && (task.assigneeId || task.status === 'done')) continue;
     if (scope === 'mine' && task.assigneeId !== ctx.uid) continue;
     if (status && task.status !== status) continue;
-    const text = `${task.title} ${task.description || ''} ${issue.title}`.toLowerCase();
+    const text = `${task.title} ${task.description || ''} ${project.name}`.toLowerCase();
     if (query && !text.includes(query)) continue;
     rows.push({
       task_id: task.id,
       title: task.title,
-      issue: issue.title,
+      project: project.name,
       status: TASK_STATUS[task.status],
       held_by: holderName(ctx, task),
     });
@@ -62,15 +67,16 @@ export function planAction(name, rawArgs, ctx) {
 
   const task = findTask(ctx, args.task_id);
   if (!task) return refuse("I can't find that task. It may have been deleted.");
-  if (!issueOf(ctx, task)) return refuse("That task's issue was deleted, so it can't be changed any more.");
-  const base = { taskId: task.id, issueId: task.issueId, title: task.title };
+  if (!projectOf(ctx, task)) return refuse("That task's project isn't available to you.");
+  const base = { taskId: task.id, projectId: task.projectId, orgId: task.orgId, title: task.title };
   const holder = task.assigneeId ? ctx.nameOf(task.assigneeId) : null;
 
   if (name === 'take_task') {
     if (task.assigneeId === ctx.uid) return refuse(`“${task.title}” is already yours.`);
+    if (!task.assigneeId && !canClaim(ctx.can, task)) return refuse("You're not in that task's project.");
     if (task.assigneeId) {
       return refuse(
-        `${holder} already holds “${task.title}”. Only the person holding a task can change it.`,
+        `${holder} already holds “${task.title}”. Only they or a project manager can change it.`,
         commentInstead(task.title, holder.split(' ')[0]),
       );
     }
@@ -79,22 +85,22 @@ export function planAction(name, rawArgs, ctx) {
       status: 'pending',
       kind: 'take',
       summary: `Take “${task.title}”?`,
-      detail: "It will be assigned to you, and you'll be the only one who can change it.",
+      detail: "It will be assigned to you. You and the project's managers can change it.",
     };
   }
 
   if (name === 'set_my_task_status') {
     const next = args.status;
-    if (!TASK_STATUS[next]) return refuse('That isn\'t a status I know. Tasks can be To do, Doing or Done.');
+    if (!TASK_STATUS[next]) return refuse('That isn\'t a status I know. Tasks can be To do, In progress, Waiting or Done.');
     if (!task.assigneeId) {
       return refuse(
         `Nobody holds “${task.title}” yet. Only the person who takes a task can change its status.`,
         { label: 'Take it first', draft: `Take “${task.title}”` },
       );
     }
-    if (task.assigneeId !== ctx.uid) {
+    if (task.assigneeId !== ctx.uid && !canEditTask(ctx.can, task)) {
       return refuse(
-        `Only ${holder} can change “${task.title}”, because they hold it.`,
+        `Only ${holder} or a project manager can change “${task.title}”.`,
         commentInstead(task.title, holder.split(' ')[0]),
       );
     }
@@ -134,25 +140,25 @@ export async function runAction(action, ctx) {
   }
   const task = findTask(ctx, action.taskId);
   if (action.kind === 'take') {
-    await takeTask(task.id, ctx.uid);
+    await claimTask(db, ctx.uid, task);
     return { undo: { prevStatus: task.status }, done: `You took “${task.title}”.` };
   }
   if (action.kind === 'status') {
-    await updateTask(task.id, { status: fresh.next });
+    await setStatus(db, ctx.uid, task, fresh.next);
     return { undo: { prevStatus: task.status }, done: `“${task.title}” is now ${TASK_STATUS[fresh.next]}.` };
   }
   if (action.kind === 'comment') {
-    const commentId = await addComment(ctx.uid, task.id, fresh.text);
+    const commentId = await addComment(db, ctx.uid, task, fresh.text);
     return { undo: { commentId }, done: `Comment posted on “${task.title}”.` };
   }
   throw new Error('unknown action');
 }
 
-// Undo, also through the existing functions: the same calls as "Give it back", the status control, and deleting a comment.
-export async function undoAction(action) {
-  const { kind, taskId, undo } = action;
-  if (kind === 'take') await updateTask(taskId, { assigneeId: null, status: undo.prevStatus });
-  else if (kind === 'status') await updateTask(taskId, { status: undo.prevStatus });
-  else if (kind === 'comment') await deleteComment(undo.commentId);
+// Undo, also through the service layer: the same calls as "Give it back", the status control, and deleting a comment.
+export async function undoAction(action, ctx) {
+  const { kind, undo } = action;
+  if (kind === 'take') await giveBack(db, ctx.uid, ref(action));
+  else if (kind === 'status') await setStatus(db, ctx.uid, ref(action), undo.prevStatus);
+  else if (kind === 'comment') await deleteComment(db, undo.commentId);
   else throw new Error('unknown action');
 }

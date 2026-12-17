@@ -1,0 +1,244 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { db } from '../firebase.js';
+import { useData } from '../lib/data.jsx';
+import { useAction } from '../lib/errors.js';
+import { PROJECT_ROLE, TITLE_MAX, TEXT_MAX } from '../lib/model.js';
+import { canManageProject, isOrgAdminRole } from '../lib/permissions.js';
+import { byPriorityThenDue } from '../lib/today.js';
+import { addProjectMember, removeProjectMember, setProjectRole, updateProject } from '../services/projects.js';
+import { PageHead, TopBar } from '../components/Layout.jsx';
+import { TaskList } from '../components/cards.jsx';
+import { AddTaskButton } from '../components/AddTask.jsx';
+import { Avatar, ConfirmRow, DueBadge, ErrorNote, Icons, StatusBadge } from '../components/ui.jsx';
+
+function Group({ id, title, tasks, empty }) {
+  return (
+    <section aria-labelledby={id} className="today-section">
+      <h2 id={id} className="section-title">{title}{tasks.length > 0 && <span className="count">{tasks.length}</span>}</h2>
+      <TaskList tasks={tasks} showProject={false} empty={empty} />
+    </section>
+  );
+}
+
+function MemberRow({ project, member, manage, isMe }) {
+  const { busy, error, run } = useAction();
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <li className="plain-row member-row">
+      <Link to={isMe ? '/me' : `/people/${member.uid}`} className="member-row-main">
+        <Avatar id={member.uid} name={member.name} size={36} />
+        <span className="stack-xs">
+          <strong>{member.name}{isMe && ' (you)'}</strong>
+          <span className="muted-sm">{PROJECT_ROLE[member.role]}</span>
+        </span>
+      </Link>
+      {manage && !confirming && (
+        <span className="row-gap">
+          <label className="sr-only" htmlFor={`role-${member.uid}`}>Role for {member.name}</label>
+          <select id={`role-${member.uid}`} className="field select field-sm" value={member.role} disabled={busy}
+            onChange={(e) => run(() => setProjectRole(db, project.id, member.uid, e.target.value))}>
+            {Object.entries(PROJECT_ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <button type="button" className="textlink small danger" onClick={() => setConfirming(true)}>Remove</button>
+        </span>
+      )}
+      {confirming && (
+        <ConfirmRow
+          question={`Remove ${member.name} from this project? They'll lose access to its tasks. Tasks they hold stay assigned until a manager reassigns them.`}
+          confirmLabel="Remove"
+          cancelLabel="Cancel"
+          busy={busy}
+          onConfirm={() => run(() => removeProjectMember(db, project.id, member.uid))}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+      <ErrorNote>{error}</ErrorNote>
+    </li>
+  );
+}
+
+function Members({ project, manage }) {
+  const { uid, roster, directory, orgRole, orgById } = useData();
+  const members = roster(project.id);
+  const inProject = new Set(members.map((m) => m.uid));
+  const candidates = directory(project.orgId).filter((m) => !inProject.has(m.uid));
+  const [pick, setPick] = useState('');
+  const [role, setRole] = useState('contributor');
+  const { busy, error, run } = useAction();
+  const org = orgById.get(project.orgId);
+  const canInvite = org?.kind === 'org' && isOrgAdminRole(orgRole(project.orgId));
+
+  const add = (e) => {
+    e.preventDefault();
+    if (!pick) return;
+    run(async () => {
+      await addProjectMember(db, uid, { projectId: project.id, orgId: project.orgId, uid: pick, role });
+      setPick('');
+    });
+  };
+
+  return (
+    <section aria-labelledby="h-members" className="today-section">
+      <h2 id="h-members" className="section-title">People in this project<span className="count">{members.length}</span></h2>
+      <p className="muted-sm section-note">Only these people can see this project's tasks.</p>
+      <ul className="plain-list">
+        {members.map((m) => <MemberRow key={m.uid} project={project} member={m} manage={manage} isMe={m.uid === uid} />)}
+      </ul>
+      {manage && org?.kind === 'org' && (
+        candidates.length ? (
+          <form className="inline-create" onSubmit={add} aria-label="Add someone to this project">
+            <label className="lbl">Add someone from {org.name}
+              <select className="field select" value={pick} onChange={(e) => setPick(e.target.value)}>
+                <option value="">Choose a person…</option>
+                {candidates.map((m) => <option key={m.uid} value={m.uid}>{m.name}</option>)}
+              </select>
+            </label>
+            <label className="lbl">As
+              <select className="field select" value={role} onChange={(e) => setRole(e.target.value)}>
+                {Object.entries(PROJECT_ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <ErrorNote>{error}</ErrorNote>
+            <button type="submit" className="pill" disabled={busy || !pick}>{busy ? 'Adding…' : 'Add to project'}</button>
+          </form>
+        ) : (
+          <p className="muted-sm">Everyone in {org.name} is already in this project.</p>
+        )
+      )}
+      {canInvite && (
+        <Link to={`/org?invite=${project.id}`} className="textlink">Invite someone new to this project<Icons.chevron /></Link>
+      )}
+    </section>
+  );
+}
+
+function Settings({ project }) {
+  const [name, setName] = useState(project.name);
+  const [description, setDescription] = useState(project.description || '');
+  const [dueDate, setDueDate] = useState(project.dueDate || '');
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  const save = (e) => {
+    e.preventDefault();
+    setSaved(false);
+    run(async () => {
+      await updateProject(db, project.id, { name: name.trim(), description: description.trim(), dueDate: dueDate || null });
+      setSaved(true);
+    });
+  };
+  const archived = project.status === 'archived';
+  return (
+    <details className="more-details settings">
+      <summary className="textlink">Project settings</summary>
+      <form className="stack-md more-details-body" onSubmit={save} aria-label="Project settings">
+        <label className="lbl">Name
+          <input className="field" required maxLength={TITLE_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="lbl">Description
+          <textarea className="field" rows={3} maxLength={TEXT_MAX} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+        <label className="lbl">Due date
+          <input className="field" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          <span className="hint">Optional.</span>
+        </label>
+        <ErrorNote>{error}</ErrorNote>
+        {saved && <div role="status" className="saved-note">Saved.</div>}
+        <div className="row-gap">
+          <button type="submit" className="pill" disabled={busy}>Save</button>
+          <button type="button" className="textlink" disabled={busy}
+            onClick={() => run(() => updateProject(db, project.id, { status: archived ? 'active' : 'archived' }))}>
+            {archived ? 'Make active again' : 'Archive project'}
+          </button>
+        </div>
+        <p className="hint">Projects are archived rather than deleted, so their history is kept.</p>
+      </form>
+    </details>
+  );
+}
+
+export default function ProjectDetail() {
+  const { projectId } = useParams();
+  const { uid, projectById, orgById, tasksIn, tasksLoaded, can, projectRole } = useData();
+  const navigate = useNavigate();
+  const [showDone, setShowDone] = useState(false);
+  const leave = useAction();
+  const project = projectById.get(projectId);
+
+  if (!project) {
+    return (
+      <>
+        <TopBar><Link to="/projects" className="topbar-back">‹ Projects</Link></TopBar>
+        <PageHead title="Project not available.">
+          <p className="muted">It may have been removed, or you aren't a member of it.</p>
+          <Link to="/projects" className="textlink">Back to projects<Icons.chevron /></Link>
+        </PageHead>
+      </>
+    );
+  }
+
+  const org = orgById.get(project.orgId);
+  const manage = canManageProject(can, project);
+  const all = tasksIn(project.id).slice().sort(byPriorityThenDue);
+  const open = all.filter((t) => t.status !== 'done');
+  const groups = {
+    unclaimed: open.filter((t) => !t.assigneeId),
+    todo: open.filter((t) => t.assigneeId && t.status === 'todo'),
+    doing: open.filter((t) => t.assigneeId && t.status === 'doing'),
+    waiting: open.filter((t) => t.assigneeId && t.status === 'waiting'),
+  };
+  const done = all.filter((t) => t.status === 'done');
+  const amManager = projectRole(project.id) === 'manager';
+
+  return (
+    <>
+      <TopBar>
+        <Link to="/projects" className="topbar-back">‹ Projects</Link>
+        <span className="topbar-title">{project.name}</span>
+      </TopBar>
+      <PageHead eyebrow={org?.kind === 'personal' ? 'Personal · only you' : org?.name} title={project.name}>
+        {project.description && <p className="muted preline">{project.description}</p>}
+        <span className="row-badges">
+          {project.status === 'archived' && <StatusBadge status="archived" />}
+          <DueBadge item={project} />
+          <span className="badge tone-todo">You: {amManager ? 'Project manager' : 'Contributor'}</span>
+        </span>
+        <AddTaskButton projectId={project.id} />
+      </PageHead>
+
+      <div className="page-body">
+        {!tasksLoaded(project.id) ? <p className="muted">Loading tasks…</p> : (
+          <>
+            {open.length === 0 && <p className="empty">No open tasks. Add the first one.</p>}
+            {groups.unclaimed.length > 0 && <Group id="g-unclaimed" title="Needs someone" tasks={groups.unclaimed} />}
+            {groups.todo.length > 0 && <Group id="g-todo" title="To do" tasks={groups.todo} />}
+            {groups.doing.length > 0 && <Group id="g-doing" title="In progress" tasks={groups.doing} />}
+            {groups.waiting.length > 0 && <Group id="g-waiting" title="Waiting" tasks={groups.waiting} />}
+            {done.length > 0 && (
+              <div className="stack-md">
+                <button type="button" className="textlink" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
+                  {showDone ? 'Hide' : 'Show'} {done.length} done {done.length === 1 ? 'task' : 'tasks'}
+                </button>
+                {showDone && <TaskList tasks={done} showProject={false} />}
+              </div>
+            )}
+          </>
+        )}
+
+        <Members project={project} manage={manage} />
+
+        {manage && <Settings key={project.updatedAt?.toMillis?.() ?? 0} project={project} />}
+
+        {org?.kind === 'org' && (
+          <div className="stack-md">
+            <button type="button" className="textlink muted-link" disabled={leave.busy}
+              onClick={() => leave.run(async () => { await removeProjectMember(db, project.id, uid); navigate('/projects'); })}>
+              Leave this project
+            </button>
+            <ErrorNote>{leave.error}</ErrorNote>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

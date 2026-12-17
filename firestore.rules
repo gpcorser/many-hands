@@ -1,8 +1,23 @@
 rules_version = '2';
 
+// Many Hands security rules.
+//
+// Access model (full table in docs/architecture-decisions.md, ADR-002):
+//   orgs/{orgId}                       an organization, or a personal workspace (id "personal-<uid>")
+//   orgMembers/{orgId}_{uid}           membership + role (owner | admin | member) + directory card
+//   projects/{projectId}               belongs to exactly one org
+//   projectMembers/{projectId}_{uid}   explicit project access (manager | contributor)
+//   tasks, comments, activity          belong to exactly one project; readable only by its members
+//   invites/{id}                       email-bound, expiring, single-use invitations
+//
+// Being in an organization does NOT expose its projects. Tasks are readable only by members of
+// the task's own project who are also still members of the organization.
+// There is no "super admin" read path: the console-managed admins/{uid} list can only manage bans.
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---------------------------------------------------------------- helpers
     function signedIn() {
       return request.auth != null;
     }
@@ -24,48 +39,126 @@ service cloud.firestore {
     function unchanged(field) {
       return incoming()[field] == existing()[field];
     }
+    function changedOnly(fields) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(fields);
+    }
     function createdNow() {
       return incoming().createdAt == request.time;
     }
-    // dueDate is an optional 'YYYY-MM-DD' day, so docs created before it existed stay valid.
-    function validDueDate() {
-      return !('dueDate' in incoming())
-        || incoming().dueDate == null
-        || (incoming().dueDate is string && incoming().dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    function isDay(value) {
+      return value == null || (value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+    function optionalDay(field) {
+      return !(field in incoming()) || isDay(incoming()[field]);
+    }
+    function path(coll, id) {
+      return /databases/$(database)/documents/$(coll)/$(id);
     }
     function memberExists(id) {
-      return exists(/databases/$(database)/documents/members/$(id));
+      return exists(path('members', id));
     }
     function memberDoc(id) {
-      return get(/databases/$(database)/documents/members/$(id)).data;
+      return get(path('members', id)).data;
     }
     function adminId(id) {
-      return exists(/databases/$(database)/documents/admins/$(id));
+      return exists(path('admins', id));
     }
     function bannedId(id) {
-      return exists(/databases/$(database)/documents/bans/$(id));
+      return exists(path('bans', id));
     }
-    // Signed in and not removed by an admin. Every shared read and write goes through this.
+    // Signed in and not removed from the app. Every shared read and write goes through this.
     function active() {
       return signedIn() && !bannedId(uid());
     }
     function isAdmin() {
       return active() && adminId(uid());
     }
+    // The signed-in person's email, but only once Firebase Auth has verified they own it.
+    function verifiedEmail() {
+      return request.auth.token.email_verified == true ? request.auth.token.email.lower() : null;
+    }
 
-    // ---- admins/{uid} ----
-    // Admins are added and removed in the Firebase console only, never from the app.
+    // ---- organization and project membership ----
+    function orgMemberPath(orgId, userId) {
+      return path('orgMembers', orgId + '_' + userId);
+    }
+    function projectMemberPath(projectId, userId) {
+      return path('projectMembers', projectId + '_' + userId);
+    }
+    function isOrgMember(orgId) {
+      return active() && exists(orgMemberPath(orgId, uid()));
+    }
+    function orgRole(orgId) {
+      return get(orgMemberPath(orgId, uid())).data.role;
+    }
+    function isOrgAdmin(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) in ['owner', 'admin'];
+    }
+    function isOrgOwner(orgId) {
+      return isOrgMember(orgId) && orgRole(orgId) == 'owner';
+    }
+    // Project access needs BOTH memberships, so removing someone from the org revokes every project at once.
+    function isProjectMember(orgId, projectId) {
+      return isOrgMember(orgId) && exists(projectMemberPath(projectId, uid()));
+    }
+    function isProjectManager(orgId, projectId) {
+      return isProjectMember(orgId, projectId)
+        && get(projectMemberPath(projectId, uid())).data.role == 'manager';
+    }
+    // Project settings and membership: the project's managers, or the org's owner/admins.
+    function canManageProject(orgId, projectId) {
+      return isProjectManager(orgId, projectId) || isOrgAdmin(orgId);
+    }
+    // Someone a task may be assigned to: currently in both the org and the project.
+    function eligibleAssignee(orgId, projectId, userId) {
+      return exists(projectMemberPath(projectId, userId)) && exists(orgMemberPath(orgId, userId));
+    }
+    function projectDoc(projectId) {
+      return get(path('projects', projectId)).data;
+    }
+    function validId(id) {
+      // No underscores, so "<a>_<b>" membership ids are unambiguous.
+      return id is string && id.matches('^[A-Za-z0-9-]{3,64}$');
+    }
+
+    // ---- profile ("directory card") fields copied onto each org membership ----
+    function validCard(data) {
+      return isText(data.name, 1, 80)
+        && isText(data.email, 3, 254)
+        && data.phone is string
+        && (data.phone == '' || data.phone.matches('^[(][0-9]{3}[)] [0-9]{3}-[0-9]{4}$'));
+    }
+
+    // ---- invitations ----
+    function inviteBefore(inviteId) {
+      return get(path('invites', inviteId)).data;
+    }
+    function inviteAfter(inviteId) {
+      return getAfter(path('invites', inviteId)).data;
+    }
+    // The invite was pending before this write, is addressed to the signed-in person's VERIFIED email,
+    // has not expired, and this same write marks it accepted by them. A second use fails because the
+    // invite is no longer pending.
+    function acceptingInvite(inviteId, orgId) {
+      return inviteId is string
+        && inviteBefore(inviteId).status == 'pending'
+        && inviteBefore(inviteId).orgId == orgId
+        && inviteBefore(inviteId).email == verifiedEmail()
+        && request.time < inviteBefore(inviteId).expiresAt
+        && inviteAfter(inviteId).status == 'accepted'
+        && inviteAfter(inviteId).acceptedBy == uid();
+    }
+
+    // ================================================================ app-level
+    // ---- admins/{uid} ---- Added and removed in the Firebase console only.
     match /admins/{adminUid} {
-      allow read: if active();
+      allow read: if signedIn() && (adminUid == uid() || isAdmin());
       allow write: if false;
     }
 
-    // ---- bans/{uid} ----
-    // A ban removes someone from the community. Their login still exists, but every rule below refuses them.
+    // ---- bans/{uid} ---- Removes someone from the whole app. Only console-made admins can do this.
     match /bans/{bannedUid} {
-      // The removed person can read their own ban, so the app can tell them what happened.
       allow read: if isAdmin() || (signedIn() && bannedUid == uid());
-      // The ban keeps an exact copy of the profile, so lifting it can put the profile back.
       allow create: if isAdmin() && bannedUid != uid() && !adminId(bannedUid)
         && hasExactly(['name', 'email', 'phone', 'memberCreatedAt', 'bannedBy', 'createdAt'])
         && memberExists(bannedUid)
@@ -79,7 +172,7 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // ---- members/{uid} ----
+    // ---- members/{uid} ---- The private account profile. Others see the copy on orgMembers.
     function validMember() {
       return hasExactly(['name', 'email', 'phone', 'createdAt'])
         && isText(incoming().name, 1, 80)
@@ -89,106 +182,346 @@ service cloud.firestore {
     }
 
     match /members/{memberId} {
-      allow read: if active();
-      // The email on a profile always has to be the member's real login email.
+      allow read: if active() && memberId == uid();
       allow create: if active() && memberId == uid() && validMember() && createdNow()
         && incoming().email == request.auth.token.email;
       allow update: if active() && memberId == uid() && validMember() && unchanged('createdAt')
         && (unchanged('email') || incoming().email == request.auth.token.email);
       // An admin lifting a ban restores the saved profile in the same batch that deletes the ban.
       allow create: if isAdmin() && memberId != uid() && bannedId(memberId)
-        && !existsAfter(/databases/$(database)/documents/bans/$(memberId))
+        && !existsAfter(path('bans', memberId))
         && hasExactly(['name', 'email', 'phone', 'createdAt'])
-        && incoming().name == get(/databases/$(database)/documents/bans/$(memberId)).data.name
-        && incoming().email == get(/databases/$(database)/documents/bans/$(memberId)).data.email
-        && incoming().phone == get(/databases/$(database)/documents/bans/$(memberId)).data.phone
-        && incoming().createdAt == get(/databases/$(database)/documents/bans/$(memberId)).data.memberCreatedAt;
-      // An admin removing someone deletes their profile. Admins can't remove each other.
+        && incoming().name == get(path('bans', memberId)).data.name
+        && incoming().email == get(path('bans', memberId)).data.email
+        && incoming().phone == get(path('bans', memberId)).data.phone
+        && incoming().createdAt == get(path('bans', memberId)).data.memberCreatedAt;
       allow delete: if active() && (memberId == uid() || (isAdmin() && !adminId(memberId)));
     }
 
-    // ---- issues/{id} ----
-    // Everyone can read and edit an issue's content and add tasks to it. Only the owner or an admin can delete it.
-    // editorIds and editableByAll are left over from a removed permission feature: still accepted on old docs, never on new ones.
-    function validIssue() {
-      return incoming().keys().hasAll(['title', 'description', 'status', 'ownerId', 'createdAt'])
-        && incoming().keys().hasOnly(['title', 'description', 'status', 'ownerId', 'createdAt', 'dueDate', 'editorIds', 'editableByAll'])
-        && validDueDate()
-        && isText(incoming().title, 1, 120)
-        && isText(incoming().description, 0, 2000)
-        && incoming().status in ['open', 'in_progress', 'resolved'];
-    }
-    // Nobody can touch the ownership fields or the leftover permission fields after creation.
-    function isContentEdit() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'dueDate']);
-    }
-
+    // ---- issues/{id} ---- Replaced by projects. Kept untouched only so a migration can be rolled back.
     match /issues/{issueId} {
-      allow read: if active();
-      allow create: if active() && validIssue() && createdNow() && incoming().ownerId == uid()
-        && !('editorIds' in incoming()) && !('editableByAll' in incoming());
-      allow update: if active() && validIssue() && unchanged('ownerId') && unchanged('createdAt') && isContentEdit();
-      allow delete: if active() && (existing().ownerId == uid() || isAdmin());
+      allow read, write: if false;
     }
 
-    // ---- tasks/{id} ----
+    // ================================================================ organizations
+    // ---- orgs/{orgId} ----
+    match /orgs/{orgId} {
+      allow read: if isOrgMember(orgId);
+      // Anyone may start an organization (they become its owner) or their own personal workspace.
+      // The owner's membership must be created in the same batch (see orgMembers).
+      allow create: if active()
+        && hasExactly(['name', 'kind', 'ownerId', 'createdAt'])
+        && isText(incoming().name, 1, 80)
+        && incoming().ownerId == uid()
+        && createdNow()
+        && existsAfter(orgMemberPath(orgId, uid()))
+        && ((incoming().kind == 'org' && validId(orgId) && !orgId.matches('^personal-.*'))
+            || (incoming().kind == 'personal' && orgId == 'personal-' + uid()));
+      allow update: if isOrgAdmin(orgId) && changedOnly(['name']) && isText(incoming().name, 1, 80);
+      allow delete: if false;
+    }
+
+    // ---- orgMembers/{orgId}_{uid} ----
+    function validOrgMember(memberId) {
+      return hasExactly(['orgId', 'uid', 'role', 'name', 'email', 'phone', 'addedBy', 'createdAt', 'viaInvite'])
+        && memberId == incoming().orgId + '_' + incoming().uid
+        && incoming().role in ['owner', 'admin', 'member']
+        && validCard(incoming())
+        && createdNow();
+    }
+
+    match /orgMembers/{memberId} {
+      // Members of an org see its directory. Everyone can see their own memberships.
+      allow read: if (signedIn() && resource.data.uid == uid()) || isOrgMember(resource.data.orgId);
+
+      allow create: if active() && validOrgMember(memberId)
+        && incoming().uid == uid()
+        && incoming().email == request.auth.token.email
+        && (
+          // 1. Founding owner, in the same batch that creates the org.
+          (incoming().role == 'owner'
+            && incoming().viaInvite == null
+            && incoming().addedBy == uid()
+            && !exists(path('orgs', incoming().orgId))
+            && getAfter(path('orgs', incoming().orgId)).data.ownerId == uid())
+          // 2. Accepting an invitation, with the role the invitation names.
+          || (incoming().viaInvite != null
+            && acceptingInvite(incoming().viaInvite, incoming().orgId)
+            && inviteBefore(incoming().viaInvite).orgRole == incoming().role
+            && inviteBefore(incoming().viaInvite).invitedBy == incoming().addedBy)
+        );
+
+      allow update: if active() && (
+        // Members keep their own directory card current. Nothing else about the membership.
+        (existing().uid == uid()
+          && changedOnly(['name', 'email', 'phone'])
+          && validCard(incoming())
+          && incoming().email == request.auth.token.email)
+        // Only the owner changes roles, never their own, and never to or from owner.
+        || (isOrgOwner(existing().orgId)
+          && existing().uid != uid()
+          && changedOnly(['role'])
+          && existing().role in ['admin', 'member']
+          && incoming().role in ['admin', 'member'])
+      );
+
+      allow delete: if active() && existing().role != 'owner' && (
+        existing().uid == uid()                                                     // leave
+        || isOrgOwner(existing().orgId)                                             // owner removes anyone else
+        || (isOrgAdmin(existing().orgId) && existing().role == 'member')            // admins remove members
+      );
+    }
+
+    // ---- invites/{inviteId} ----
+    match /invites/{inviteId} {
+      // Org owners/admins see their org's invites. The invitee sees it only with a verified matching email.
+      allow read: if isOrgAdmin(resource.data.orgId)
+        || (signedIn() && resource.data.email == verifiedEmail());
+
+      allow create: if isOrgAdmin(incoming().orgId)
+        && hasExactly(['orgId', 'orgName', 'projectId', 'projectName', 'email', 'orgRole', 'projectRole',
+                       'invitedBy', 'invitedByName', 'status', 'createdAt', 'expiresAt', 'acceptedBy', 'acceptedAt'])
+        && get(path('orgs', incoming().orgId)).data.kind == 'org'
+        && incoming().orgName == get(path('orgs', incoming().orgId)).data.name
+        && incoming().email is string
+        && incoming().email == incoming().email.lower()
+        && incoming().email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        && isText(incoming().email, 3, 254)
+        && (incoming().orgRole == 'member' || (incoming().orgRole == 'admin' && isOrgOwner(incoming().orgId)))
+        && ((incoming().projectId == null && incoming().projectRole == null && incoming().projectName == null)
+            || (incoming().projectId is string
+                && projectDoc(incoming().projectId).orgId == incoming().orgId
+                && incoming().projectName == projectDoc(incoming().projectId).name
+                && incoming().projectRole in ['manager', 'contributor']))
+        && incoming().invitedBy == uid()
+        && isText(incoming().invitedByName, 1, 80)
+        && incoming().status == 'pending'
+        && createdNow()
+        && incoming().expiresAt is timestamp
+        && incoming().expiresAt > request.time
+        && incoming().expiresAt <= request.time + duration.value(14, 'd')
+        && incoming().acceptedBy == null
+        && incoming().acceptedAt == null;
+
+      allow update: if active() && (
+        // Accept: once, before expiry, by the verified invitee, together with the membership it grants.
+        (existing().status == 'pending'
+          && existing().email == verifiedEmail()
+          && request.time < existing().expiresAt
+          && changedOnly(['status', 'acceptedBy', 'acceptedAt'])
+          && incoming().status == 'accepted'
+          && incoming().acceptedBy == uid()
+          && incoming().acceptedAt == request.time
+          && existsAfter(orgMemberPath(existing().orgId, uid()))
+          && (existing().projectId == null || existsAfter(projectMemberPath(existing().projectId, uid()))))
+        // Revoke: an org owner/admin cancels a pending invite.
+        || (existing().status == 'pending'
+          && isOrgAdmin(existing().orgId)
+          && changedOnly(['status'])
+          && incoming().status == 'revoked')
+      );
+      allow delete: if isOrgAdmin(existing().orgId);
+    }
+
+    // ================================================================ projects
+    function validProject() {
+      return incoming().keys().hasAll(['orgId', 'name', 'description', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['orgId', 'name', 'description', 'status', 'createdBy', 'createdAt', 'updatedAt', 'dueDate'])
+        && isText(incoming().name, 1, 120)
+        && isText(incoming().description, 0, 2000)
+        && incoming().status in ['active', 'archived']
+        && optionalDay('dueDate')
+        && incoming().updatedAt == request.time;
+    }
+
+    // ---- projects/{projectId} ----
+    match /projects/{projectId} {
+      allow read: if isProjectMember(resource.data.orgId, projectId) || isOrgAdmin(resource.data.orgId);
+      // Any org member may start a project. They become its manager in the same batch.
+      allow create: if isOrgMember(incoming().orgId)
+        && validId(projectId)
+        && validProject()
+        && incoming().createdBy == uid()
+        && createdNow()
+        && existsAfter(projectMemberPath(projectId, uid()));
+      allow update: if canManageProject(existing().orgId, projectId)
+        && validProject()
+        && unchanged('orgId') && unchanged('createdBy') && unchanged('createdAt');
+      // Projects are archived, not deleted, so their tasks are never orphaned.
+      allow delete: if false;
+    }
+
+    // ---- projectMembers/{projectId}_{uid} ----
+    function validProjectMember(memberId) {
+      return hasExactly(['projectId', 'orgId', 'uid', 'role', 'addedBy', 'createdAt', 'viaInvite'])
+        && memberId == incoming().projectId + '_' + incoming().uid
+        && incoming().role in ['manager', 'contributor']
+        && createdNow();
+    }
+
+    match /projectMembers/{memberId} {
+      allow read: if (signedIn() && resource.data.uid == uid())
+        || isProjectMember(resource.data.orgId, resource.data.projectId)
+        || isOrgAdmin(resource.data.orgId);
+
+      allow create: if active() && validProjectMember(memberId) && (
+        // 1. The project's creator, in the same batch that creates the project.
+        (incoming().uid == uid()
+          && incoming().role == 'manager'
+          && incoming().addedBy == uid()
+          && incoming().viaInvite == null
+          && !exists(path('projects', incoming().projectId))
+          && getAfter(path('projects', incoming().projectId)).data.createdBy == uid()
+          && getAfter(path('projects', incoming().projectId)).data.orgId == incoming().orgId)
+        // 2. A manager or org owner/admin adds someone who is already in the organization.
+        || (incoming().viaInvite == null
+          && incoming().addedBy == uid()
+          && projectDoc(incoming().projectId).orgId == incoming().orgId
+          && canManageProject(incoming().orgId, incoming().projectId)
+          && exists(orgMemberPath(incoming().orgId, incoming().uid)))
+        // 3. Accepting an invitation to this project.
+        || (incoming().viaInvite != null
+          && incoming().uid == uid()
+          && acceptingInvite(incoming().viaInvite, incoming().orgId)
+          && inviteBefore(incoming().viaInvite).projectId == incoming().projectId
+          && inviteBefore(incoming().viaInvite).projectRole == incoming().role
+          && inviteBefore(incoming().viaInvite).invitedBy == incoming().addedBy
+          && existsAfter(orgMemberPath(incoming().orgId, uid())))
+      );
+
+      // Role changes only by a manager or org owner/admin. A contributor can't promote themselves.
+      allow update: if canManageProject(existing().orgId, existing().projectId)
+        && changedOnly(['role'])
+        && incoming().role in ['manager', 'contributor'];
+
+      allow delete: if active() && (
+        existing().uid == uid()
+        || canManageProject(existing().orgId, existing().projectId)
+      );
+    }
+
+    // ================================================================ tasks
     function validTask() {
-      return incoming().keys().hasAll(['issueId', 'title', 'description', 'status', 'assigneeId', 'createdBy', 'createdAt'])
-        && incoming().keys().hasOnly(['issueId', 'title', 'description', 'status', 'assigneeId', 'createdBy', 'createdAt', 'dueDate'])
-        && validDueDate()
-        && incoming().issueId is string
+      return incoming().keys().hasAll(['orgId', 'projectId', 'title', 'description', 'status', 'priority',
+                                       'assigneeId', 'assignedBy', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['orgId', 'projectId', 'title', 'description', 'status', 'priority',
+                                      'assigneeId', 'assignedBy', 'createdBy', 'createdAt', 'updatedAt',
+                                      'dueDate', 'followUpDate', 'issueId'])
         && isText(incoming().title, 1, 120)
         && isText(incoming().description, 0, 2000)
-        && incoming().status in ['todo', 'doing', 'done']
-        && (incoming().assigneeId == null
-            || (incoming().assigneeId is string && memberExists(incoming().assigneeId)));
+        && incoming().status in ['todo', 'doing', 'waiting', 'done']
+        && incoming().priority in ['low', 'normal', 'high']
+        && optionalDay('dueDate')
+        && optionalDay('followUpDate')
+        && incoming().updatedAt == request.time
+        && (incoming().assigneeId == null || incoming().assigneeId is string);
     }
-    // Claim: an unassigned task, taken by the signed-in user, with nothing else touched.
-    function isClaim() {
-      return existing().assigneeId == null
-        && incoming().assigneeId == uid()
-        && incoming().diff(existing()).affectedKeys().hasOnly(['assigneeId']);
+    function assigneeOk() {
+      return incoming().assigneeId == null
+        || eligibleAssignee(incoming().orgId, incoming().projectId, incoming().assigneeId);
     }
-    // Admin release: frees a task held by someone being removed, so it goes back to Unclaimed.
-    function isAdminRelease() {
-      return isAdmin()
-        && incoming().assigneeId == null
-        && incoming().diff(existing()).affectedKeys().hasOnly(['assigneeId']);
+    // Fields that nobody can change after creation: this is what stops a task being moved
+    // into a different project or organization.
+    function taskIdentityUnchanged() {
+      return unchanged('orgId') && unchanged('projectId') && unchanged('createdBy') && unchanged('createdAt')
+        && incoming().get('issueId', null) == existing().get('issueId', null);
+    }
+    // Whoever changes the assignee is recorded as having assigned it.
+    function assignmentRecorded() {
+      return (incoming().assigneeId == existing().assigneeId && incoming().assignedBy == existing().assignedBy)
+        || (incoming().assigneeId != existing().assigneeId
+            && incoming().assignedBy == (incoming().assigneeId == null ? null : uid()));
+    }
+    function contentFields() {
+      return ['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'updatedAt'];
     }
 
     match /tasks/{taskId} {
-      allow read: if active();
-      allow create: if active() && validTask() && createdNow()
+      allow read: if isProjectMember(resource.data.orgId, resource.data.projectId);
+
+      allow create: if isProjectMember(incoming().orgId, incoming().projectId)
+        && projectDoc(incoming().projectId).orgId == incoming().orgId
+        && validTask()
+        && assigneeOk()
+        && !('issueId' in incoming())
         && incoming().createdBy == uid()
-        && exists(/databases/$(database)/documents/issues/$(incoming().issueId));
-      allow update: if active() && (
-        isClaim()
-        || isAdminRelease()
-        || (existing().assigneeId == uid() && validTask()
-            && unchanged('issueId') && unchanged('createdBy') && unchanged('createdAt'))
-      );
-      // Admins can delete tasks so they can delete an issue together with its tasks.
-      allow delete: if active() && (existing().assigneeId == uid() || isAdmin());
+        && createdNow()
+        // Contributors create unassigned tasks or take them on themselves; managers may assign anyone eligible.
+        && (incoming().assigneeId == null
+            || incoming().assigneeId == uid()
+            || isProjectManager(incoming().orgId, incoming().projectId))
+        && incoming().assignedBy == (incoming().assigneeId == null ? null : uid());
+
+      allow update: if isProjectMember(existing().orgId, existing().projectId)
+        && validTask()
+        && taskIdentityUnchanged()
+        && assignmentRecorded()
+        // Checked only when the assignee changes, so a task held by someone who has since left can
+        // still be reassigned by a manager.
+        && (incoming().assigneeId == existing().assigneeId || assigneeOk())
+        && (
+          // Managers manage everything in their project, including (re)assignment to eligible members.
+          isProjectManager(existing().orgId, existing().projectId)
+          // Claim an unassigned task.
+          || (existing().assigneeId == null
+              && incoming().assigneeId == uid()
+              && changedOnly(['assigneeId', 'assignedBy', 'status', 'updatedAt']))
+          // The assignee updates their own task, or gives it back. They can't hand it to someone else.
+          || (existing().assigneeId == uid()
+              && (incoming().assigneeId == uid() || incoming().assigneeId == null)
+              && changedOnly(['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'updatedAt',
+                              'assigneeId', 'assignedBy']))
+          // The creator can still edit an unassigned task they created.
+          || (existing().createdBy == uid()
+              && existing().assigneeId == null
+              && incoming().assigneeId == null
+              && changedOnly(contentFields()))
+        );
+
+      allow delete: if isProjectManager(existing().orgId, existing().projectId)
+        || (isProjectMember(existing().orgId, existing().projectId)
+            && existing().createdBy == uid()
+            && (existing().assigneeId == null || existing().assigneeId == uid()));
     }
 
-    // ---- comments/{id} ----
-    function validComment() {
-      return hasExactly(['taskId', 'authorId', 'text', 'createdAt'])
-        && incoming().taskId is string
-        && isText(incoming().text, 1, 2000);
+    // ---- comments/{id} ---- Carry the task's project so they can be checked without extra reads.
+    // getAfter, so a task and its first activity entry can be written in one batch.
+    function belongsToTask(data) {
+      return data.taskId is string
+        && getAfter(path('tasks', data.taskId)).data.projectId == data.projectId
+        && getAfter(path('tasks', data.taskId)).data.orgId == data.orgId;
     }
 
     match /comments/{commentId} {
-      allow read: if active();
-      allow create: if active() && validComment() && createdNow()
+      allow read: if isProjectMember(resource.data.orgId, resource.data.projectId);
+      allow create: if isProjectMember(incoming().orgId, incoming().projectId)
+        && hasExactly(['taskId', 'projectId', 'orgId', 'authorId', 'text', 'createdAt'])
+        && belongsToTask(incoming())
         && incoming().authorId == uid()
-        && exists(/databases/$(database)/documents/tasks/$(incoming().taskId));
-      allow update: if active() && existing().authorId == uid() && validComment()
-        && unchanged('taskId') && unchanged('authorId') && unchanged('createdAt');
-      allow delete: if active() && existing().authorId == uid();
+        && isText(incoming().text, 1, 2000)
+        && createdNow();
+      allow update: if isProjectMember(existing().orgId, existing().projectId)
+        && existing().authorId == uid()
+        && changedOnly(['text'])
+        && isText(incoming().text, 1, 2000);
+      allow delete: if (isProjectMember(existing().orgId, existing().projectId) && existing().authorId == uid())
+        || isProjectManager(existing().orgId, existing().projectId);
     }
 
-    // ---- conversations/{id} ----
+    // ---- activity/{id} ---- Timestamped history of a task. Append-only.
+    match /activity/{activityId} {
+      allow read: if isProjectMember(resource.data.orgId, resource.data.projectId);
+      allow create: if isProjectMember(incoming().orgId, incoming().projectId)
+        && hasExactly(['taskId', 'projectId', 'orgId', 'actorId', 'type', 'text', 'createdAt'])
+        && belongsToTask(incoming())
+        && incoming().actorId == uid()
+        && incoming().type in ['created', 'status', 'assigned', 'claimed', 'released', 'help', 'update', 'edited']
+        && isText(incoming().text, 0, 500)
+        && createdNow();
+      allow update, delete: if false;
+    }
+
+    // ================================================================ private messages
     function validParticipants(ids) {
       return ids is list
         && ids.size() == 2
@@ -236,8 +569,6 @@ service cloud.firestore {
       allow create: if active()
         && validConversationCreate();
 
-      // The conversation metadata is updated when
-      // a participant sends a new message.
       allow update: if isParticipant()
         && incoming().diff(existing()).affectedKeys()
           .hasOnly([
@@ -265,7 +596,6 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // ---- conversations/{id}/messages/{id} ----
       match /messages/{messageId} {
         function parentConversation() {
           return get(

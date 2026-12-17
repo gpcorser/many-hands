@@ -7,10 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/health.test.js tests/dates.test.js tests/filter.test.js tests/phone.test.js tests/forms.test.js tests/chat-contract.test.js",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-many-hands \"node --test tests/firestore.rules.test.js\"",
+    "test": "node --test tests/health.test.js tests/dates.test.js tests/filter.test.js tests/phone.test.js tests/forms.test.js tests/chat-contract.test.js tests/today.test.js tests/permissions.test.js",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-many-hands \"node --test --test-concurrency=1 tests/firestore.rules.test.js tests/chat.rules.test.js tests/orgs.rules.test.js tests/migration.test.js\"",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-many-hands",
-    "dev:emulator": "vite --mode emulator"
+    "dev:emulator": "vite --mode emulator",
+    "seed:emulator": "node scripts/seed-emulator.mjs",
+    "migrate": "node scripts/migrate-to-orgs.mjs",
+    "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-many-hands \"playwright test\""
   },
   "dependencies": {
     "firebase": "^13.2.0",
@@ -20,7 +23,9 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "^1.66.0",
     "@vitejs/plugin-react": "^6.2.1",
+    "firebase-admin": "^13.10.0",
     "firebase-tools": "^15.35.0",
     "vite": "^8.3.5",
     "vite-plugin-pwa": "^2.0.0"

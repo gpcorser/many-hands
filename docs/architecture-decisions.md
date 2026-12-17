@@ -1,0 +1,105 @@
+# Architecture decisions
+
+Each record states the decision, why it was made, what it costs, and how it is verified. Examples use synthetic names only.
+
+## ADR-001: Organizations → Projects → Tasks, and issues become projects
+
+**Context.** Version 1 had one shared community. *Issues* grouped *tasks*, and every signed-in account could read everything.
+
+**Decision.** The new model has three levels: an organization contains projects, and a project contains tasks. Each legacy issue becomes a project **with the same document id**. Each legacy task keeps its id, its `issueId` (kept only for history), and gains `projectId = issueId` and `orgId`. The app never shows the word "issue" again.
+
+**Why.** An issue already worked like a small project: it had a title, an owner and a set of tasks. Turning "issue" into "project" removes a level instead of adding one, and reusing ids means no relationship needs remapping.
+
+**Cost.** Small legacy issues become small projects. Managers can archive the ones they don't need. The `issues` collection stays in the database, closed to all access, so a rollback is possible.
+
+## ADR-002: Permissions are explicit membership documents checked by Firestore rules
+
+**Decision.** Access is granted only by documents with predictable ids:
+
+| Document | Meaning |
+| --- | --- |
+| `orgMembers/{orgId}_{uid}` | role `owner`, `admin` or `member`, plus the person's directory card (name, email, phone) |
+| `projectMembers/{projectId}_{uid}` | role `manager` or `contributor` |
+
+The rules check these with `exists()` and `get()`. Project access needs **both** memberships, so removing someone from an organization revokes all of its projects at once, even if a stale project membership remains.
+
+### Precise permissions
+
+"Member of P" means the person has a project membership for P *and* an organization membership for P's organization.
+
+| Action | Owner | Admin | Org member (not in project) | Contributor | Project manager |
+| --- | --- | --- | --- | --- | --- |
+| Read the org name and its member directory | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Rename the org | ✓ | ✓ | | | |
+| Change org roles (member ↔ admin) | ✓ (not their own) | | | | |
+| Remove members | ✓ (anyone except the owner) | ✓ (ordinary members only) | leave only | leave only | leave only |
+| Create invitations | ✓ (any role) | ✓ (member role only) | | | |
+| See that a project exists (name only) | ✓ | ✓ | | ✓ | ✓ |
+| Read a project's tasks, comments, activity | only after joining | only after joining | | ✓ | ✓ |
+| Create a project (becomes its manager) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Edit project, archive it, add or remove members, change project roles | ✓ | ✓ | | | ✓ |
+| Create a task (unassigned, or assigned to themselves) | if a member | if a member | | ✓ | ✓ |
+| Create a task assigned to someone else | | | | | ✓ |
+| Claim an unassigned task | if a member | if a member | | ✓ | ✓ |
+| Update a task they hold (details, status, give it back) | | | | ✓ | ✓ |
+| Edit an unassigned task they created | | | | ✓ | ✓ |
+| Assign or reassign anyone eligible; edit any task | | | | | ✓ |
+| Delete a task | | | | own, if unassigned or theirs | ✓ |
+| Comment | if a member | if a member | | ✓ | ✓ |
+| Edit or delete a comment | own | own | | own | own; may delete any |
+
+Rules that apply to everyone:
+
+- **Eligible assignee:** the assignee must currently be in both the project and its organization. This is checked whenever the assignee changes.
+- **No boundary moves:** `orgId`, `projectId`, `createdBy` and `createdAt` can never change on a task. Comments and activity carry the task's `orgId`/`projectId`, and those are checked against the task.
+- **No self-escalation:** nobody can change their own role, create their own membership except as a project's creator or an organization's founder, or join through an invitation with a role other than the one it names.
+- **Activity is append-only** and is always written as the signed-in person (`actorId == uid`).
+- **Personal workspace:** organization id `personal-{uid}` and kind `personal`. Only that uid can create it. Invitations to it are refused, and nobody else can be added because they aren't in the organization.
+- **No super-user read:** console-appointed app admins (`admins/{uid}`) can only lift or create app-wide bans. They have no path to any organization's data.
+
+**Cost.** Every read costs extra rule lookups (two `exists()` calls for a task). Queries must filter on both `orgId` and `projectId` so the rules can prove access, so there is no "all tasks in the org" query.
+
+**Verified by.** `tests/orgs.rules.test.js` (32 emulator tests) and `tests/firestore.rules.test.js`.
+
+## ADR-003: Directory cards copied onto org memberships
+
+**Context.** Version 1 let everyone read every profile (`members/{uid}`). Firestore rules can't evaluate "do these two people share *any* organization" without knowing which one.
+
+**Decision.** `members/{uid}` is now readable only by its owner. Each organization membership carries a copy of the name, email and phone, and organization members read those copies. The app updates the profile and every copy in one batch, and the rules make sure the copy's email equals the login email.
+
+**Cost.** The data is duplicated. If someone edits a card directly, only their own card changes. Private messages still identify people by uid. Starting a conversation requires knowing a uid, which the app only exposes to people who share an organization (see limitations in the journal).
+
+## ADR-004: Invitations without a server
+
+**Context.** There is no backend apart from a Cloudflare Worker that proxies the AI assistant. That Worker holds no Firebase credentials, and adding them would give it broad database power.
+
+**Decision.** Invitations are enforced entirely by the rules:
+
+- `invites/{randomId}` holds the email (stored lowercase), roles, `expiresAt` (1 to 14 days ahead, checked by the rules) and `status`.
+- Only someone whose Firebase Auth token says `email_verified == true` for that exact email can read or accept the invitation.
+- Accepting is one batch: the invite changes from `pending` to `accepted` (stamped with the person's uid), and the memberships are created. Each half of the batch checks the other with `getAfter()`. A second acceptance fails because the invite is no longer `pending`, even after the person leaves.
+- Many Hands sends no email. The inviter copies a link to the app. Email verification uses Firebase Auth's built-in verification email (no paid service).
+
+**Cost.** Invitees must verify their email first. Invitations can't reach people who sign in by phone number (not supported anyway).
+
+## ADR-005: A service layer with the database passed in
+
+**Decision.** All reads and writes live in `src/services/*.js` (no React). Every function takes the Firestore `db` as its first argument. The screens pass the app's instance, and the emulator tests pass a test instance, so **the tests exercise the same writes the app makes**. The pure helpers in `src/lib/model.js`, `permissions.js` and `today.js` hold the shared vocabulary and screen logic.
+
+**Future agents.** Radar or Chief of Staff would call these services as a specific signed-in identity, subject to the same rules. No agent credentials, AI providers or privileged paths were added in this iteration.
+
+## ADR-006: Shared-device privacy
+
+**Decision.**
+- Logging out clears Firestore's IndexedDB offline cache, sessionStorage (assistant chat) and per-person `mh-*` localStorage keys, then reloads.
+- A `mh-cache-owner` marker records whose cache is on the device. If a different account signs in, or a previous clear failed because another tab held the cache, the cache is wiped before anything is read.
+- Other open tabs reload when the account signs out.
+- The service worker (Workbox) precaches only static files (`js, css, html, svg, png`). It caches no Firestore responses.
+
+**Verified by.** The UI test "on a shared device, logging out wipes the offline copy…".
+
+## ADR-007: Phone-first navigation
+
+**Decision.** The phone tab bar has six tabs: Today, My tasks, Projects, People, Messages, Me. Calendar is linked from Today, My tasks and Me, and it is in the desktop sidebar. The organization switcher is a native `<select>` that appears only when someone belongs to more than one organization. Today and My tasks always show every organization, so daily use never requires switching. Adding a task needs only a title when the page already knows the project. Everything else sits behind "More details".
+
+**Why.** The audience includes people with little technical experience. Fewer choices and fewer levels matter more than feature density.

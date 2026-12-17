@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { auth } from '../firebase.js';
+import { auth, db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
+import { useData } from '../lib/data.jsx';
 import { friendlyError, useAction } from '../lib/errors.js';
-import { updateMember } from '../lib/api.js';
+import { updateProfile } from '../services/profile.js';
 import { formatPhone } from '../lib/phone.js';
 import { Avatar, ErrorNote, FormHead, Modal, PhoneInput } from '../components/ui.jsx';
 
 export default function EditProfile() {
   const { user, member, changeEmail } = useAuth();
+  const { orgs } = useData();
   const navigate = useNavigate();
   const [name, setName] = useState(member.name);
   const [email, setEmail] = useState(member.email);
@@ -44,7 +46,8 @@ export default function EditProfile() {
           return;
         }
       }
-      await updateMember(user.uid, { name: name.trim(), phone: phone.trim(), email: auth.currentUser.email });
+      // The profile and every organization's directory card change together.
+      await updateProfile(db, user.uid, { name: name.trim(), phone: phone.trim(), email: auth.currentUser.email }, orgs.map((o) => o.id));
       if (emailResult === 'verification-sent') {
         setNeedsPassword(false);
         setPassword('');
@@ -61,7 +64,7 @@ export default function EditProfile() {
       <div className="form-head">
         <Avatar id={user.uid} name={member.name} size={72} />
       </div>
-      <FormHead title="Your details." subtitle="Only you can change these. Other members see them in the directory." />
+      <FormHead title="Your details." subtitle="Only you can change these. People in your organizations see them." />
       <form className="form" aria-label="Edit profile" onSubmit={submit}>
         <label className="lbl">Name
           <input className="field" type="text" autoComplete="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />

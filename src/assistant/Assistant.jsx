@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { auth } from '../firebase.js';
-import { COMMUNITY_NAME } from '../firebase.config.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData, useOnline } from '../lib/data.jsx';
 import { Modal, firstName } from '../components/ui.jsx';
@@ -17,7 +16,7 @@ import './assistant.css';
 
 const STORE = 'mh-assistant';
 const MAX_ROUNDS = 3; // model calls per message, so a lookup can be followed by an answer
-const SUGGESTIONS = ['What needs a volunteer?', 'Show my tasks', 'Which issues are at risk?'];
+const SUGGESTIONS = ['What needs someone?', 'Show my tasks', 'Which projects need help?'];
 
 function loadChat() {
   try {
@@ -60,10 +59,10 @@ function withToolResult(messages, callId, result) {
 
 export default function Assistant() {
   const { user, member } = useAuth();
-  const { members, issues, tasks, nameOf } = useData();
+  const { projects, tasks, nameOf, personById, currentOrg, can } = useData();
   const online = useOnline();
   const { pathname } = useLocation();
-  const page = pathname.replace(/\/(tasks\/.*|edit|new)$/, '');
+  const page = pathname.replace(/\/(edit|new)$/, '');
 
   const initial = useMemo(loadChat, []);
   const [open, setOpen] = useState(false);
@@ -79,7 +78,18 @@ export default function Assistant() {
   const actionsRef = useRef(actions);
   const liveRef = useRef('');
   const dataRef = useRef(null);
-  dataRef.current = { uid: user.uid, meName: member.name, members, issues, tasks, nameOf };
+  // The prompt builder speaks in "issues"; projects fill that role now. Only data the member can read.
+  dataRef.current = {
+    uid: user.uid,
+    meName: member.name,
+    members: [...personById.values()].map((p) => ({ id: p.uid, name: p.name })),
+    issues: projects.map((p) => ({ id: p.id, title: p.name, description: p.description, status: p.status === 'archived' ? 'resolved' : 'open', ownerId: p.createdBy })),
+    projects,
+    tasks: tasks.map((t) => ({ ...t, issueId: t.projectId })),
+    nameOf,
+    can,
+    communityName: currentOrg?.name || 'Many Hands',
+  };
   const abortRef = useRef(null);
   const inputRef = useRef(null);
   const logRef = useRef(null);
@@ -151,7 +161,7 @@ export default function Assistant() {
       if (!navigator.onLine) throw new ChatError('app/offline');
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const d = dataRef.current;
-        const system = buildSystemPrompt({ communityName: COMMUNITY_NAME, ...d });
+        const system = buildSystemPrompt(d);
         const token = await auth.currentUser.getIdToken();
         const { content, toolCalls } = await streamChat({
           endpoint: CHAT_ENDPOINT,
@@ -261,7 +271,7 @@ export default function Assistant() {
     if (!action || action.status !== 'done') return;
     patchAction(id, { status: 'undoing', error: '' });
     try {
-      await undoAction(action);
+      await undoAction(action, dataRef.current);
       patchAction(id, { status: 'undone' });
       // A note only the model sees, so it knows the change was reversed.
       setMessages((m) => [...m, { role: 'user', hidden: true, content: `[Note: I pressed Undo on "${action.summary}". That change has been reversed.]` }]);

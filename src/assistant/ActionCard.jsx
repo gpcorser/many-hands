@@ -6,7 +6,7 @@ import { Ban, Check, Chevron } from './icons.jsx';
 export default function ActionCard({ action, online, onConfirm, onCancel, onUndo, onAlternative, onOpenTask }) {
   const { status } = action;
   const openTask = action.taskId && (
-    <Link className="textlink small" to={taskPath({ id: action.taskId, issueId: action.issueId })} onClick={onOpenTask}>
+    <Link className="textlink small" to={taskPath({ id: action.taskId })} onClick={onOpenTask}>
       Open task<Chevron />
     </Link>
   );

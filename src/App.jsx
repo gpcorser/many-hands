@@ -1,4 +1,4 @@
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { isConfigured } from './firebase.js';
 import { AuthProvider, useAuth } from './lib/auth.jsx';
 import { DataProvider } from './lib/data.jsx';
@@ -6,15 +6,16 @@ import { ThemeProvider } from './lib/theme.jsx';
 import Layout from './components/Layout.jsx';
 import { Loading, Logo } from './components/ui.jsx';
 import AuthPage, { FinishProfile } from './pages/Auth.jsx';
-import Home from './pages/Home.jsx';
-import IssuesPage from './pages/Issues.jsx';
-import IssueDetail from './pages/IssueDetail.jsx';
-import IssueForm from './pages/IssueForm.jsx';
+import Today from './pages/Today.jsx';
+import MyTasks from './pages/MyTasks.jsx';
+import Projects from './pages/Projects.jsx';
+import ProjectDetail from './pages/ProjectDetail.jsx';
 import TaskPanel from './pages/TaskPanel.jsx';
-import TaskForm from './pages/TaskForm.jsx';
 import CalendarPage from './pages/Calendar.jsx';
-import Members from './pages/Members.jsx';
-import MemberProfile from './pages/MemberProfile.jsx';
+import People from './pages/People.jsx';
+import Person from './pages/Person.jsx';
+import Org from './pages/Org.jsx';
+import Invites from './pages/Invites.jsx';
 import Messages from './pages/Messages.jsx';
 import Conversation from './pages/Conversation.jsx';
 import Me from './pages/Me.jsx';
@@ -32,34 +33,63 @@ function Gate() {
   return (
     <DataProvider>
       <HashRouter>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route index element={<Home />} />
-            <Route path="issues" element={<IssuesPage />}>
-              <Route path="new" element={<IssueForm />} />
-              <Route path=":issueId" element={<IssueDetail />}>
-                <Route path="edit" element={<IssueForm />} />
-                <Route path="tasks/new" element={<TaskForm />} />
-                <Route path="tasks/:taskId" element={<TaskPanel />}>
-                  <Route path="edit" element={<TaskForm />} />
-                </Route>
-              </Route>
-            </Route>
-            <Route path="calendar" element={<CalendarPage />} />
-            <Route path="members" element={<Members />} />
-            <Route path="members/:memberId" element={<MemberProfile />} />
-            <Route path="messages" element={<Messages />} />
-            <Route path="messages/:conversationId" element={<Conversation />} />
-            <Route path="me" element={<Me />}>
-              <Route path="edit" element={<EditProfile />} />
-            </Route>
-            {isAdmin && <Route path="admin" element={<Admin />} />}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
+        <AppRoutes isAdmin={isAdmin} />
       </HashRouter>
     </DataProvider>
   );
+}
+
+// A task opens as a panel over the page it was opened from: links to a task carry that page as
+// `backgroundLocation`, the main routes keep rendering it, and the panel is layered on top.
+// Opened directly (a saved link), the task appears over Today.
+function AppRoutes({ isAdmin }) {
+  const location = useLocation();
+  const background = location.state?.backgroundLocation;
+  return (
+    <>
+      <Routes location={background || location}>
+        <Route element={<Layout />}>
+          <Route path="/" element={<Today />} />
+          <Route path="tasks" element={<MyTasks />} />
+          <Route path="projects" element={<Projects />} />
+          <Route path="projects/:projectId" element={<ProjectDetail />} />
+          <Route path="task/:taskId" element={<><Today /><TaskPanel /></>} />
+          <Route path="calendar" element={<CalendarPage />} />
+          <Route path="people" element={<People />} />
+          <Route path="people/:memberId" element={<Person />} />
+          <Route path="org" element={<Org />} />
+          <Route path="invites" element={<Invites />} />
+          <Route path="messages" element={<Messages />} />
+          <Route path="messages/:conversationId" element={<Conversation />} />
+          <Route path="me" element={<Me />}>
+            <Route path="edit" element={<EditProfile />} />
+          </Route>
+          {isAdmin && <Route path="admin" element={<Admin />} />}
+          {/* Links saved before projects replaced issues, and before People replaced Members. */}
+          <Route path="issues/:issueId/*" element={<LegacyIssue />} />
+          <Route path="issues" element={<Navigate to="/projects" replace />} />
+          <Route path="members/:memberId" element={<LegacyMember />} />
+          <Route path="members" element={<Navigate to="/people" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+      {background && (
+        <Routes>
+          <Route path="task/:taskId" element={<TaskPanel />} />
+        </Routes>
+      )}
+    </>
+  );
+}
+
+function LegacyIssue() {
+  const { issueId, '*': rest } = useParams();
+  const task = rest?.match(/^tasks\/([^/]+)/)?.[1];
+  return <Navigate to={task && task !== 'new' ? `/task/${task}` : `/projects/${issueId}`} replace />;
+}
+function LegacyMember() {
+  const { memberId } = useParams();
+  return <Navigate to={`/people/${memberId}`} replace />;
 }
 
 function Removed() {

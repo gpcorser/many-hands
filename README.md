@@ -1,6 +1,6 @@
 # Many Hands
 
-A phone-first shared task system. People belong to **organizations**; organizations contain **projects**; projects contain **tasks**. Each person also gets an optional private personal workspace. The home screen, **Today**, shows what's overdue, due today, and due for follow-up.
+A phone-first shared task system. People belong to **organizations**; organizations contain **projects**; projects contain **tasks**. Everyone in an organization can see all of its projects and tasks; working on a project's tasks needs a place on that project. Each person also gets an optional private personal workspace. The home screen, **Today**, shows what's overdue, due today, and due for follow-up.
 
 Built with Vite, React, React Router (HashRouter), Firebase Authentication, and Cloud Firestore. There is no custom server: `firestore.rules` enforces who can see and change what. It is hosted on GitHub Pages.
 
@@ -76,7 +76,7 @@ Your site will be at `https://<username>.github.io/<repo-name>/`. Every later pu
 
 ### 6. Verify it works
 
-Follow the two-account check in [docs/manual-test-checklist.md](docs/manual-test-checklist.md). In short: account A creates an organization and a project and invites B's email; B signs up, confirms the email, accepts, and works a task; B never sees A's private list; removing B revokes access immediately. To confirm the server enforces this, run the rules tests below.
+Follow the two-account check in [docs/manual-test-checklist.md](docs/manual-test-checklist.md). In short: account A creates an organization and a project and invites B's email; B signs up, confirms the email, accepts, and works a task; B sees all of the organization's projects but can change only their own; B never sees A's private list; removing B revokes access immediately. To confirm the server enforces this, run the rules tests below.
 
 ### 7. App admins (optional)
 
@@ -89,7 +89,7 @@ The emulator tests need Java 21 or newer. The first run downloads the emulator.
 ```bash
 npm install
 npm test             # unit tests (no emulator)
-npm run test:rules   # rules, chat, migration and release-gap tests (Firestore emulator)
+npm run test:rules   # rules, chat (incl. Messages badge), migration, release-gap and starting-organization tests (Firestore emulator)
 npm run test:e2e     # UI tests in Chromium at phone and desktop sizes (Auth + Firestore emulators)
 ```
 
@@ -126,7 +126,7 @@ npm run preview
 | Collection | Fields |
 | --- | --- |
 | `members/{uid}` | `name`, `email`, `phone`, `createdAt`. Private: only the owner can read it. |
-| `orgs/{orgId}` | `name`, `kind` (`org` or `personal`), `ownerId`, `createdAt`. A personal workspace's id is `personal-{uid}`. |
+| `orgs/{orgId}` | `name`, `kind` (`org` or `personal`), `ownerId`, `createdAt`, and optional `shortLabel` (1–10 letters or digits, a display value only). A personal workspace's id is `personal-{uid}`. |
 | `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `member`), directory card `name`/`email`/`phone`, `addedBy`, `createdAt`, `viaInvite` |
 | `projects/{id}` | `orgId`, `name`, `description`, `status` (`active`, `archived`), `dueDate`, `createdBy`, `createdAt`, `updatedAt` |
 | `projectMembers/{projectId}_{uid}` | `projectId`, `orgId`, `uid`, `role` (`manager`, `contributor`), `addedBy`, `createdAt`, `viaInvite` |

@@ -7,17 +7,22 @@
 //   npm run seed:emulator      (terminal 2)
 //
 // EMULATOR-ONLY accounts. password123 exists only in the local Auth emulator; never use it on the live app.
-//   gcorser@gmail.com    organization OWNER (and administrator), manages both test projects
-//   gpcorser@svsu.edu    organization ADMIN, manages both test projects
-//   sam@example.com      synthetic ordinary member: only the "Spring cleanup" project
+//   gcorser@gmail.com    OWNER of "George Corser" and of Alano Club (ALNO); has a private personal list (GCP)
+//   gpcorser@svsu.edu    ADMIN of "George Corser"; OWNER of Meadow Lake Estates HOA (MLEHOA), which
+//                        gcorser@gmail.com is not in
+//   sam@example.com      synthetic ordinary member of "George Corser" (on "Spring cleanup" only, but sees
+//                        both projects) and of Alano Club
 //   olive@example.com    synthetic outsider: signed up, in no organization
 import { initializeApp as initAdmin } from 'firebase-admin/app';
 import { getAuth as adminAuth } from 'firebase-admin/auth';
 import { Timestamp, getFirestore as adminFirestore } from 'firebase-admin/firestore';
 import { deleteApp, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
-import { buildStartingOrg } from './starting-org.js';
+import {
+  collection, connectFirestoreEmulator, doc, getFirestore, runTransaction, serverTimestamp, setDoc,
+} from 'firebase/firestore';
+import { conversationIdFor } from '../src/lib/chat-contract.js';
+import { buildSampleOrgs, buildStartingOrg } from './starting-org.js';
 
 const FS = process.env.FIRESTORE_EMULATOR_HOST;
 const AUTH = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -69,13 +74,31 @@ for (const p of Object.values(PEOPLE)) {
 }
 
 const { owner, admin, member } = PEOPLE;
-await buildStartingOrg((uid) => dbs[uid], { owner, admin, member });
+const starting = await buildStartingOrg((uid) => dbs[uid], { owner, admin, member });
+await buildSampleOrgs((uid) => dbs[uid], { owner, admin, member });
+
+// One conversation awaiting the owner's reply, so the Messages badge shows in the preview.
+{
+  const m = dbs[member.uid];
+  const ids = [member.uid, owner.uid].sort();
+  const id = conversationIdFor(member.uid, owner.uid);
+  const ref = doc(m, 'conversations', id);
+  await setDoc(ref, { participantIds: ids, orgId: starting.orgId, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), lastMessage: '', lastMessageId: null, lastSenderId: null });
+  const msg = doc(collection(m, 'conversations', id, 'messages'));
+  const text = 'Hi George, the trash bags are bought. Should I also get gloves?';
+  await runTransaction(m, async (tx) => {
+    await tx.get(ref);
+    tx.set(msg, { senderId: member.uid, text, createdAt: serverTimestamp() });
+    tx.update(ref, { orgId: starting.orgId, updatedAt: serverTimestamp(), lastMessage: text, lastMessageId: msg.id, lastSenderId: member.uid });
+  });
+}
 await Promise.all(apps.map(deleteApp));
 
-console.log(`Seeded the emulators: organization "George Corser" with two test projects.
-  ${owner.email.padEnd(20)} owner + administrator, manages both projects
-  ${admin.email.padEnd(20)} administrator, manages both projects
-  ${member.email.padEnd(20)} ordinary member, "Spring cleanup" only
+console.log(`Seeded the emulators: "George Corser" (two test projects), sample orgs ALNO and MLEHOA, a personal list.
+  ${owner.email.padEnd(20)} owner of George Corser and Alano Club, private list GCP; not in MLEHOA
+  ${admin.email.padEnd(20)} administrator of George Corser, owner of MLEHOA
+  ${member.email.padEnd(20)} member of George Corser (works on Spring cleanup) and Alano Club
   ${PEOPLE.outsider.email.padEnd(20)} outsider, in no organization
+  Sam has sent ${owner.email} a message, so their Messages badge shows 1.
   Password for all (emulator only): ${PASSWORD}`);
 process.exit(0);

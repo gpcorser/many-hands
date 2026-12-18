@@ -24,6 +24,25 @@ export const personalOrgId = (uid) => `personal-${uid}`;
 export const isPersonalOrgId = (orgId) => typeof orgId === 'string' && orgId.startsWith('personal-');
 export const ORG_ID_PATTERN = /^[A-Za-z0-9-]{3,64}$/;
 
+// Organization short label ("ALNO"): optional, one word of 1-10 letters or digits. A display value
+// only, never an identifier, so two organizations may share one. Mirrors validShortLabel() in the rules.
+export const SHORT_LABEL_MAX = 10;
+export const SHORT_LABEL_PATTERN = /^[A-Za-z0-9]{1,10}$/;
+export const SHORT_LABEL_HELP = 'Used in compact lists, for example ALNO or MLEHOA.';
+/** '' means "no label". Returns an error message, or '' when the value is acceptable. */
+export function shortLabelProblem(value) {
+  const v = String(value ?? '').trim();
+  if (!v) return '';
+  if (/\s/.test(v)) return 'Use one word, with no spaces.';
+  if (v.length > SHORT_LABEL_MAX) return `Use at most ${SHORT_LABEL_MAX} letters or digits.`;
+  if (!SHORT_LABEL_PATTERN.test(v)) return 'Use only letters A-Z and digits 0-9.';
+  return '';
+}
+/** The compact name for an organization: its short label, or its full name when it has none. */
+export const orgCompactName = (org) => (org?.shortLabel || (org?.kind === 'personal' ? 'Personal' : org?.name) || '');
+/** The full name for headings and details. */
+export const orgFullName = (org) => (org?.kind === 'personal' ? 'Personal (only you)' : org?.name || '');
+
 // Tasks written before projects existed have no priority; treat them as normal.
 export const priorityOf = (task) => (PRIORITY[task?.priority] ? task.priority : 'normal');
 export const isOpenStatus = (status) => status !== 'done';

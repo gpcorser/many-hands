@@ -1,5 +1,9 @@
 # Release plan
 
+> **History.** This plan covers the December 2026 move to organizations. The clean-initialization path below was carried out on 2026-12-17; the migration path was never run. Later rule changes have their own release steps in `docs/deploying-rules.md`. The organization-wide visibility release is under "Release: organization-wide visibility".
+>
+> Since that change, every organization member **sees** all of its projects. `--project-access` below now decides only who can **work on** each project.
+
 Nothing here has been run against production. Every step is yours to run.
 
 ## 0. Chosen path: clean initialization (no migration)

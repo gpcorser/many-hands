@@ -61,10 +61,13 @@ export const myProjectMembershipsQuery = (db, uid) => query(collection(db, 'proj
 export const projectRosterQuery = (db, orgId, projectId) => query(
   collection(db, 'projectMembers'), where('orgId', '==', orgId), where('projectId', '==', projectId),
 );
-// Org owners/admins only: every project in the org, including ones they aren't in.
+// Every project in an organization. Any current member of the org may run it.
 export const orgProjectsQuery = (db, orgId) => query(collection(db, 'projects'), where('orgId', '==', orgId));
+// Every project membership in an organization: who works on which project. Any org member may run it.
+export const orgProjectMembersQuery = (db, orgId) => query(collection(db, 'projectMembers'), where('orgId', '==', orgId));
 
 export const watchMyProjectMemberships = (db, uid, onRows, onError) => watch(myProjectMembershipsQuery(db, uid), onRows, onError, { confirmedOnly: true });
 export const watchProjectRoster = (db, orgId, projectId, onRows, onError) => watch(projectRosterQuery(db, orgId, projectId), onRows, onError);
 export const watchOrgProjects = (db, orgId, onRows, onError) => watch(orgProjectsQuery(db, orgId), onRows, onError);
+export const watchOrgProjectMembers = (db, orgId, onRows, onError) => watch(orgProjectMembersQuery(db, orgId), onRows, onError);
 export const watchProject = (db, projectId, onRow, onError) => watchDoc(doc(db, 'projects', projectId), onRow, onError);

@@ -152,7 +152,9 @@ export async function deleteComment(db, commentId) {
 }
 
 // ---- reads ----
-// Every query names both the org and the project: that's what lets the rules prove access.
+// Every query names the org: that's what lets the rules prove access (reading follows org membership).
+// Every task in an organization. The app loads tasks this way, one listener per organization.
+export const orgTasksQuery = (db, orgId) => query(collection(db, 'tasks'), where('orgId', '==', orgId));
 export const projectTasksQuery = (db, orgId, projectId) => query(
   collection(db, 'tasks'), where('orgId', '==', orgId), where('projectId', '==', projectId),
 );
@@ -162,6 +164,7 @@ const perTask = (name) => (db, task) => query(
 export const taskCommentsQuery = perTask('comments');
 export const taskActivityQuery = perTask('activity');
 
+export const watchOrgTasks = (db, orgId, onRows, onError) => watch(orgTasksQuery(db, orgId), onRows, onError);
 export const watchProjectTasks = (db, orgId, projectId, onRows, onError) => watch(projectTasksQuery(db, orgId, projectId), onRows, onError);
 export const watchTaskComments = (db, task, onRows, onError) => watch(taskCommentsQuery(db, task), onRows, onError);
 export const watchTaskActivity = (db, task, onRows, onError) => watch(taskActivityQuery(db, task), onRows, onError);

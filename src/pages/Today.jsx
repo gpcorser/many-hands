@@ -22,10 +22,12 @@ function Section({ id, title, count, tone, children }) {
 
 export default function Today() {
   const { member } = useAuth();
-  const { uid, tasks, projects } = useData();
+  const { uid, tasks, projects, projectRole } = useData();
   const now = new Date();
   const day = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-  const b = todayBuckets(tasks, uid, { now });
+  // "Needs someone" offers only tasks I can take: ones in projects I'm on. Seeing a task in the
+  // organization doesn't make it mine to take.
+  const b = todayBuckets(tasks, uid, { now, canTake: (t) => Boolean(projectRole(t.projectId)) });
   const nothingUrgent = !b.overdue.length && !b.dueToday.length && !b.followUps.length;
 
   if (!projects.length) {

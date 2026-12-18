@@ -4,7 +4,7 @@ import { db } from '../firebase.js';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { PROJECT_ROLE, TITLE_MAX, TEXT_MAX } from '../lib/model.js';
-import { canManageProject, isOrgAdminRole } from '../lib/permissions.js';
+import { canJoinProject, canManageProject, isOrgAdminRole } from '../lib/permissions.js';
 import { byPriorityThenDue } from '../lib/today.js';
 import { addProjectMember, removeProjectMember, setProjectRole, updateProject } from '../services/projects.js';
 import { PageHead, TopBar } from '../components/Layout.jsx';
@@ -80,8 +80,12 @@ function Members({ project, manage }) {
 
   return (
     <section aria-labelledby="h-members" className="today-section">
-      <h2 id="h-members" className="section-title">People in this project<span className="count">{members.length}</span></h2>
-      <p className="muted-sm section-note">Only these people can see this project's tasks.</p>
+      <h2 id="h-members" className="section-title">People on this project<span className="count">{members.length}</span></h2>
+      <p className="muted-sm section-note">
+        {org?.kind === 'org'
+          ? `Everyone in ${org.name} can see this project and its tasks. Only the people listed here can add, take or change tasks.`
+          : 'This is your personal workspace: only you can see it.'}
+      </p>
       <ul className="plain-list">
         {members.map((m) => <MemberRow key={m.uid} project={project} member={m} manage={manage} isMe={m.uid === uid} />)}
       </ul>
@@ -163,6 +167,7 @@ export default function ProjectDetail() {
   const navigate = useNavigate();
   const [showDone, setShowDone] = useState(false);
   const leave = useAction();
+  const join = useAction();
   const project = projectById.get(projectId);
 
   if (!project) {
@@ -170,7 +175,7 @@ export default function ProjectDetail() {
       <>
         <TopBar><Link to="/projects" className="topbar-back">‹ Projects</Link></TopBar>
         <PageHead title="Project not available.">
-          <p className="muted">It may have been removed, or you aren't a member of it.</p>
+          <p className="muted">It may have been removed, or you aren't in its organization.</p>
           <Link to="/projects" className="textlink">Back to projects<Icons.chevron /></Link>
         </PageHead>
       </>
@@ -188,7 +193,8 @@ export default function ProjectDetail() {
     waiting: open.filter((t) => t.assigneeId && t.status === 'waiting'),
   };
   const done = all.filter((t) => t.status === 'done');
-  const amManager = projectRole(project.id) === 'manager';
+  const myRole = projectRole(project.id);
+  const amManager = myRole === 'manager';
 
   return (
     <>
@@ -201,9 +207,22 @@ export default function ProjectDetail() {
         <span className="row-badges">
           {project.status === 'archived' && <StatusBadge status="archived" />}
           <DueBadge item={project} />
-          <span className="badge tone-todo">You: {amManager ? 'Project manager' : 'Contributor'}</span>
+          <span className="badge tone-todo">You: {myRole ? (amManager ? 'Project manager' : 'Contributor') : 'Can view'}</span>
         </span>
-        <AddTaskButton projectId={project.id} />
+        {myRole ? <AddTaskButton projectId={project.id} /> : (
+          <div className="note-box stack-sm" role="note">
+            <p>You can see this project because you're in {org?.name}. To add, take or change its tasks, you need a place on it.</p>
+            {canJoinProject(can, project) ? (
+              <>
+                <button type="button" className="pill pill-sm" disabled={join.busy}
+                  onClick={() => join.run(() => addProjectMember(db, uid, { projectId: project.id, orgId: project.orgId, uid, role: 'manager' }))}>
+                  {join.busy ? 'Joining…' : 'Join as project manager'}
+                </button>
+                <ErrorNote>{join.error}</ErrorNote>
+              </>
+            ) : <p className="muted-sm">Ask one of its project managers to add you.</p>}
+          </div>
+        )}
       </PageHead>
 
       <div className="page-body">
@@ -229,7 +248,7 @@ export default function ProjectDetail() {
 
         {manage && <Settings key={project.updatedAt?.toMillis?.() ?? 0} project={project} />}
 
-        {org?.kind === 'org' && (
+        {org?.kind === 'org' && myRole && (
           <div className="stack-md">
             <button type="button" className="textlink muted-link" disabled={leave.busy}
               onClick={() => leave.run(async () => { await removeProjectMember(db, project.id, uid); navigate('/projects'); })}>

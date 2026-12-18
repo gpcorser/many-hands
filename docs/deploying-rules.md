@@ -36,7 +36,49 @@ Step 5 should end with `released rules firestore.rules to cloud.firestore` and `
 
 **Undo:** Firebase console → Firestore Database → Rules keeps a history of releases, and you can restore the previous one there. Then fix `firestore.rules` through a pull request and redeploy, so the repository and the live rules match again.
 
-**Order with app changes:** if a pull request changes both the rules and the app, consider whether the old app works with the new rules and the other way round. See `docs/migration.md`, section 3.
+**Order with app changes:** if a pull request changes both the rules and the app, consider whether the old app works with the new rules and the other way round. Write the answer down in the pull request (see the next section for an example).
+
+## Release: organization-wide visibility (projects board, short labels, Messages badge)
+
+This change touches both the rules and the app, and **merging publishes only the app**. Deploy the rules **first**, from the reviewed pull-request commit, and merge only once that deploy succeeds.
+
+### What each half does without the other
+
+| State | What happens | Safe? |
+| --- | --- | --- |
+| **New rules, old app** (rules deployed, PR not merged yet, or an installed copy not yet reopened) | The old app keeps working exactly as before. Its queries ask for a subset of what the new rules allow. Its writes (orgs without a short label, name-only renames, tasks, comments) have the same shape and are accepted. People just don't see other projects in their organizations until they get the new app. | Yes. Nothing is exposed beyond the new, intended visibility. |
+| **New app, old rules** (PR merged but rules not deployed, or rules rolled back) | The new app reads tasks per organization. The old rules refuse that query (and, for ordinary members, the per-organization project and roster queries). The app detects that every organization's task query was refused and shows **"Many Hands is being updated."** Messages still work. Creating an organization **with** a short label would be refused; without one it works. | Yes. Nothing is exposed and nothing is written wrongly, but the app is unusable until the rules are deployed. |
+| **Cached PWAs** | Installed copies update themselves the next time they are opened (`registerSW({ immediate: true })`). Until then they behave as "old app" above, which works under either rules version. | Yes |
+
+So: **rules first, then merge.** With that order, nobody sees the "being updated" screen.
+
+Both in-between states are tested against a copy of the live rules (`tests/fixtures/firestore.rules.2026-12-17`) in `tests/release-visibility.test.js`.
+
+### Steps (PowerShell)
+
+```powershell
+# 1. Check out the exact commit that was reviewed and passed CI (not main: this release deploys rules before merging).
+git fetch origin
+git checkout <reviewed-commit-sha>      # the PR's head commit; confirm it on the PR page
+git status --short                      # must print nothing
+
+# 2. Tests, then sign in, dry run and release (as in the CLI procedure above).
+npm.cmd run test:rules
+npx.cmd firebase login
+npx.cmd firebase deploy --only firestore:rules --project many-hands-7ebea --dry-run
+npx.cmd firebase deploy --only firestore:rules --project many-hands-7ebea
+
+# 3. Only if step 2 printed "Deploy complete!": merge the pull request on GitHub.
+#    "Deploy to GitHub Pages" publishes the app. "Deploy Firestore rules" does NOT run.
+# 4. Sign out.
+npx.cmd firebase logout
+```
+
+If the rules deploy fails, **don't merge**. Nothing has changed for anyone.
+
+**No data changes are needed.** Existing organizations have no `shortLabel`, and the app shows their full name until an owner or admin adds one. Project memberships are unchanged; they now decide only who can *work on* a project. Everyone already in an organization will see all of its projects as soon as the rules are live. Personal lists stay private.
+
+**Rollback.** Undo the app first, then the rules: revert the merge on `main` (Pages republishes the old app, which works under either rules version). Then, if you also want the old visibility back, restore the previous release in Firebase console → Firestore → Rules. Rolling back the rules while the new app is live shows "being updated" until the app is reverted too.
 
 ## Automated deployment (not configured)
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   assignableMembers, canAssignOthers, canClaim, canDeleteTask, canEditTask, canGiveBack,
-  canInvite, canManageProject, canRemoveOrgMember, canChangeOrgRole,
+  canInvite, canManageProject, canRemoveOrgMember, canChangeOrgRole, canJoinProject, canEditOrg, isMemberOf,
 } from '../src/lib/permissions.js';
 
 // Synthetic roles: "mgr" manages p1, "con" contributes to p1, "out" is in the org but not the project.
@@ -61,4 +61,25 @@ test('project management, invites and org roles', () => {
   assert.equal(canRemoveOrgMember(ctx('own'), 'o1', { uid: 'own', role: 'owner' }), false);
   assert.equal(canChangeOrgRole(ctx('own'), 'o1', { uid: 'adm', role: 'admin' }), true);
   assert.equal(canChangeOrgRole(ctx('adm'), 'o1', { uid: 'con', role: 'member' }), false);
+});
+
+test('seeing a project (org member, not on it) grants no task actions; owners/admins may join it', () => {
+  const view = ctx('out');
+  assert.equal(isMemberOf(view, t()), false);
+  assert.equal(canClaim(view, t()), false);
+  assert.equal(canEditTask(view, t({ createdBy: 'out' })), false);
+  assert.equal(canDeleteTask(view, t({ createdBy: 'out' })), false);
+  const project = { id: 'p1', orgId: 'o1' };
+  assert.equal(canJoinProject(view, project), false);
+  assert.equal(canJoinProject(ctx('adm'), project), true);
+  assert.equal(canJoinProject(ctx('own'), project), true);
+  assert.equal(canJoinProject(ctx('mgr'), project), false, 'already on it');
+});
+
+test('only owners and admins edit the organization name and short label', () => {
+  const org = { id: 'o1', kind: 'org' };
+  assert.equal(canEditOrg(ctx('own'), org), true);
+  assert.equal(canEditOrg(ctx('adm'), org), true);
+  assert.equal(canEditOrg(ctx('mgr'), org), false);
+  assert.equal(canEditOrg(ctx('out'), org), false);
 });

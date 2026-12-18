@@ -7,11 +7,16 @@ rules_version = '2';
 //   orgMembers/{orgId}_{uid}           membership + role (owner | admin | member) + directory card
 //   projects/{projectId}               belongs to exactly one org
 //   projectMembers/{projectId}_{uid}   explicit project access (manager | contributor)
-//   tasks, comments, activity          belong to exactly one project; readable only by its members
+//   tasks, comments, activity          belong to exactly one project in that org
 //   invites/{id}                       email-bound, expiring, single-use invitations
 //
-// Being in an organization does NOT expose its projects. Tasks are readable only by members of
-// the task's own project who are also still members of the organization.
+// READING follows the organization: every current member of an organization can read all of its
+// projects, project rosters, tasks, comments and activity. Membership of one organization never
+// exposes another. A personal workspace ("personal-<uid>") can only ever have its owner as a member,
+// so its contents stay private.
+// CHANGING follows roles: tasks, comments and activity are written by members of the task's project
+// (who must also still be in the org); project settings and rosters by project managers or org
+// owners/admins; invitations by org owners/admins; roles by the org owner only.
 // There is no "super admin" read path: the console-managed admins/{uid} list can only manage bans.
 
 service cloud.firestore {
@@ -97,7 +102,11 @@ service cloud.firestore {
     function isOrgOwner(orgId) {
       return isOrgMember(orgId) && orgRole(orgId) == 'owner';
     }
-    // Project access needs BOTH memberships, so removing someone from the org revokes every project at once.
+    // Reading anything in an organization: being a current member of it. Nothing more, nothing less.
+    function canReadOrg(orgId) {
+      return isOrgMember(orgId);
+    }
+    // Working on a project needs BOTH memberships, so removing someone from the org revokes every project at once.
     function isProjectMember(orgId, projectId) {
       return isOrgMember(orgId) && exists(projectMemberPath(projectId, uid()));
     }
@@ -204,20 +213,30 @@ service cloud.firestore {
     }
 
     // ================================================================ organizations
+    // Optional short display label ("ALNO"): one word of 1-10 letters or digits. Not an identifier,
+    // so it need not be unique. Absent on older records, and may be removed again.
+    function validShortLabel() {
+      return !('shortLabel' in incoming())
+        || (incoming().shortLabel is string && incoming().shortLabel.matches('^[A-Za-z0-9]{1,10}$'));
+    }
+
     // ---- orgs/{orgId} ----
     match /orgs/{orgId} {
       allow read: if isOrgMember(orgId);
       // Anyone may start an organization (they become its owner) or their own personal workspace.
       // The owner's membership must be created in the same batch (see orgMembers).
       allow create: if active()
-        && hasExactly(['name', 'kind', 'ownerId', 'createdAt'])
+        && incoming().keys().hasAll(['name', 'kind', 'ownerId', 'createdAt'])
+        && incoming().keys().hasOnly(['name', 'kind', 'ownerId', 'createdAt', 'shortLabel'])
         && isText(incoming().name, 1, 80)
+        && validShortLabel()
         && incoming().ownerId == uid()
         && createdNow()
         && existsAfter(orgMemberPath(orgId, uid()))
         && ((incoming().kind == 'org' && validId(orgId) && !orgId.matches('^personal-.*'))
             || (incoming().kind == 'personal' && orgId == 'personal-' + uid()));
-      allow update: if isOrgAdmin(orgId) && changedOnly(['name']) && isText(incoming().name, 1, 80);
+      allow update: if isOrgAdmin(orgId) && changedOnly(['name', 'shortLabel'])
+        && isText(incoming().name, 1, 80) && validShortLabel();
       allow delete: if false;
     }
 
@@ -336,7 +355,8 @@ service cloud.firestore {
 
     // ---- projects/{projectId} ----
     match /projects/{projectId} {
-      allow read: if isProjectMember(resource.data.orgId, projectId) || isOrgAdmin(resource.data.orgId);
+      // Every member of the organization sees every project in it.
+      allow read: if canReadOrg(resource.data.orgId);
       // Any org member may start a project. They become its manager in the same batch.
       allow create: if isOrgMember(incoming().orgId)
         && validId(projectId)
@@ -360,9 +380,9 @@ service cloud.firestore {
     }
 
     match /projectMembers/{memberId} {
+      // Who is on which project is visible to the whole organization (it decides who can work on what).
       allow read: if (signedIn() && resource.data.uid == uid())
-        || isProjectMember(resource.data.orgId, resource.data.projectId)
-        || isOrgAdmin(resource.data.orgId);
+        || canReadOrg(resource.data.orgId);
 
       allow create: if active() && validProjectMember(memberId) && (
         // 1. The project's creator, in the same batch that creates the project.
@@ -437,7 +457,8 @@ service cloud.firestore {
     }
 
     match /tasks/{taskId} {
-      allow read: if isProjectMember(resource.data.orgId, resource.data.projectId);
+      // Seeing a task needs only org membership. Changing one still needs a place on its project.
+      allow read: if canReadOrg(resource.data.orgId);
 
       allow create: if isProjectMember(incoming().orgId, incoming().projectId)
         && projectDoc(incoming().projectId).orgId == incoming().orgId
@@ -493,7 +514,7 @@ service cloud.firestore {
     }
 
     match /comments/{commentId} {
-      allow read: if isProjectMember(resource.data.orgId, resource.data.projectId);
+      allow read: if canReadOrg(resource.data.orgId);
       allow create: if isProjectMember(incoming().orgId, incoming().projectId)
         && hasExactly(['taskId', 'projectId', 'orgId', 'authorId', 'text', 'createdAt'])
         && belongsToTask(incoming())
@@ -510,7 +531,7 @@ service cloud.firestore {
 
     // ---- activity/{id} ---- Timestamped history of a task. Append-only.
     match /activity/{activityId} {
-      allow read: if isProjectMember(resource.data.orgId, resource.data.projectId);
+      allow read: if canReadOrg(resource.data.orgId);
       allow create: if isProjectMember(incoming().orgId, incoming().projectId)
         && hasExactly(['taskId', 'projectId', 'orgId', 'actorId', 'type', 'text', 'createdAt'])
         && belongsToTask(incoming())

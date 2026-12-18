@@ -5,7 +5,7 @@
 import { db } from '../firebase.js';
 import { addComment, claimTask, deleteComment, giveBack, setStatus } from '../services/tasks.js';
 import { TASK_STATUS } from '../lib/model.js';
-import { canClaim, canEditTask } from '../lib/permissions.js';
+import { canClaim, canEditTask, isMemberOf } from '../lib/permissions.js';
 
 export { TASK_STATUS };
 export const READ_TOOLS = new Set(['find_tasks']);
@@ -70,6 +70,10 @@ export function planAction(name, rawArgs, ctx) {
   if (!projectOf(ctx, task)) return refuse("That task's project isn't available to you.");
   const base = { taskId: task.id, projectId: task.projectId, orgId: task.orgId, title: task.title };
   const holder = task.assigneeId ? ctx.nameOf(task.assigneeId) : null;
+  // Everyone in the organization can read the task; only people on its project can act on it.
+  if (!isMemberOf(ctx.can, task)) {
+    return refuse(`You can see “${task.title}”, but only people on its project can take, change or comment on it. Ask one of the project's managers to add you.`);
+  }
 
   if (name === 'take_task') {
     if (task.assigneeId === ctx.uid) return refuse(`“${task.title}” is already yours.`);

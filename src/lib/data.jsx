@@ -2,9 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { db } from '../firebase.js';
 import { useAuth } from './auth.jsx';
 import { watchMyOrgMemberships, watchOrg, watchOrgDirectory } from '../services/orgs.js';
-import { watchMyProjectMemberships, watchOrgProjects, watchProject, watchProjectRoster } from '../services/projects.js';
-import { watchProjectTasks, watchTaskActivity, watchTaskComments } from '../services/tasks.js';
-import { isOrgAdminRole } from './permissions.js';
+import { watchOrgProjectMembers, watchOrgProjects } from '../services/projects.js';
+import { watchOrgTasks, watchTaskActivity, watchTaskComments } from '../services/tasks.js';
+import { subscribeToConversations } from './chat.js';
+import { conversationsAwaitingReply } from './chat-contract.js';
 
 const DataContext = createContext(null);
 export const useData = () => useContext(DataContext);
@@ -14,7 +15,7 @@ const oldestFirst = (a, b) => createdMillis(a) - createdMillis(b);
 
 /**
  * One live listener per key, added and removed as the key list changes. Keys the person loses access
- * to (a permission error) resolve to `fallback`, so one revoked project never breaks the rest.
+ * to (a permission error) resolve to `fallback`, so one refused organization never breaks the rest.
  */
 function useKeyed(keys, subscribe, fallback = null) {
   const [data, setData] = useState({});
@@ -66,57 +67,53 @@ function useKeyed(keys, subscribe, fallback = null) {
 const CURRENT_ORG_KEY = 'mh-current-org';
 
 /**
- * Loads exactly what the signed-in person may see: their memberships, the organizations and projects
- * those name, and the tasks in those projects. Nothing is loaded "to be filtered later".
+ * Loads exactly what the signed-in person may read: their organization memberships, and for each of
+ * those organizations its details, member directory, projects, project rosters and tasks. Reading
+ * follows organization membership (see firestore.rules), so every query here is scoped to one org.
+ *
+ * Per-organization lists are `undefined` while loading and `null` if the database refused them, so
+ * screens can show a clear error instead of loading forever.
  */
 export function DataProvider({ children }) {
   const { user } = useAuth();
   const uid = user.uid;
   const [orgMemberships, setOrgMemberships] = useState(null);
-  const [projectMemberships, setProjectMemberships] = useState(null);
   // Reading your own memberships is always allowed by the current rules. If it's refused, the database
   // is still on the previous rules (mid-release), so the app says so instead of looking empty.
   const [updating, setUpdating] = useState(false);
+  const [conversations, setConversations] = useState(null);
+  const [conversationsError, setConversationsError] = useState(null);
 
   useEffect(() => {
-    const refused = (setter) => (e) => {
+    setOrgMemberships(null);
+    return watchMyOrgMemberships(db, uid, setOrgMemberships, (e) => {
       console.error(e);
       if (e.code === 'permission-denied') setUpdating(true);
-      setter([]);
-    };
-    const stopOrgs = watchMyOrgMemberships(db, uid, setOrgMemberships, refused(setOrgMemberships));
-    const stopProjects = watchMyProjectMemberships(db, uid, setProjectMemberships, refused(setProjectMemberships));
-    return () => {
-      stopOrgs();
-      stopProjects();
-    };
+      setOrgMemberships([]);
+    });
+  }, [uid]);
+
+  // One listener on conversation summaries, shared by the Messages screen and the navigation badge.
+  // Only summaries: message histories load only when a conversation is opened.
+  useEffect(() => {
+    setConversations(null);
+    setConversationsError(null);
+    return subscribeToConversations(uid, setConversations, (e) => {
+      console.error(e);
+      setConversationsError(e);
+      setConversations([]);
+    });
   }, [uid]);
 
   const orgIds = useMemo(() => (orgMemberships || []).map((m) => m.orgId).sort(), [orgMemberships]);
-  const adminOrgIds = useMemo(
-    () => (orgMemberships || []).filter((m) => isOrgAdminRole(m.role)).map((m) => m.orgId).sort(),
-    [orgMemberships],
-  );
-  // A project membership only counts while the person is still in its organization (the rules agree).
-  const projectKeys = useMemo(() => {
-    const inOrg = new Set(orgIds);
-    return (projectMemberships || []).filter((m) => inOrg.has(m.orgId)).map((m) => `${m.orgId}/${m.projectId}`).sort();
-  }, [projectMemberships, orgIds]);
 
   const orgDocs = useKeyed(orgIds, (id, ok, err) => watchOrg(db, id, ok, err));
   const directories = useKeyed(orgIds, (id, ok, err) => watchOrgDirectory(db, id, ok, err), []);
-  const orgProjectLists = useKeyed(adminOrgIds, (id, ok, err) => watchOrgProjects(db, id, ok, err), []);
-  const projectDocs = useKeyed(projectKeys, (key, ok, err) => watchProject(db, key.split('/')[1], ok, err));
-  const taskLists = useKeyed(projectKeys, (key, ok, err) => {
-    const [orgId, projectId] = key.split('/');
-    return watchProjectTasks(db, orgId, projectId, ok, err);
-  }, []);
-  const rosters = useKeyed(projectKeys, (key, ok, err) => {
-    const [orgId, projectId] = key.split('/');
-    return watchProjectRoster(db, orgId, projectId, ok, err);
-  }, []);
+  const orgProjectLists = useKeyed(orgIds, (id, ok, err) => watchOrgProjects(db, id, ok, err), null);
+  const orgTaskLists = useKeyed(orgIds, (id, ok, err) => watchOrgTasks(db, id, ok, err), null);
+  const orgRosters = useKeyed(orgIds, (id, ok, err) => watchOrgProjectMembers(db, id, ok, err), null);
 
-  // The organization the Projects and People screens show. Remembered per person on this device.
+  // The organization the People and Org screens show. Remembered per person on this device.
   const storeKey = `${CURRENT_ORG_KEY}:${uid}`;
   const [chosenOrgId, setChosenOrgId] = useState(() => {
     try {
@@ -136,7 +133,6 @@ export function DataProvider({ children }) {
 
   const value = useMemo(() => {
     const roleByOrg = new Map((orgMemberships || []).map((m) => [m.orgId, m.role]));
-    const roleByProject = new Map((projectMemberships || []).filter((m) => roleByOrg.has(m.orgId)).map((m) => [m.projectId, m.role]));
 
     const orgs = orgIds
       .map((id) => (orgDocs[id] ? { ...orgDocs[id], role: roleByOrg.get(id) } : null))
@@ -145,14 +141,18 @@ export function DataProvider({ children }) {
       .sort((a, b) => (a.kind === 'personal') - (b.kind === 'personal') || a.name.localeCompare(b.name));
     const orgById = new Map(orgs.map((o) => [o.id, o]));
 
-    const projects = projectKeys
-      .map((key) => projectDocs[key])
-      .filter(Boolean)
-      .map((p) => ({ ...p, role: roleByProject.get(p.id) }))
+    // Who works on which project, from the org-wide rosters. Only orgs I'm still in count.
+    const rosterRows = orgIds.flatMap((id) => orgRosters[id] || []);
+    const roleByProject = new Map(rosterRows.filter((m) => m.uid === uid).map((m) => [m.projectId, m.role]));
+
+    const projects = orgIds
+      .flatMap((id) => orgProjectLists[id] || [])
+      .filter((p) => roleByOrg.has(p.orgId))
+      .map((p) => ({ ...p, role: roleByProject.get(p.id) || null }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const projectById = new Map(projects.map((p) => [p.id, p]));
 
-    const tasks = projectKeys.flatMap((key) => taskLists[key] || []).filter((t) => projectById.has(t.projectId)).sort(oldestFirst);
+    const tasks = orgIds.flatMap((id) => orgTaskLists[id] || []).filter((t) => projectById.has(t.projectId)).sort(oldestFirst);
     const taskById = new Map(tasks.map((t) => [t.id, t]));
 
     // Everyone I share an organization with. The same person in two orgs appears once.
@@ -171,10 +171,26 @@ export function DataProvider({ children }) {
 
     const projectRole = (projectId) => roleByProject.get(projectId) || null;
     const orgRole = (orgId) => roleByOrg.get(orgId) || null;
+    // 'loading' | 'ready' | 'failed' for one organization's projects and tasks.
+    const orgLoadState = (orgId) => {
+      const lists = [orgProjectLists[orgId], orgTaskLists[orgId], orgRosters[orgId]];
+      if (lists.some((l) => l === null)) return 'failed';
+      if (lists.some((l) => l === undefined)) return 'loading';
+      return 'ready';
+    };
+    const projectsIn = (orgId) => projects.filter((p) => p.orgId === orgId);
+
+    // A conversation can take a reply while we still share an organization (the rules check the same).
+    const canReplyTo = (otherId) => otherId !== uid && personById.has(otherId);
+    const awaitingReply = conversations ? conversationsAwaitingReply(conversations, uid, canReplyTo) : [];
+
+    // This version reads tasks per organization. If every organization's task query is refused, the
+    // database is still on the previous rules (the app was published before the rules): say so.
+    const rulesBehind = orgIds.length > 0 && orgIds.every((id) => orgTaskLists[id] === null);
 
     return {
-      updating,
-      loading: orgMemberships === null || projectMemberships === null || orgIds.some((id) => orgDocs[id] === undefined),
+      updating: updating || rulesBehind,
+      loading: orgMemberships === null || orgIds.some((id) => orgDocs[id] === undefined),
       uid,
       orgs,
       orgById,
@@ -182,27 +198,37 @@ export function DataProvider({ children }) {
       setCurrentOrgId,
       orgRole,
       projectRole,
+      orgLoadState,
       projects,
+      // Projects I have a place on (manager or contributor): where I can add and take tasks.
+      myProjects: projects.filter((p) => p.role),
       projectById,
-      projectsIn: (orgId) => projects.filter((p) => p.orgId === orgId),
-      // For org owners/admins: every project in the org, including ones they haven't joined.
-      allProjectsIn: (orgId) => (orgProjectLists[orgId] || []).slice().sort((a, b) => a.name.localeCompare(b.name)),
+      projectsIn,
+      // Kept for older callers: every member now sees every project in the org.
+      allProjectsIn: projectsIn,
       tasks,
       taskById,
       tasksIn: (projectId) => tasks.filter((t) => t.projectId === projectId),
-      tasksLoaded: (projectId) => projectKeys.some((k) => k.endsWith(`/${projectId}`) && taskLists[k] !== undefined),
-      roster: (projectId) => {
-        const key = projectKeys.find((k) => k.endsWith(`/${projectId}`));
-        return (rosters[key] || []).map((m) => ({ ...m, name: personById.get(m.uid)?.name || 'A former member' }))
-          .sort((a, b) => a.name.localeCompare(b.name));
+      tasksLoaded: (projectId) => {
+        const orgId = projectById.get(projectId)?.orgId;
+        return Boolean(orgId) && orgTaskLists[orgId] !== undefined;
       },
+      roster: (projectId) => rosterRows
+        .filter((m) => m.projectId === projectId && roleByOrg.has(m.orgId))
+        .map((m) => ({ ...m, name: personById.get(m.uid)?.name || 'A former member' }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
       directory: (orgId) => (directories[orgId] || []).slice().sort((a, b) => a.name.localeCompare(b.name)),
       personById,
       nameOf: (id) => (id === uid ? 'You' : personById.get(id)?.name || 'A former member'),
+      conversations,
+      conversationsError,
+      canReplyTo,
+      awaitingReply,
+      awaitingReplyIds: new Set(awaitingReply.map((c) => c.id)),
       // Used by permission checks in src/lib/permissions.js.
       can: { uid, orgRole, projectRole },
     };
-  }, [updating, uid, orgMemberships, projectMemberships, orgIds, projectKeys, orgDocs, directories, orgProjectLists, projectDocs, taskLists, rosters, chosenOrgId, setCurrentOrgId]);
+  }, [updating, uid, orgMemberships, orgIds, orgDocs, directories, orgProjectLists, orgTaskLists, orgRosters, chosenOrgId, setCurrentOrgId, conversations, conversationsError]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

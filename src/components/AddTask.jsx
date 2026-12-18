@@ -24,7 +24,8 @@ function rememberedProject(uid) {
  * forMe: on personal screens (Today, My tasks) a new task is yours unless you choose otherwise.
  */
 export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose, onAdded }) {
-  const { uid, projects, projectById, orgById, roster, can } = useData();
+  const { uid, myProjects: projects, projectById, orgById, roster, can } = useData();
+  // Only projects I'm on: seeing a project in the organization doesn't let me add tasks to it.
   const active = projects.filter((p) => p.status !== 'archived');
   const fallback = active.find((p) => p.id === rememberedProject(uid)) || active[0];
   const [projectId, setProjectId] = useState(fixedProjectId || fallback?.id || '');
@@ -67,7 +68,7 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
   if (!active.length && !fixedProjectId) {
     return (
       <Modal title="Add task" onClose={onClose}>
-        <FormHead title="First, a project." subtitle="Tasks live in projects. Start one (or your private personal list), then add tasks to it." />
+        <FormHead title="First, a project." subtitle="You add tasks to projects you're on. Start one (or your private personal list), or ask a project manager to add you to theirs." />
         <div className="form">
           <Link to="/projects" className="pill pill-lg" onClick={onClose}>Go to Projects</Link>
         </div>

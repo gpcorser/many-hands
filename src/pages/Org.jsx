@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { INVITE_DAYS, ORG_ROLE, PROJECT_ROLE, looksLikeEmail, normalizeEmail } from '../lib/model.js';
-import { canChangeOrgRole, canInvite, canRemoveOrgMember, isOrgAdminRole } from '../lib/permissions.js';
-import { removeOrgMember, renameOrganization, setOrgRole } from '../services/orgs.js';
+import { INVITE_DAYS, ORG_ROLE, PROJECT_ROLE, looksLikeEmail, normalizeEmail, shortLabelProblem } from '../lib/model.js';
+import { canChangeOrgRole, canEditOrg, canInvite, canRemoveOrgMember } from '../lib/permissions.js';
+import { removeOrgMember, setOrgRole, updateOrganization } from '../services/orgs.js';
 import { createInvite, isExpired, revokeInvite, watchOrgInvites } from '../services/invites.js';
 import { OrgSwitcher, PageHead, TopBar } from '../components/Layout.jsx';
 import { Avatar, ConfirmRow, ErrorNote, Icons } from '../components/ui.jsx';
+import { OrgFields } from './Projects.jsx';
 
 const appLink = () => `${window.location.origin}${window.location.pathname}#/invites`;
 const whenText = (ts) => ts?.toDate?.().toLocaleDateString([], { month: 'short', day: 'numeric' }) ?? '';
@@ -116,13 +117,60 @@ function InviteForm({ org, presetProjectId }) {
       <ErrorNote>{error}</ErrorNote>
       <button type="submit" className="pill" disabled={busy || !email.trim()}>{busy ? 'Creating…' : 'Create invitation'}</button>
       {made && (
-        <div role="status" className="note-box">
-          <strong>Invitation ready for {made.email}.</strong> It works for {INVITE_DAYS} days, once.
-          Many Hands doesn't send email, so send them this link yourself and tell them to sign in with that address:
-          <input className="field field-sm copy-field" readOnly value={appLink()} aria-label="Link to send" onFocus={(e) => e.target.select()} />
+        <div role="status" className="note-box stack-sm">
+          <p><strong>Invitation created for {made.email}. Nothing has been sent.</strong> It works once, for {INVITE_DAYS} days.</p>
+          <p>Copy this link and send it to them yourself. Tell them to sign in with {made.email} and confirm that address:</p>
+          <input className="field field-sm copy-field" readOnly value={appLink()} aria-label="Invitation link to copy" onFocus={(e) => e.target.select()} />
+          <CopyButton text={appLink()} />
         </div>
       )}
     </form>
+  );
+}
+
+function CopyButton({ text }) {
+  const [state, setState] = useState('');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState('Link copied.');
+    } catch {
+      setState('Copying was blocked. Select the link above and copy it.');
+    }
+  };
+  return (
+    <span className="row-gap">
+      <button type="button" className="pill pill-sm pill-plain" onClick={copy}>Copy link</button>
+      <span aria-live="polite" className="muted-sm">{state}</span>
+    </span>
+  );
+}
+
+// Name and short label. Owners and administrators only (the rules agree).
+function OrgSettings({ org }) {
+  const [name, setName] = useState(org.name);
+  const [label, setLabel] = useState(org.shortLabel || '');
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  const bad = Boolean(shortLabelProblem(label));
+  return (
+    <details className="more-details">
+      <summary className="textlink">Organization name and short label</summary>
+      <form className="stack-md more-details-body" aria-label="Organization name and short label" onSubmit={(e) => {
+        e.preventDefault();
+        if (bad) return;
+        setSaved(false);
+        run(async () => {
+          await updateOrganization(db, org.id, { name, shortLabel: label });
+          setSaved(true);
+        });
+      }}>
+        <OrgFields name={name} setName={setName} label={label} setLabel={setLabel} idPrefix="org-settings" />
+        <ErrorNote>{error}</ErrorNote>
+        {saved && <div role="status" className="saved-note">Saved.</div>}
+        <button type="submit" className="pill" disabled={busy || !name.trim() || bad}>{busy ? 'Saving…' : 'Save'}</button>
+      </form>
+    </details>
   );
 }
 
@@ -158,9 +206,12 @@ export default function Org() {
   const { uid, currentOrg, directory, orgRole, can } = useData();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [name, setName] = useState('');
-  const rename = useAction();
   const leave = useAction();
+  const { hash } = useLocation();
+  // "Invite people" on Projects lands here with #invite: bring the form into view.
+  useEffect(() => {
+    if (hash === '#invite') document.getElementById('h-invite')?.scrollIntoView({ block: 'start' });
+  }, [hash, currentOrg?.id]);
   const [leaving, setLeaving] = useState(false);
 
   if (!currentOrg || currentOrg.kind !== 'org') {
@@ -178,43 +229,35 @@ export default function Org() {
 
   const org = currentOrg;
   const role = orgRole(org.id);
-  const admin = isOrgAdminRole(role);
   const members = directory(org.id);
 
   return (
     <>
       <TopBar><Link to="/projects" className="topbar-back">‹ Projects</Link><span className="topbar-title">{org.name}</span></TopBar>
-      <PageHead eyebrow={`You are: ${ORG_ROLE[role]}`} title={org.name}>
+      <PageHead eyebrow={`You are: ${ORG_ROLE[role]}${org.shortLabel ? ` · Short label ${org.shortLabel}` : ''}`} title={org.name}>
         <OrgSwitcher />
       </PageHead>
       <div className="page-body">
         <section aria-labelledby="h-org-members" className="today-section">
           <h2 id="h-org-members" className="section-title">Members<span className="count">{members.length}</span></h2>
-          <p className="muted-sm section-note">Members see each other's names and contact details. They only see a project's tasks once they're added to that project.</p>
+          <p className="muted-sm section-note">Members see each other's names and contact details, and every project and task in {org.name}. Adding, taking and changing tasks needs a place on the project.</p>
           <ul className="plain-list">{members.map((m) => <MemberRow key={m.uid} org={org} member={m} />)}</ul>
         </section>
 
         {canInvite(can, org) && (
           <section aria-labelledby="h-invite" className="today-section">
-            <h2 id="h-invite" className="section-title">Invite someone</h2>
+            <h2 id="h-invite" className="section-title">Invite people</h2>
+            <p className="muted-sm section-note">
+              Creating an invitation gives you a link to copy and send yourself, by email or text. Many Hands does not send email.
+              The invitation only works for someone who signs in with that exact email address and has confirmed it.
+            </p>
             <InviteForm org={org} presetProjectId={params.get('invite')} />
             <h3 className="field-label">Invitations</h3>
             <Invites org={org} />
           </section>
         )}
 
-        {admin && (
-          <details className="more-details">
-            <summary className="textlink">Rename organization</summary>
-            <form className="stack-md more-details-body" onSubmit={(e) => { e.preventDefault(); rename.run(() => renameOrganization(db, org.id, name || org.name)); }}>
-              <label className="lbl">Name
-                <input className="field" maxLength={80} placeholder={org.name} value={name} onChange={(e) => setName(e.target.value)} />
-              </label>
-              <ErrorNote>{rename.error}</ErrorNote>
-              <button type="submit" className="pill" disabled={rename.busy || !name.trim()}>Save name</button>
-            </form>
-          </details>
-        )}
+        {canEditOrg(can, org) && <OrgSettings key={org.id} org={org} />}
 
         {role !== 'owner' && (
           leaving ? (

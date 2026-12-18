@@ -52,6 +52,16 @@ export function assignableMembers(ctx, projectId, projectMembers) {
   return projectMembers.filter((m) => m.uid === ctx.uid);
 }
 
+// Org owners/admins can put themselves on a project they can see but aren't on (the rules allow it).
+export function canJoinProject(ctx, project) {
+  return Boolean(project) && !ctx.projectRole(project.id) && isOrgAdminRole(ctx.orgRole(project.orgId));
+}
+
+// Name and short label: owners and administrators.
+export function canEditOrg(ctx, org) {
+  return Boolean(org) && isOrgAdminRole(ctx.orgRole(org.id));
+}
+
 export function canInvite(ctx, org) {
   return Boolean(org) && org.kind === 'org' && isOrgAdminRole(ctx.orgRole(org.id));
 }

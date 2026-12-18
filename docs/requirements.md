@@ -10,13 +10,15 @@ Status: **Done** = implemented and covered by automated tests; **Manual** = impl
 | --- | --- | --- |
 | R1.1 | A person can belong to several organizations and projects | Done |
 | R1.2 | Roles: org owner, org administrator, project manager, contributor (plus plain org member) | Done |
-| R1.3 | People see only authorized organizations, projects, tasks, profiles and documents | Done (rules tests) |
-| R1.4 | Organization membership alone does not expose a project's tasks | Done |
+| R1.3 | People see only the organizations they belong to, with every project, task, comment and activity entry in them; nothing from other organizations or anyone's personal workspace | Done (rules tests) |
+| R1.4 | **Changed Dec 2026:** every organization member sees all of its projects and tasks without being on the project. This replaces the earlier project-private model, where org membership alone exposed nothing. Seeing grants no editing: working on tasks still needs a place on the project | Done (rules + UI tests) |
 | R1.5 | Authorized members create projects | Done (any org member; they become its manager) |
 | R1.6 | Everyone can create a private personal workspace that nobody else can join, including app admins and org owners | Done |
 | R1.7 | Simple organization switcher, hidden when there is only one choice | Done |
 | R1.8 | Invite an existing or new person to an org and, optionally, a project; bound to a verified email; expiring; single-use | Done |
-| R1.9 | Invitations are emailed automatically | Not done (by design: no email service; the inviter shares a link) |
+| R1.9 | Invitations are emailed automatically | Not done (by design: no email service). The app creates the invitation and offers **Copy link**, and says plainly that nothing was sent |
+| R1.10 | Optional organization **short label** (1–10 letters or digits, one word), set at creation and editable by owners and admins; shown in compact cells, with the full name in headings | Done (rules + unit + UI tests) |
+| R1.11 | **New organization**, **New project** and (for owners/admins) **Invite people** are on Projects on phone and desktop, even for people who already belong to organizations | Done (UI tests) |
 
 ## R2. Tasks
 
@@ -35,12 +37,14 @@ Status: **Done** = implemented and covered by automated tests; **Manual** = impl
 | # | Requirement | Status |
 | --- | --- | --- |
 | R3.1 | Home is "Today": overdue, due today, follow-ups, a short prioritized list, clear empty states | Done |
-| R3.2 | "My tasks" and a prominent Add task button; title-only add when the project is known | Done |
-| R3.3 | Person view: their tasks (in shared projects), tasks I assigned them, tasks they assigned me, waiting, recent updates | Done |
+| R3.2 | "My tasks" (tabs Open · Waiting · Delegated · Done; Delegated = open tasks I assigned to someone else) and a prominent Add task button; title-only add when the project is known | Done |
+| R3.3 | Person view: their tasks (in shared organizations), tasks I assigned them, tasks they assigned me, waiting, recent updates | Done |
 | R3.4 | Calendar, messages and profile remain reachable; no fake appointments or external-calendar claims | Done |
 | R3.5 | Readable text, 44px+ touch targets, labels, contrast, no horizontal scrolling at 320–390px | Done at 320/390/1280 in Chrome; real-device check outstanding |
 | R3.6 | Floating controls don't cover content or focused fields | Manual (assistant button and tab bar hide while typing; pages pad the bottom) |
 | R3.7 | Installable PWA and desktop layout preserved | Build checked; installation needs a real device |
+| R3.8 | Projects is a dense board: every organization I belong to, grouped, one row per task (Org · Project · Task · Person · Status); empty projects listed; done tasks on request; search; sortable headings; per-person remembered expand/collapse; two-line rows on phones | Done (unit + UI tests at phone and desktop sizes; screenshots at 320/390/1280, light and dark) |
+| R3.9 | Messages badge: number of conversations awaiting **my** reply (the other person sent the latest message), hidden at 0, capped at 99+, cleared only by replying, excluding conversations I can no longer reply to | Done (unit, emulator and two-browser UI tests) |
 
 ## R4. Security and migration
 

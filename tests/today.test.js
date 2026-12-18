@@ -73,3 +73,9 @@ test('person view separates who assigned what to whom', () => {
   assert.deepEqual(ids(v.waiting), ['sam gave me']);
   assert.ok(!ids(v.recent).includes('lee gave me'));
 });
+
+test('"needs someone" only offers tasks the caller says I can take (projects I am on)', () => {
+  const tasks = [task({ title: 'mine to take', projectId: 'on' }), task({ title: 'only visible', projectId: 'off' })];
+  const b = todayBuckets(tasks, 'me', { now, canTake: (x) => x.projectId === 'on' });
+  assert.deepEqual(ids(b.unclaimed), ['mine to take']);
+});

@@ -3,8 +3,10 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.jsx';
 import { useData, useOnline } from '../lib/data.jsx';
 import { useTheme } from '../lib/theme.jsx';
+import { orgFullName } from '../lib/model.js';
 import AssistantMount from '../assistant/index.jsx';
 import { Avatar, Icons, Loading, Logo } from './ui.jsx';
+import { badgeText, messagesLinkLabel } from '../lib/chat-contract.js';
 
 // Phones get six tabs. Calendar is one tap away from Today and My tasks; desktops list it too.
 const LINKS = [
@@ -24,7 +26,9 @@ export default function Layout() {
   const { dark, toggle } = useTheme();
   const links = isAdmin ? [...LINKS, ADMIN_LINK] : LINKS;
   const phoneCount = links.filter((l) => !l.desktopOnly).length;
-  const { loading, updating } = useData();
+  const { loading, updating, awaitingReply } = useData();
+  // Conversations where the other person spoke last and I haven't replied (see chat-contract.js).
+  const awaiting = awaitingReply.length;
   const online = useOnline();
   const { pathname } = useLocation();
 
@@ -43,12 +47,17 @@ export default function Layout() {
           Many Hands
         </NavLink>
         <nav aria-label="Main" className="nav-links" style={{ '--nav-count': phoneCount }}>
-          {links.map(({ to, label, icon: Icon, end, desktopOnly }) => (
-            <NavLink key={to} to={to} end={end} className={`nav-link${desktopOnly ? ' desktop-only' : ''}`}>
-              <Icon />
-              {label}
-            </NavLink>
-          ))}
+          {links.map(({ to, label, icon: Icon, end, desktopOnly }) => {
+            const badge = to === '/messages' ? badgeText(awaiting) : null;
+            return (
+              <NavLink key={to} to={to} end={end} className={`nav-link${desktopOnly ? ' desktop-only' : ''}`}
+                aria-label={to === '/messages' ? messagesLinkLabel(awaiting) : undefined}>
+                <Icon />
+                {label}
+                {badge && <span className="nav-badge" aria-hidden="true">{badge}</span>}
+              </NavLink>
+            );
+          })}
         </nav>
         <button type="button" className="sidebar-theme" role="switch" aria-checked={dark} onClick={toggle}>
           {dark ? <Icons.sun /> : <Icons.moon />}
@@ -110,7 +119,7 @@ export function OrgSwitcher() {
     <label className="org-switch">
       <span className="sr-only">Organization</span>
       <select className="field select" value={currentOrg.id} onChange={(e) => setCurrentOrgId(e.target.value)} aria-label="Organization">
-        {orgs.map((o) => <option key={o.id} value={o.id}>{o.kind === 'personal' ? 'Personal (only you)' : o.name}</option>)}
+        {orgs.map((o) => <option key={o.id} value={o.id}>{orgFullName(o)}</option>)}
       </select>
     </label>
   );

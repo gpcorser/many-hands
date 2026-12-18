@@ -1,5 +1,5 @@
 // Organizations, personal workspaces, and organization membership.
-import { collection, doc, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteField, doc, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { orgMemberId, personalOrgId, projectMemberId } from '../lib/model.js';
 import { newId, requireOnline, watch, watchDoc } from './common.js';
 
@@ -16,12 +16,18 @@ const memberDoc = (orgId, uid, role, card, { addedBy = uid, viaInvite = null } =
   viaInvite,
 });
 
-/** Starts a new organization with the signed-in person as its owner. Returns the org id. */
-export async function createOrganization(db, uid, card, name) {
+/**
+ * Starts a new organization with the signed-in person as its owner. Returns the org id.
+ * shortLabel is optional; leave it empty to store none.
+ */
+export async function createOrganization(db, uid, card, name, { shortLabel = '' } = {}) {
   requireOnline();
   const orgId = newId(db, 'orgs');
   const batch = writeBatch(db);
-  batch.set(doc(db, 'orgs', orgId), { name: name.trim(), kind: 'org', ownerId: uid, createdAt: serverTimestamp() });
+  const label = String(shortLabel || '').trim();
+  batch.set(doc(db, 'orgs', orgId), {
+    name: name.trim(), kind: 'org', ownerId: uid, createdAt: serverTimestamp(), ...(label ? { shortLabel: label } : {}),
+  });
   batch.set(doc(db, 'orgMembers', orgMemberId(orgId, uid)), memberDoc(orgId, uid, 'owner', card));
   await batch.commit();
   return orgId;
@@ -42,6 +48,15 @@ export async function renameOrganization(db, orgId, name) {
   requireOnline();
   const batch = writeBatch(db);
   batch.update(doc(db, 'orgs', orgId), { name: name.trim() });
+  await batch.commit();
+}
+
+/** Saves the name and short label together. An empty label removes it. */
+export async function updateOrganization(db, orgId, { name, shortLabel }) {
+  requireOnline();
+  const label = String(shortLabel || '').trim();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'orgs', orgId), { name: name.trim(), shortLabel: label || deleteField() });
   await batch.commit();
 }
 

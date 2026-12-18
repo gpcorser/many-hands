@@ -770,3 +770,80 @@ body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) 
 @media (max-width: 374px) { .nav-link { font-size: 11px; letter-spacing: -0.01em; } }
 /* The row's text shrinks before the Done / Take it button would wrap underneath it. */
 .task-row-main { flex: 1 1 0; }
+
+/* =====================================================================================
+   Projects board: every organization, its projects, one row per task. Dense but readable:
+   15px text, 44px controls, two-line rows on phones, a five-column table from 640px.
+   ===================================================================================== */
+.page-body-wide { max-width: 1120px; }
+.board-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.board-actions .pill { gap: var(--space-1); }
+.board-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
+.board-search { flex: 1 1 260px; min-width: 0; }
+.board-search .field { width: 100%; }
+.board-expand { margin-left: auto; }
+.check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); font-size: 15px; color: var(--ink); cursor: pointer; }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; }
+.field-error { font-size: 14px; font-weight: 600; color: var(--risk-fg); }
+.field-label-input { max-width: 16ch; text-transform: none; }
+
+.tri-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+.tri-btn:hover { background: var(--hover-tint); }
+.tri { transition: transform var(--dur-ui) var(--ease); }
+.tri.is-open { transform: rotate(90deg); }
+.sort-arrow { flex-shrink: 0; }
+
+.board-group-head { display: flex; align-items: center; gap: var(--space-2); min-height: 52px; text-align: left; }
+.board-group-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); flex: 1; min-width: 0; }
+.board-org-name { font-size: 17px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.board-org-link { flex-shrink: 0; min-height: var(--tap); display: inline-flex; align-items: center; padding: 0 var(--space-2); }
+.board-note { padding: var(--space-3) var(--space-4); color: var(--ink-2); font-size: 15px; }
+.board-note-error { color: var(--risk-fg); font-weight: 600; }
+.board-link { color: var(--ink); text-decoration: none; }
+.board-link:hover { color: var(--link); text-decoration: underline; }
+.board-task { font-weight: 600; }
+
+/* Table (640px and up) */
+.board-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; line-height: 1.35; table-layout: fixed; }
+.board-table .c-org { width: 11ch; }
+.board-table col.c-project { width: 24%; }
+.board-table col.c-person { width: 16%; }
+.board-table col.c-status { width: 9.5em; }
+.board-table thead th { position: sticky; top: var(--topbar-h); z-index: 2; background: var(--bg); border-bottom: 1.5px solid var(--separator-strong); padding: 0; text-align: left; }
+.sort-btn { display: inline-flex; align-items: center; gap: var(--space-1); width: 100%; min-height: var(--tap); padding: 0 var(--space-3); border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; }
+.sort-btn:hover, .sort-btn.is-on { color: var(--ink); }
+.board-group th { padding: var(--space-3) 0 var(--space-1); border-bottom: 1px solid var(--separator-strong); background: var(--bg); font-weight: 400; }
+.board-table td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--separator); vertical-align: middle; overflow-wrap: anywhere; }
+.board-table tbody tr:not(.is-empty):hover td { background: var(--accent-soft); }
+.board-table td.c-org { color: var(--ink-2); font-weight: 600; font-size: 13px; letter-spacing: 0.03em; }
+.trunc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-table tr.is-done .board-task { color: var(--ink-2); text-decoration: line-through; }
+.board-table .badge { font-size: 12px; padding: 2px var(--space-2); }
+
+/* Two-line rows (phones) */
+.board-list { display: flex; flex-direction: column; gap: var(--space-3); }
+.sort-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.sort-chip { display: inline-flex; align-items: center; gap: 2px; min-height: 40px; min-width: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.sort-chip.is-on { background: var(--accent-soft); color: var(--link); box-shadow: inset 0 0 0 1.5px var(--link); }
+.board-list .board-group { border-top: 1px solid var(--separator-strong); }
+.board-rows { display: flex; flex-direction: column; }
+.board-row { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 56px; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-bottom: 1px solid var(--separator); }
+.board-row:hover { background: var(--accent-soft); }
+.board-row-title { font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.board-row.is-done .board-row-title { color: var(--ink-2); text-decoration: line-through; }
+.board-row.is-empty .board-row-title { font-weight: 400; font-size: 15px; }
+.board-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-3); font-size: 14px; color: var(--ink-2); }
+.board-row-project { position: relative; z-index: 1; display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; color: var(--link); font-weight: 600; overflow-wrap: anywhere; }
+.board-row-who { color: var(--ink); }
+.board-row-who.muted { color: var(--ink-2); }
+.board-row .badge { font-size: 12px; padding: 1px var(--space-2); }
+
+/* Messages: the "awaiting your reply" count on the navigation, and in the list.
+   Phones: on the icon's top-right corner. Sidebar: at the end of the row, clear of the label. */
+.nav-link { position: relative; }
+.page-head:has(+ .page-body-wide) { max-width: 1120px; }
+.nav-badge { position: absolute; top: 2px; left: calc(50% + 4px); min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--risk-fg); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; letter-spacing: 0; box-shadow: 0 0 0 2px var(--bg); }
+:root[data-theme='dark'] .nav-badge { color: #121214; }
+@media (min-width: 900px) { .nav-badge { position: static; margin-left: auto; box-shadow: none; } }
+.awaiting-tag { margin-top: 2px; }
+.stack-sm { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }

@@ -1,5 +1,6 @@
 
 import test, { before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   initializeTestEnvironment,
@@ -18,6 +19,7 @@ import {
   serverTimestamp,
   runTransaction,
 } from 'firebase/firestore';
+import { conversationsAwaitingReply } from '../src/lib/chat-contract.js';
 
 let env;
 
@@ -256,4 +258,70 @@ test('a conversation from before this change is kept, and is linked to a shared 
     tx.update(doc(bob, conversationPath), { updatedAt: serverTimestamp(), lastMessage: 'hi', lastMessageId: messageRef.id, lastSenderId: 'bob' });
   }));
   await assertSucceeds(sendMessage(bob, 'bob', 'hi again'));
+});
+
+// ---- the Messages badge: conversations awaiting my reply ----
+// The app computes the badge from the same conversation summaries the Messages list already loads (no
+// message histories), with the same "do we still share an organization" check the rules use for sending.
+async function send(db, id, senderId, text, orgId) {
+  const ref = doc(db, 'conversations', id);
+  const messageRef = doc(collection(db, 'conversations', id, 'messages'));
+  await runTransaction(db, async (tx) => {
+    await tx.get(ref);
+    tx.set(messageRef, { senderId, text, createdAt: serverTimestamp() });
+    tx.update(ref, { orgId, updatedAt: serverTimestamp(), lastMessage: text, lastMessageId: messageRef.id, lastSenderId: senderId });
+  });
+}
+async function badgeFor(uid) {
+  const db = userDb(uid);
+  const conversations = (await getDocs(query(collection(db, 'conversations'), where('participantIds', 'array-contains', uid))))
+    .docs.map((d) => ({ id: d.id, ...d.data() }));
+  // Everyone in my organizations (what the app's people directory holds).
+  const mine = await getDocs(query(collection(db, 'orgMembers'), where('uid', '==', uid)));
+  const shared = new Set();
+  for (const m of mine.docs) {
+    const dir = await getDocs(query(collection(db, 'orgMembers'), where('orgId', '==', m.data().orgId)));
+    dir.docs.forEach((d) => shared.add(d.data().uid));
+  }
+  return conversationsAwaitingReply(conversations, uid, (other) => shared.has(other)).map((c) => c.id).sort();
+}
+
+test('badge: counts conversations whose latest message is from the other person, until I reply', async () => {
+  const alice = userDb('alice');
+  const charlie = userDb('charlie');
+  await createConversation(alice);
+  await setDoc(doc(charlie, 'conversations/alice~charlie'), blank(['alice', 'charlie'], { orgId: 'other' }));
+  assert.deepEqual(await badgeFor('alice'), [], 'empty conversations need no reply');
+
+  // An incoming message counts.
+  await send(userDb('bob'), conversationId, 'bob', 'Can you bring chairs?', 'club');
+  assert.deepEqual(await badgeFor('alice'), [conversationId]);
+  assert.deepEqual(await badgeFor('bob'), [], 'the sender is not awaiting their own reply');
+
+  // Reading the conversation (summary and every message) does not clear it.
+  await getDoc(doc(alice, conversationPath));
+  await getDocs(collection(alice, conversationPath, 'messages'));
+  assert.deepEqual(await badgeFor('alice'), [conversationId]);
+
+  // Several messages in one conversation still count once; a second conversation adds one.
+  await send(userDb('bob'), conversationId, 'bob', 'And tables?', 'club');
+  await send(charlie, 'alice~charlie', 'charlie', 'Hello', 'other');
+  assert.deepEqual(await badgeFor('alice'), [conversationId, 'alice~charlie'].sort());
+
+  // A successful reply clears that conversation only. Now Bob has Alice's reply to answer.
+  await send(alice, conversationId, 'alice', 'Yes to both', 'club');
+  assert.deepEqual(await badgeFor('alice'), ['alice~charlie']);
+  assert.deepEqual(await badgeFor('bob'), [conversationId]);
+});
+
+test('badge: a conversation I can no longer reply to (no shared organization) is not counted', async () => {
+  const charlie = userDb('charlie');
+  await setDoc(doc(charlie, 'conversations/alice~charlie'), blank(['alice', 'charlie'], { orgId: 'other' }));
+  await send(charlie, 'alice~charlie', 'charlie', 'Hello', 'other');
+  assert.deepEqual(await badgeFor('alice'), ['alice~charlie']);
+  await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'orgMembers/other_charlie')));
+  // History stays readable, but replying is refused by the rules, so it no longer counts.
+  await assertSucceeds(getDocs(collection(userDb('alice'), 'conversations/alice~charlie/messages')));
+  await assertFails(send(userDb('alice'), 'alice~charlie', 'alice', 'Still there?', 'other'));
+  assert.deepEqual(await badgeFor('alice'), []);
 });

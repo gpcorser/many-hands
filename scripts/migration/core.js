@@ -207,7 +207,7 @@ export async function planMigration(store, options) {
   for (const g of report.accessGaps) {
     const name = snap.members.find((m) => m.id === g.uid)?.name || g.uid;
     const title = snap.issues.find((i) => i.id === g.projectId)?.title || g.projectId;
-    report.warnings.push(`${name} (${g.uid}) is assigned ${g.open} open and ${g.done} done task(s) in "${title}" (${g.projectId}) but gets no access to it with --project-access owners. Add them to the project afterwards (Project > People) or they can't see those tasks.`);
+    report.warnings.push(`${name} (${g.uid}) is assigned ${g.open} open and ${g.done} done task(s) in "${title}" (${g.projectId}) but is not put on that project with --project-access owners. They can still see the tasks (every org member can), but can't update them until they're added to the project (Project > People).`);
   }
 
   report.legacy = { members: snap.members.length, issues: snap.issues.length, tasks: snap.tasks.length, comments: snap.comments.length, bans: snap.bans.length };

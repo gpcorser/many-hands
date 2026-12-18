@@ -76,7 +76,9 @@ function ActivityItem({ entry }) {
 }
 
 function Timeline({ task }) {
-  const { uid } = useData();
+  const { uid, can } = useData();
+  // Everyone in the organization can read the history; commenting needs a place on the project.
+  const canComment = isMemberOf(can, task);
   const comments = useComments(task);
   const activity = useActivity(task);
   const [draft, setDraft] = useState('');
@@ -96,13 +98,15 @@ function Timeline({ task }) {
             : <ActivityItem key={`a-${item.id}`} entry={item} />))}
         </ul>
       ) : <p className="muted">Nothing yet.</p>}
-      <form className="comment-form" aria-label="Add a comment" onSubmit={(e) => { e.preventDefault(); run(async () => { await addComment(db, uid, task, draft); setDraft(''); }); }}>
-        <label className="sr-only" htmlFor="new-comment">Add a comment</label>
-        <input id="new-comment" className="field" type="text" required maxLength={TEXT_MAX} placeholder="Add a comment" value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <button type="submit" className="pill" disabled={busy || !draft.trim()}>Post</button>
-      </form>
+      {canComment ? (
+        <form className="comment-form" aria-label="Add a comment" onSubmit={(e) => { e.preventDefault(); run(async () => { await addComment(db, uid, task, draft); setDraft(''); }); }}>
+          <label className="sr-only" htmlFor="new-comment">Add a comment</label>
+          <input id="new-comment" className="field" type="text" required maxLength={TEXT_MAX} placeholder="Add a comment" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <button type="submit" className="pill" disabled={busy || !draft.trim()}>Post</button>
+        </form>
+      ) : <p className="muted-sm">Only people on this task's project can comment.</p>}
       <ErrorNote>{error}</ErrorNote>
-      <span className="muted-sm">Everyone in this project can see these. Many Hands doesn't send notifications, so mention it to the person if it's urgent.</span>
+      <span className="muted-sm">Everyone in this organization can see these. Many Hands doesn't send notifications, so mention it to the person if it's urgent.</span>
     </section>
   );
 }
@@ -219,7 +223,7 @@ export default function TaskPanel() {
       <Modal title="Task" variant="panel" closeLabel="‹ Back" onClose={close}>
         <div className="panel-body gone">
           <h1>This task isn't available.</h1>
-          <p className="muted">It may have been deleted, or you're not in its project.</p>
+          <p className="muted">It may have been deleted, or you're not in its organization.</p>
         </div>
       </Modal>
     );
@@ -309,6 +313,9 @@ export default function TaskPanel() {
               )}
               {canDeleteTask(can, task) && <button type="button" className="textlink danger" onClick={() => setMode('delete')}>Delete</button>}
             </div>
+          )}
+          {!isMemberOf(can, task) && (
+            <div className="lock-box"><LockNote>You can see this task because you're in its organization. Only people on {project?.name || 'its project'} can take, change or comment on it.</LockNote></div>
           )}
           {!editable && isMemberOf(can, task) && task.assigneeId && (
             <div className="lock-box"><LockNote>Only {firstName(assigneeName)} or a project manager can change this task. You can still comment.</LockNote></div>

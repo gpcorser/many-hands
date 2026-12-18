@@ -6,8 +6,8 @@
 //   ann     admin of alano
 //   mia     member of alano, MANAGER of project "meet"
 //   cal     member of alano, CONTRIBUTOR on "meet"
-//   dee     member of alano, in no project
-//   pat     member of alano, manager of the PRIVATE project "board"
+//   dee     member of alano, in no project (can see everything in alano, change nothing)
+//   pat     member of alano, manager of project "board"
 //   xena    owner of hoa, manager of "pool"; not in alano
 //   newbie  signed up, belongs to nothing
 import test, { before, after, beforeEach } from 'node:test';
@@ -98,6 +98,11 @@ beforeEach(async () => {
 });
 
 const get = (db, p) => getDoc(doc(db, p));
+// claimTask reports a refused write as app/already-taken (to the UI it's the usual reason). Either way, refused.
+const assertRefused = (promise) => promise.then(
+  () => { throw new Error('Expected the write to be refused, but it succeeded.'); },
+  (e) => { if (!['permission-denied', 'app/already-taken'].includes(e.code)) throw e; },
+);
 
 // ------------------------------------------------------------------ sharing within a project
 test('project members can read the project, its tasks, roster, comments and activity', async () => {
@@ -129,10 +134,20 @@ test('a member of another organization can read nothing in it', async () => {
     await assertFails(get(db, p));
   }
   await assertFails(getDocs(tasks.projectTasksQuery(db, 'alano', 'meet')));
+  await assertFails(getDocs(tasks.orgTasksQuery(db, 'alano')));
   await assertFails(getDocs(orgs.orgDirectoryQuery(db, 'alano')));
   await assertFails(getDocs(projects.orgProjectsQuery(db, 'alano')));
-  await assertFails(get(asUser('cal'), 'tasks/poolTask'));
-  await assertFails(get(asUser('george'), 'projects/pool'));
+  await assertFails(getDocs(projects.orgProjectMembersQuery(db, 'alano')));
+  await assertFails(getDocs(tasks.taskCommentsQuery(db, T.cal)));
+  await assertFails(getDocs(tasks.taskActivityQuery(db, T.cal)));
+  // And the other way round: alano's members, owner and app admin included, see nothing of hoa.
+  for (const who of ['cal', 'dee', 'george', 'ann']) {
+    const other = asUser(who);
+    await assertFails(get(other, 'tasks/poolTask'));
+    await assertFails(get(other, 'projects/pool'));
+    await assertFails(getDocs(tasks.orgTasksQuery(other, 'hoa')));
+    await assertFails(getDocs(projects.orgProjectsQuery(other, 'hoa')));
+  }
 });
 
 test('a brand-new account sees nothing at all', async () => {
@@ -143,43 +158,79 @@ test('a brand-new account sees nothing at all', async () => {
   await assertFails(getDocs(collection(db, 'tasks')));
 });
 
-// ------------------------------------------------------------------ private projects inside one org
-test('org membership alone does not expose a project', async () => {
-  const dee = asUser('dee');
-  await assertFails(get(dee, 'projects/meet'));
-  await assertFails(get(dee, 'tasks/open'));
-  await assertFails(getDocs(tasks.projectTasksQuery(dee, 'alano', 'meet')));
-  // Members of one project can't see another private project in the same org.
-  await assertFails(get(asUser('cal'), 'tasks/boardTask'));
-  await assertFails(get(asUser('cal'), 'projects/board'));
-  await assertFails(get(asUser('pat'), 'tasks/calTask'));
+// ------------------------------------------------------------------ organization-wide visibility
+// Reading follows the organization: every current member sees every project, roster, task, comment and
+// activity entry in it, without being on the project. (This replaced the earlier project-private model.)
+test('every org member reads all projects and tasks in the org without project membership', async () => {
+  const dee = asUser('dee'); // in alano, on no project
+  for (const p of ['projects/meet', 'projects/board', 'tasks/open', 'tasks/calTask', 'tasks/boardTask', 'comments/c1', 'activity/a1',
+    `projectMembers/${projectMemberId('meet', 'mia')}`, `projectMembers/${projectMemberId('board', 'pat')}`]) {
+    await assertSucceeds(get(dee, p));
+  }
+  const allTasks = await assertSucceeds(getDocs(tasks.orgTasksQuery(dee, 'alano')));
+  if (allTasks.size !== 4) throw new Error(`expected all 4 alano tasks, got ${allTasks.size}`);
+  const allProjects = await assertSucceeds(getDocs(projects.orgProjectsQuery(dee, 'alano')));
+  if (allProjects.size !== 2) throw new Error('expected both alano projects');
+  await assertSucceeds(getDocs(projects.orgProjectMembersQuery(dee, 'alano')));
+  await assertSucceeds(getDocs(tasks.projectTasksQuery(dee, 'alano', 'board')));
+  await assertSucceeds(getDocs(tasks.taskCommentsQuery(dee, T.cal)));
+  await assertSucceeds(getDocs(tasks.taskActivityQuery(dee, T.cal)));
+  // Members of one project see the org's other projects too; owners/admins see tasks without joining.
+  await assertSucceeds(get(asUser('cal'), 'tasks/boardTask'));
+  await assertSucceeds(get(asUser('pat'), 'tasks/calTask'));
+  for (const who of ['george', 'ann']) await assertSucceeds(get(asUser(who), 'tasks/boardTask'));
 });
 
-test('org owners and admins see project names but not their tasks unless they join', async () => {
-  for (const who of ['george', 'ann']) {
-    const db = asUser(who);
-    await assertSucceeds(getDocs(projects.orgProjectsQuery(db, 'alano')));
-    await assertSucceeds(get(db, 'projects/board'));
-    await assertFails(get(db, 'tasks/boardTask'));
-    await assertFails(getDocs(tasks.projectTasksQuery(db, 'alano', 'board')));
-  }
-  // An admin can add themselves; that membership is visible on the project roster.
+test('seeing a project does not allow working on it: no tasks, claims, edits, comments or self-joining', async () => {
+  const dee = asUser('dee');
+  await assertFails(tasks.createTask(dee, 'dee', { orgId: 'alano', projectId: 'meet', title: 'Not mine to add' }));
+  await assertRefused(tasks.claimTask(dee, 'dee', T.open));
+  await assertFails(tasks.editTask(dee, 'dee', T.open, { title: 'renamed' }));
+  await assertFails(tasks.setStatus(dee, 'dee', T.cal, 'done'));
+  await assertFails(tasks.assignTask(dee, 'dee', T.open, 'cal', 'cal'));
+  await assertFails(tasks.deleteTask(dee, 'open'));
+  await assertFails(tasks.addComment(dee, 'dee', T.cal, 'Hi'));
+  await assertFails(updateDoc(doc(dee, 'comments/c1'), { text: 'edited' }));
+  await assertFails(deleteDoc(doc(dee, 'comments/c1')));
+  await assertFails(setDoc(doc(dee, 'activity/fake'), {
+    taskId: 'calTask', projectId: 'meet', orgId: 'alano', actorId: 'dee', type: 'status', text: 'x', createdAt: serverTimestamp(),
+  }));
+  await assertFails(projects.addProjectMember(dee, 'dee', { projectId: 'meet', orgId: 'alano', uid: 'dee', role: 'contributor' }));
+  await assertFails(projects.updateProject(dee, 'meet', { name: 'Taken over' }));
+  await assertFails(projects.setProjectRole(dee, 'meet', 'cal', 'manager'));
+  await assertFails(invites.createInvite(dee, { uid: 'dee', name: 'dee' }, { org: { id: 'alano', name: 'Alano Club', kind: 'org' }, email: 'friend@example.com' }));
+  await assertFails(orgs.setOrgRole(dee, 'alano', 'dee', 'admin'));
+  // A contributor on one project gains nothing on another project they can now see.
+  const cal = asUser('cal');
+  await assertFails(tasks.createTask(cal, 'cal', { orgId: 'alano', projectId: 'board', title: 'x' }));
+  await assertRefused(tasks.claimTask(cal, 'cal', T.board));
+  await assertFails(tasks.addComment(cal, 'cal', T.board, 'x'));
+  // A project manager of one project can't manage another project in the org.
+  await assertFails(tasks.assignTask(asUser('mia'), 'mia', T.board, 'mia', 'mia'));
+  await assertFails(projects.addProjectMember(asUser('mia'), 'mia', { projectId: 'board', orgId: 'alano', uid: 'mia', role: 'manager' }));
+});
+
+test('org owners and admins can still put themselves on a project to work on it', async () => {
+  await assertRefused(tasks.claimTask(asUser('ann'), 'ann', T.board));
   await assertSucceeds(projects.addProjectMember(asUser('ann'), 'ann', { projectId: 'board', orgId: 'alano', uid: 'ann', role: 'contributor' }));
-  await assertSucceeds(get(asUser('ann'), 'tasks/boardTask'));
+  await assertSucceeds(tasks.claimTask(asUser('ann'), 'ann', T.board));
 });
 
 // ------------------------------------------------------------------ unauthorized direct reads and queries
 test('broad queries are refused even for members', async () => {
   const db = asUser('cal');
   await assertFails(getDocs(collection(db, 'tasks')));
-  await assertFails(getDocs(query(collection(db, 'tasks'), where('orgId', '==', 'alano'))));
+  // Without the org filter, the rules can't prove access, so the query is refused.
   await assertFails(getDocs(query(collection(db, 'tasks'), where('projectId', '==', 'meet'))));
+  await assertFails(getDocs(collection(db, 'projects')));
   await assertFails(getDocs(collection(db, 'orgMembers')));
   await assertFails(getDocs(collection(db, 'projectMembers')));
   await assertFails(getDocs(collection(db, 'comments')));
+  await assertFails(getDocs(collection(db, 'activity')));
   await assertFails(getDocs(collection(db, 'invites')));
   await assertFails(getDocs(collection(db, 'members')));
-  await assertFails(getDocs(projects.orgProjectsQuery(db, 'alano')));
+  // Naming an org you're not in is refused, even alongside one you are in.
+  await assertFails(getDocs(query(collection(db, 'tasks'), where('orgId', 'in', ['alano', 'hoa']))));
 });
 
 // ------------------------------------------------------------------ contributor versus manager
@@ -343,7 +394,9 @@ test('an invite is only visible and usable with the intended, verified email', a
   await assertSucceeds(getDocs(invites.myInvitesQuery(db, 'newbie@example.com')));
   await assertSucceeds(invites.acceptInvite(db, 'newbie', card('newbie'), invite));
   await assertSucceeds(get(db, 'tasks/open'));
-  await assertFails(get(db, 'tasks/boardTask'));
+  // Joining the org shows every alano project (organization-wide visibility), and nothing of hoa.
+  await assertSucceeds(get(db, 'tasks/boardTask'));
+  await assertFails(get(db, 'tasks/poolTask'));
 });
 
 test('an invite cannot be reused, even after leaving', async () => {
@@ -387,19 +440,32 @@ test('an existing org member accepts a project-only invite', async () => {
 // ------------------------------------------------------------------ revocation
 test('removing someone from the org revokes every project in it at once', async () => {
   await assertSucceeds(get(asUser('cal'), 'tasks/calTask'));
+  await assertSucceeds(getDocs(tasks.orgTasksQuery(asUser('dee'), 'alano')));
   // Remove only the org membership; the stale project membership must not keep access alive.
   await assertSucceeds(deleteDoc(doc(asUser('ann'), `orgMembers/${orgMemberId('alano', 'cal')}`)));
+  await assertSucceeds(deleteDoc(doc(asUser('ann'), `orgMembers/${orgMemberId('alano', 'dee')}`)));
   const db = asUser('cal');
   await assertFails(get(db, 'tasks/calTask'));
+  await assertFails(get(db, 'projects/meet'));
+  await assertFails(get(db, 'comments/c1'));
   await assertFails(getDocs(tasks.projectTasksQuery(db, 'alano', 'meet')));
+  await assertFails(getDocs(tasks.orgTasksQuery(db, 'alano')));
+  await assertFails(getDocs(projects.orgProjectsQuery(asUser('dee'), 'alano')));
+  await assertFails(getDocs(tasks.orgTasksQuery(asUser('dee'), 'alano')));
+  await assertRefused(tasks.claimTask(db, 'cal', T.open));
   await assertFails(tasks.addComment(db, 'cal', T.cal, 'still here?'));
   await assertFails(get(db, `orgMembers/${orgMemberId('alano', 'dee')}`));
 });
 
-test('removing someone from a project revokes that project only', async () => {
+test('removing someone from a project stops them working on it; they can still see it as an org member', async () => {
   await assertSucceeds(projects.removeProjectMember(asUser('mia'), 'meet', 'cal'));
-  await assertFails(get(asUser('cal'), 'tasks/calTask'));
-  await assertSucceeds(get(asUser('cal'), 'orgs/alano'));
+  const cal = asUser('cal');
+  await assertSucceeds(get(cal, 'tasks/calTask'));
+  await assertSucceeds(get(cal, 'orgs/alano'));
+  await assertFails(tasks.createTask(cal, 'cal', { orgId: 'alano', projectId: 'meet', title: 'x' }));
+  await assertRefused(tasks.claimTask(cal, 'cal', T.open));
+  await assertFails(tasks.setStatus(cal, 'cal', T.cal, 'done'));
+  await assertFails(tasks.addComment(cal, 'cal', T.cal, 'still here?'));
 });
 
 test('a manager can reassign a task held by someone who has left', async () => {
@@ -419,7 +485,14 @@ test('a personal workspace is private to its owner, including from app admins an
     await assertFails(get(db, `projects/${projectId}`));
     await assertFails(get(db, `tasks/${taskId}`));
     await assertFails(getDocs(tasks.projectTasksQuery(db, orgId, projectId)));
+    await assertFails(getDocs(tasks.orgTasksQuery(db, orgId)));
+    await assertFails(getDocs(projects.orgProjectsQuery(db, orgId)));
   }
+  // Nobody can join it as a founding owner, either.
+  const intruder = asUser('mia');
+  await assertFails(setDoc(doc(intruder, `orgMembers/${orgMemberId(orgId, 'mia')}`), {
+    orgId, uid: 'mia', role: 'owner', ...card('mia'), addedBy: 'mia', createdAt: serverTimestamp(), viaInvite: null,
+  }));
   // Nobody else can be invited or added.
   await assertFails(invites.createInvite(cal, { uid: 'cal', name: 'cal' }, { org: { id: orgId, name: 'Personal', kind: 'personal' }, email: 'mia@example.com' }));
   await assertFails(projects.addProjectMember(cal, 'cal', { projectId, orgId, uid: 'mia' }));
@@ -440,7 +513,11 @@ test('anyone can start an organization, but not take over an existing one', asyn
 });
 
 // ------------------------------------------------------------------ comments and activity
-test('comments and activity follow project access and cannot be forged', async () => {
+test('comments and activity: readable across the org, written only by project members, never forged', async () => {
+  await assertSucceeds(get(asUser('dee'), 'comments/c1'));
+  await assertSucceeds(get(asUser('dee'), 'activity/a1'));
+  await assertFails(get(asUser('xena'), 'comments/c1'));
+  await assertFails(get(asUser('xena'), 'activity/a1'));
   await assertSucceeds(tasks.addComment(asUser('cal'), 'cal', T.cal, 'On it'));
   await assertFails(tasks.addComment(asUser('dee'), 'dee', T.cal, 'Hi'));
   await assertFails(tasks.addComment(asUser('xena'), 'xena', T.cal, 'Hi'));
@@ -468,4 +545,44 @@ test('the old app (cached PWA) can read nothing under the new rules, so it shows
     issueId: 'meet', title: 'x', description: '', status: 'todo', assigneeId: null, createdBy: 'cal', createdAt: serverTimestamp(),
   }));
   await assertFails(updateDoc(doc(db, 'tasks/open'), { assigneeId: 'cal' }));
+});
+
+// ------------------------------------------------------------------ organization short labels
+test('short label: optional at creation, one word of 1-10 letters or digits', async () => {
+  const db = asUser('newbie');
+  await assertSucceeds(orgs.createOrganization(db, 'newbie', card('newbie'), 'Corser Partners', { shortLabel: 'CORSER' }));
+  await assertSucceeds(orgs.createOrganization(db, 'newbie', card('newbie'), 'No label'));
+  // Not an identifier: two organizations may share a label.
+  await assertSucceeds(orgs.createOrganization(db, 'newbie', card('newbie'), 'Corser Partners West', { shortLabel: 'CORSER' }));
+  let n = 0;
+  const make = (label) => {
+    const batch = writeBatch(db);
+    const id = `labeltest${(n += 1)}`;
+    batch.set(doc(db, `orgs/${id}`), { name: 'x', kind: 'org', ownerId: 'newbie', createdAt: serverTimestamp(), shortLabel: label });
+    batch.set(doc(db, `orgMembers/${orgMemberId(id, 'newbie')}`), {
+      orgId: id, uid: 'newbie', role: 'owner', ...card('newbie'), addedBy: 'newbie', createdAt: serverTimestamp(), viaInvite: null,
+    });
+    return batch.commit();
+  };
+  await assertSucceeds(make('ALNO'));
+  for (const bad of ['', 'AL NO', 'ABCDEFGHIJK', 'AL-NO', 'ÅLNO', 42, null]) await assertFails(make(bad));
+});
+
+test('short label: owners and admins edit or remove it; members and outsiders cannot', async () => {
+  // alano was created without a label (an older record): it still reads and updates normally.
+  await assertSucceeds(get(asUser('dee'), 'orgs/alano'));
+  await assertSucceeds(orgs.updateOrganization(asUser('ann'), 'alano', { name: 'Alano Club', shortLabel: 'ALNO' }));
+  const after = await get(asUser('dee'), 'orgs/alano');
+  if (after.data().shortLabel !== 'ALNO' || after.data().name !== 'Alano Club') throw new Error('label not saved');
+  await assertSucceeds(orgs.updateOrganization(asUser('george'), 'alano', { name: 'Alano Club', shortLabel: 'AC1' }));
+  await assertFails(orgs.updateOrganization(asUser('dee'), 'alano', { name: 'Alano Club', shortLabel: 'MINE' }));
+  await assertFails(orgs.updateOrganization(asUser('xena'), 'alano', { name: 'Alano Club', shortLabel: 'MINE' }));
+  await assertFails(updateDoc(doc(asUser('ann'), 'orgs/alano'), { shortLabel: 'TOO LONG LABEL' }));
+  await assertFails(updateDoc(doc(asUser('ann'), 'orgs/alano'), { shortLabel: 'a b' }));
+  await assertFails(updateDoc(doc(asUser('ann'), 'orgs/alano'), { kind: 'personal' }));
+  // Removing it falls back to the full name in the app.
+  await assertSucceeds(orgs.updateOrganization(asUser('ann'), 'alano', { name: 'Alano Club', shortLabel: '' }));
+  if ('shortLabel' in (await get(asUser('dee'), 'orgs/alano')).data()) throw new Error('label not removed');
+  // The renaming service from before still works on records without a label.
+  await assertSucceeds(orgs.renameOrganization(asUser('ann'), 'alano', 'The Alano Club'));
 });

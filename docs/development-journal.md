@@ -101,3 +101,29 @@ That workflow took the project id from `src/firebase.config.js` with a pattern t
 - The workflow is **manual only** (`workflow_dispatch`, with a typed confirmation) and names `many-hands-7ebea` explicitly. Its first step fails if the target or the confirmation isn't `many-hands-7ebea`, or if the secret is missing.
 - `tests/deploy-workflow.test.js` (in `npm test`, so in CI) checks the triggers, the explicit target, the check's position before credentials and deploy, that no other project id appears, and, in bash, that the check refuses a tampered target. All four structural tests failed against the old workflow.
 - The CLI procedure is in `docs/deploying-rules.md`.
+
+## 2026-12-18: Organization-wide visibility, Projects board, short labels, Messages badge
+
+### Why
+Organizations wanted one overview of everything going on. The project-private model (ADR-002 before this change) hid sibling projects from ordinary members, and even org owners couldn't read tasks without joining. **Organization-wide visibility now replaces it** (ADR-009). Editing rights did not change.
+
+### Changes
+- **Rules:** `canReadOrg(orgId)` lets any current org member read projects, project rosters, tasks, comments and activity. Writes are unchanged. Orgs accept an optional `shortLabel` (`^[A-Za-z0-9]{1,10}$`), settable at creation and by owners/admins later, and removable.
+- **Data layer:** one listener per organization each for projects, rosters and tasks, replacing the per-project listeners. Refused organizations end in an error state, never endless loading. If every org's task query is refused (new app, old rules), the app shows "being updated".
+- **Projects:** a dense board grouped by organization (`src/lib/board.js`). It has a table from 640px and two-line rows on phones. Every row names its project, projects with no tasks stay listed, and done tasks show on request. It also has search, sortable headings that keep organizations together, triangles that remember collapse per person, and New project / New organization / Invite people buttons.
+- **View-only state:** "You: Can view" on projects you aren't on, with no Add task, Take, or comment box. Org owners/admins can join. Today's "Needs someone" and the Add task picker offer only projects you're on. The assistant refuses actions on view-only tasks.
+- **My tasks:** the tabs are Open · Waiting · Delegated · Done. The old "I assigned" view was renamed, with the same filter.
+- **Messages badge:** counts conversations awaiting my reply, from the existing summaries. It is hidden at 0, capped at 99+, and has an accessible name.
+- **Invitations:** the confirmation says "Nothing has been sent", and **Copy link** was added.
+- **Preview data:** sample organizations ALNO and MLEHOA (the owner isn't in MLEHOA), a personal list GCP, and a message from Sam so the badge shows.
+
+### Bugs found while testing
+- Creating an organization closed whichever panel was open when the save finished, including a "New project" form opened in the meantime. Fixed: it closes only its own panel.
+- The organization settings form remounted on save (its key included the label), which lost the "Saved." confirmation. Fixed.
+- Selects wrapped in their `<label>` got the selected option in their accessible name. The new selects use `htmlFor`.
+
+### Tests
+`npm test` (unit, including the board, badge and short-label rules), `npm run test:rules` (emulator, including `tests/release-visibility.test.js`: new app on the live rules, and old app on the new rules), `npm run test:e2e` (Chrome at phone and desktop sizes), and `npm run build`. I also took screenshots at 320, 390 and 1280px in light and dark for the owner, a member and an outsider. They showed no sideways scrolling and no console errors.
+
+### Not changed
+No production data or rules were touched. Deploy the rules before merging; see `docs/deploying-rules.md`, "Release: organization-wide visibility".

@@ -36,8 +36,8 @@ function Block({ id, title, tasks, empty }) {
 }
 
 /**
- * Another person, as far as I'm allowed to see: their card from an organization we share, and only
- * tasks in projects I'm a member of. Their private work never reaches this device.
+ * Another person, as far as I'm allowed to see: their card from an organization we share, and tasks
+ * in the organizations I belong to. Their personal lists and other organizations never reach this device.
  */
 export default function Person() {
   const { memberId } = useParams();
@@ -82,7 +82,7 @@ export default function Person() {
         <ErrorNote>{error}</ErrorNote>
       </PageHead>
       <div className="page-body">
-        <p className="muted-sm">Only tasks in projects you're both in are shown here.</p>
+        <p className="muted-sm">Only tasks in your organizations are shown here. Their personal list and other organizations stay private.</p>
         {view.waiting.length > 0 && <Block id="h-waiting" title="Waiting" tasks={view.waiting} />}
         <Block id="h-to-them" title={`I asked ${first} to do`} tasks={view.iAssignedThem} empty={`You haven't assigned ${first} any open tasks.`} />
         <Block id="h-to-me" title={`${first} asked me to do`} tasks={view.theyAssignedMe} empty={`${first} hasn't assigned you any open tasks.`} />

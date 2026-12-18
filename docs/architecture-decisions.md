@@ -21,31 +21,30 @@ Each record states the decision, why it was made, what it costs, and how it is v
 | `orgMembers/{orgId}_{uid}` | role `owner`, `admin` or `member`, plus the person's directory card (name, email, phone) |
 | `projectMembers/{projectId}_{uid}` | role `manager` or `contributor` |
 
-The rules check these with `exists()` and `get()`. Project access needs **both** memberships, so removing someone from an organization revokes all of its projects at once, even if a stale project membership remains.
+The rules check these with `exists()` and `get()`. **Reading** anything in an organization needs only the organization membership (ADR-009). **Working on** a project needs **both** memberships, so removing someone from an organization revokes everything in it at once, even if a stale project membership remains.
 
 ### Precise permissions
 
-"Member of P" means the person has a project membership for P *and* an organization membership for P's organization.
+"On P" means the person has a project membership for P *and* an organization membership for P's organization.
 
-| Action | Owner | Admin | Org member (not in project) | Contributor | Project manager |
+| Action | Owner | Admin | Org member (not on project) | Contributor | Project manager |
 | --- | --- | --- | --- | --- | --- |
 | Read the org name and its member directory | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Rename the org | ✓ | ✓ | | | |
+| Read every project, project roster, task, comment and activity entry in the org | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Rename the org, set or remove its short label | ✓ | ✓ | | | |
 | Change org roles (member ↔ admin) | ✓ (not their own) | | | | |
 | Remove members | ✓ (anyone except the owner) | ✓ (ordinary members only) | leave only | leave only | leave only |
 | Create invitations | ✓ (any role) | ✓ (member role only) | | | |
-| See that a project exists (name only) | ✓ | ✓ | | ✓ | ✓ |
-| Read a project's tasks, comments, activity | only after joining | only after joining | | ✓ | ✓ |
 | Create a project (becomes its manager) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Edit project, archive it, add or remove members, change project roles | ✓ | ✓ | | | ✓ |
-| Create a task (unassigned, or assigned to themselves) | if a member | if a member | | ✓ | ✓ |
+| Edit project, archive it, add or remove members (including themselves), change project roles | ✓ | ✓ | | | ✓ |
+| Create a task (unassigned, or assigned to themselves) | if on it | if on it | | ✓ | ✓ |
 | Create a task assigned to someone else | | | | | ✓ |
-| Claim an unassigned task | if a member | if a member | | ✓ | ✓ |
+| Claim an unassigned task | if on it | if on it | | ✓ | ✓ |
 | Update a task they hold (details, status, give it back) | | | | ✓ | ✓ |
 | Edit an unassigned task they created | | | | ✓ | ✓ |
 | Assign or reassign anyone eligible; edit any task | | | | | ✓ |
 | Delete a task | | | | own, if unassigned or theirs | ✓ |
-| Comment | if a member | if a member | | ✓ | ✓ |
+| Comment | if on it | if on it | | ✓ | ✓ |
 | Edit or delete a comment | own | own | | own | own; may delete any |
 
 Rules that apply to everyone:
@@ -54,12 +53,12 @@ Rules that apply to everyone:
 - **No boundary moves:** `orgId`, `projectId`, `createdBy` and `createdAt` can never change on a task. Comments and activity carry the task's `orgId`/`projectId`, and those are checked against the task.
 - **No self-escalation:** nobody can change their own role, create their own membership except as a project's creator or an organization's founder, or join through an invitation with a role other than the one it names.
 - **Activity is append-only** and is always written as the signed-in person (`actorId == uid`).
-- **Personal workspace:** organization id `personal-{uid}` and kind `personal`. Only that uid can create it. Invitations to it are refused, and nobody else can be added because they aren't in the organization.
+- **Personal workspace:** organization id `personal-{uid}` and kind `personal`. Only that uid can create it. Invitations to it are refused, and nobody else can become a member, so organization-wide reading never reaches it.
 - **No super-user read:** console-appointed app admins (`admins/{uid}`) can only lift or create app-wide bans. They have no path to any organization's data.
 
-**Cost.** Every read costs extra rule lookups (two `exists()` calls for a task). Queries must filter on both `orgId` and `projectId` so the rules can prove access, so there is no "all tasks in the org" query.
+**Cost.** A read costs one `exists()` lookup (the org membership). Queries must filter on `orgId` so the rules can prove access. A query without it, or naming an org the person isn't in, is refused as a whole.
 
-**Verified by.** `tests/orgs.rules.test.js` (32 emulator tests) and `tests/firestore.rules.test.js`.
+**Verified by.** `tests/orgs.rules.test.js` (36 emulator tests), `tests/starting-org.test.js` and `tests/firestore.rules.test.js`.
 
 ## ADR-003: Directory cards copied onto org memberships
 
@@ -110,11 +109,11 @@ Rules that apply to everyone:
 
 ## ADR-008: Releases that tolerate partial deploys
 
-**Context.** Merging deploys the app (GitHub Pages) and the rules (Firebase) through two independent workflows. Installed PWAs may keep running an old version.
+**Context.** Merging deploys the app (GitHub Pages). Since December 2026 the rules are deployed **by hand** with the Firebase CLI (`docs/deploying-rules.md`); merging never publishes them. Installed PWAs may keep running an old version until they are reopened.
 
 **Decision.**
 - The migration only *adds* fields the old app never writes, so it can run while people use the old app. A `--content-only` catch-up run moves records created in the gap, and never adds people.
-- If the new app finds its membership query refused (the database is still on the old rules), it shows "being updated" instead of an empty first-run screen.
+- If the new app finds its membership query refused (the database is still on the old rules), it shows "being updated" instead of an empty first-run screen. The organization-wide release adds a second signal: if every organization's task query is refused, the app shows the same screen.
 - The old app under the new rules can read nothing (it shows "Loading…") and can't write. That's unfriendly but safe.
 - The service worker now registers with `registerSW({ immediate: true })`, so future versions replace an open old version automatically. The version currently in production doesn't have this, so this one release needs "close and reopen".
 - The migration CLI separates emulator and production by project id (`demo-` ids are emulator-only) and by whether `FIRESTORE_EMULATOR_HOST` is set, and it refuses backup folders that Git could pick up.
@@ -126,3 +125,33 @@ Rules that apply to everyone:
 **Decision.** The phone tab bar has six tabs: Today, My tasks, Projects, People, Messages, Me. Calendar is linked from Today, My tasks and Me, and it is in the desktop sidebar. The organization switcher is a native `<select>` that appears only when someone belongs to more than one organization. Today and My tasks always show every organization, so daily use never requires switching. Adding a task needs only a title when the page already knows the project. Everything else sits behind "More details".
 
 **Why.** The audience includes people with little technical experience. Fewer choices and fewer levels matter more than feature density.
+
+## ADR-009: Organization-wide visibility replaces project-private projects (December 2026)
+
+**Context.** Before this change, a project and its tasks were readable only by people on that project. Org owners and admins saw project names but not tasks. Organizations asked for a shared overview: everyone in an organization should see what all of its projects are doing.
+
+**Decision.**
+- **Reading follows the organization.** Every current member of an organization can read all of its projects, project rosters, tasks, comments and activity (`canReadOrg(orgId)` in `firestore.rules`). Project membership is no longer needed to view anything.
+- **Changing follows roles, unchanged.** Adding, taking, editing, assigning, deleting and commenting still need a place on the project. Project settings and rosters still need a project manager or an org owner/admin. Invitations still need an owner/admin, and role changes still need the owner. The UI shows a view-only note ("You: Can view") instead of buttons that would fail. Org owners/admins can still put themselves on a project ("Join as project manager").
+- **Boundaries stay where they were.** Membership of one organization never exposes another. A personal workspace can only ever have its owner as a member, so its lists stay private. Removing someone from an organization ends their access to everything in it immediately.
+- **Queries are per organization.** The app runs one listener per organization for projects, rosters and tasks (`orgProjectsQuery`, `orgProjectMembersQuery`, `orgTasksQuery`), instead of one per project. A refused organization resolves to an error state after a few retries, never an endless "Loading…".
+
+**Consequences.** Anyone already in an organization on the live app will see its other projects as soon as these rules are deployed. No records change. "Needs someone" on Today, and the Add task project list, offer only projects the person is on.
+
+**Verified by.** `tests/orgs.rules.test.js` (org-wide reads, view-only refusals, cross-org and personal isolation, removal), `tests/release-visibility.test.js` (both mixed-deploy states, against a copy of the live rules), `tests/starting-org.test.js`, and the UI test "an invited person joins…, sees the whole organization, and works only on their project".
+
+## ADR-010: The Projects board, short labels, and the Messages badge
+
+**Board.** Projects shows every organization I belong to, with one row per task: Org · Project · Task · Person · Status. The grouping, search and sorting are a pure module (`src/lib/board.js`, unit-tested).
+- Organizations always stay together. Sorting by Org reorders organizations; other columns sort within each organization.
+- Every row names its own project, so sorting by task never suggests a task belongs to another project.
+- Projects without tasks keep one row, so they stay discoverable.
+- Done tasks and archived projects appear only when "Include done tasks and archived projects" is on.
+- From 640px wide it is a real `<table>`, with `aria-sort` on button headings. Below that, each organization is a list of two-line rows (task, then project · person · status), with a sort bar of buttons. The page never scrolls sideways.
+- Expand/collapse triangles are separate buttons from the sort controls. Choices are kept in `localStorage` per signed-in uid. Like other per-person settings, they are cleared when that person logs out (ADR-006).
+
+**Short label.** `orgs.shortLabel` is optional: `^[A-Za-z0-9]{1,10}$`, enforced in the rules and in the form. It is a display value, so duplicates are allowed. It appears in compact Org cells. Headings and details keep the full name. Without a label, the cell shows the full name, truncated with an ellipsis, with the full text in the DOM and a tooltip, and the group heading shows it in full. Existing records were not rewritten.
+
+**Messages badge.** It counts conversations, not messages: the summary's `lastSenderId` is the other participant, and I can still reply (we still share an organization, the same condition the rules check for sending). It reuses the conversation summaries the Messages list already listens to. One shared listener in `DataProvider` serves both. No message histories are loaded. Reading never changes the count; a successful reply makes me the last sender, which clears it. It doesn't try to judge whether a message asks a question. Logic: `conversationsAwaitingReply()` in `src/lib/chat-contract.js`.
+
+**Verified by.** `tests/board.test.js`; `tests/chat-contract.test.js`; badge emulator tests in `tests/chat.rules.test.js`; short-label rules tests in `tests/orgs.rules.test.js`; the UI tests "Projects board…" and "an invited person joins…" at phone and desktop sizes.

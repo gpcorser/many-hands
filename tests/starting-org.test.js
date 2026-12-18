@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { Timestamp, collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
-import { buildStartingOrg } from '../scripts/starting-org.js';
+import { buildSampleOrgs, buildStartingOrg } from '../scripts/starting-org.js';
 import { setOrgRole } from '../src/services/orgs.js';
 import { addProjectMember, removeProjectMember } from '../src/services/projects.js';
-import { assignTask, createTask, projectTasksQuery } from '../src/services/tasks.js';
+import { assignTask, createTask, orgTasksQuery, projectTasksQuery } from '../src/services/tasks.js';
 import { createInvite } from '../src/services/invites.js';
 
 let env;
@@ -56,12 +56,16 @@ test('the owner and the admin both manage both test projects', async () => {
   await assertSucceeds(removeProjectMember(as('admin'), newsletter, 'member'));
 });
 
-test('an ordinary member sees only the project they were invited to, and cannot manage', async () => {
+test('an ordinary member sees both projects (organization-wide), works only on theirs, and cannot manage', async () => {
   const { cleanup, newsletter } = built.projects;
   assert.equal((await tasksIn('member', cleanup)).size, 3);
-  await assertFails(tasksIn('member', newsletter));
-  await assertFails(getDoc(doc(as('member'), `tasks/${built.tasks.draft}`)));
-  await assertFails(getDoc(doc(as('member'), `projects/${newsletter}`)));
+  assert.equal((await tasksIn('member', newsletter)).size, 2, 'every org member sees every project');
+  await assertSucceeds(getDoc(doc(as('member'), `tasks/${built.tasks.draft}`)));
+  await assertSucceeds(getDoc(doc(as('member'), `projects/${newsletter}`)));
+  // Seeing is not editing: nothing on Newsletter, which they are not on.
+  const draft = { id: built.tasks.draft, orgId: built.orgId, projectId: newsletter };
+  await assertFails(createTask(as('member'), 'member', { orgId: built.orgId, projectId: newsletter, title: 'Not allowed' }));
+  await assertFails(assignTask(as('member'), 'member', draft, 'member'));
   await assertFails(addProjectMember(as('member'), 'member', { projectId: newsletter, orgId: built.orgId, uid: 'member' }));
   await assertFails(setOrgRole(as('member'), built.orgId, 'member', 'admin'));
   await assertFails(createInvite(as('member'), { uid: 'member', name: 'member' }, { org: { id: built.orgId, name: 'x' }, email: 'friend@example.com' }));
@@ -75,7 +79,7 @@ test('only the owner changes roles; an admin cannot promote anyone', async () =>
   await assertSucceeds(setOrgRole(as('owner'), built.orgId, 'member', 'admin'));
 });
 
-test('an outsider sees nothing of the organization', async () => {
+test('an outsider sees nothing of the organization, through direct reads or org-wide queries', async () => {
   const o = as('outsider');
   const { cleanup, newsletter } = built.projects;
   await assertFails(getDoc(doc(o, `orgs/${built.orgId}`)));
@@ -84,6 +88,21 @@ test('an outsider sees nothing of the organization', async () => {
   await assertFails(tasksIn('outsider', cleanup));
   await assertFails(tasksIn('outsider', newsletter));
   await assertFails(getDoc(doc(o, `tasks/${built.tasks.bags}`)));
+  await assertFails(getDocs(orgTasksQuery(o, built.orgId)));
+  await assertFails(getDocs(query(collection(o, 'projects'), where('orgId', '==', built.orgId))));
+});
+
+test('the preview sample organizations stay separate, and the personal list stays private', async () => {
+  const people2 = { owner: people.owner, admin: people.admin, member: people.member };
+  const sample = await buildSampleOrgs(as, people2);
+  // The owner is not in the admin's MLEHOA organization, and nobody else sees the owner's personal list.
+  await assertFails(getDocs(orgTasksQuery(as('owner'), sample.hoa)));
+  await assertSucceeds(getDocs(orgTasksQuery(as('admin'), sample.hoa)));
+  for (const uid of ['admin', 'member', 'outsider']) await assertFails(getDocs(orgTasksQuery(as(uid), sample.personal)));
+  assert.equal((await getDoc(doc(as('owner'), `orgs/${sample.personal}`))).data().shortLabel, 'GCP');
+  // Sam is in Alano Club and sees its projects, including the one with no tasks.
+  const alanoProjects = await getDocs(query(collection(as('member'), 'projects'), where('orgId', '==', sample.alano)));
+  assert.equal(alanoProjects.size, 2);
 });
 
 test('records left over from the old app are unreadable and stay untouched', async () => {

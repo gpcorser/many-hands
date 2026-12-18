@@ -8,7 +8,8 @@ import { TaskList } from '../components/cards.jsx';
 import { AddTaskButton } from '../components/AddTask.jsx';
 import { Icons, Segmented } from '../components/ui.jsx';
 
-const VIEWS = { open: 'Open', waiting: 'Waiting', assigned: 'I assigned', done: 'Done' };
+// Delegated: open tasks I assigned to someone else. Waiting is a task status (see TASK_STATUS).
+const VIEWS = { open: 'Open', waiting: 'Waiting', delegated: 'Delegated', done: 'Done' };
 
 export default function MyTasks() {
   const { uid, tasks } = useData();
@@ -19,13 +20,13 @@ export default function MyTasks() {
     open: all.filter((t) => t.status !== 'done'),
     waiting: tasks.filter((t) => t.status === 'waiting' && isFollowUpFor(uid)(t)),
     // Tasks I handed to someone else and haven't been finished yet.
-    assigned: tasks.filter((t) => t.assignedBy === uid && t.assigneeId && t.assigneeId !== uid && t.status !== 'done'),
+    delegated: tasks.filter((t) => t.assignedBy === uid && t.assigneeId && t.assigneeId !== uid && t.status !== 'done'),
     done: all.filter((t) => t.status === 'done').reverse(),
   };
   const empty = {
     open: 'Nothing on your list. Add a task, or take one from a project.',
     waiting: 'Nothing is waiting on someone right now.',
-    assigned: "You haven't handed any open tasks to someone else.",
+    delegated: "You haven't delegated any open tasks to someone else.",
     done: 'Tasks you finish show up here.',
   };
 

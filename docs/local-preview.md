@@ -30,14 +30,16 @@ Everything here runs on your computer against the **Firebase emulators**. It nev
 npm run preview:local
 ```
 
-This checks Java, starts the emulators, and sets up the organization "George Corser" the same way it will be done on the live app (the clean-initialization path in `docs/migration.md`): each step is made through the app's own code, signed in as each person, under the real security rules. Then it starts the app. When it prints **Ready**, open <http://localhost:5173/many-hands/>.
+This checks Java, starts the emulators, and sets up the organization "George Corser" (plus a few illustrative sample organizations) the same way it is done on the live app (the clean-initialization path in `docs/migration.md`): each step is made through the app's own code, signed in as each person, under the real security rules. Then it starts the app. When it prints **Ready**, open <http://localhost:5173/many-hands/>.
 
-| Sign in as | Role | Sees |
+| Sign in as | Role | Sees on Projects |
 | --- | --- | --- |
-| `gcorser@gmail.com` | organization **owner** (an administrator) | both test projects, as their manager; Members and invitations |
-| `gpcorser@svsu.edu` | organization **admin** | both test projects, as their manager; Members and invitations |
-| `sam@example.com` (synthetic) | ordinary member | only "Spring cleanup" |
+| `gcorser@gmail.com` | **owner** of "George Corser" (no short label) and of Alano Club (**ALNO**); private list (**GCP**) | three organizations; manages both George Corser projects; Messages shows **1** (Sam is awaiting a reply) |
+| `gpcorser@svsu.edu` | **admin** of "George Corser"; **owner** of Meadow Lake Estates Homeowners Association (**MLEHOA**) | George Corser and MLEHOA. MLEHOA is the organization the first account is **not** in |
+| `sam@example.com` (synthetic) | ordinary member of George Corser (on "Spring cleanup" only) and of Alano Club | every project in both organizations (organization-wide visibility); can work only on Spring cleanup; "You: Can view" on Newsletter |
 | `olive@example.com` (synthetic) | outsider, in no organization | nothing but the get-started screen |
+
+The organization names and labels are illustrative sample data.
 
 The password for all four is `password123`, **in the emulator only**. These emulator accounts are separate from the live ones; never set this password on the live app. A few records in the old format are also loaded, to show that they stay invisible.
 

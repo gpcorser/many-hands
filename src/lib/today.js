@@ -1,5 +1,7 @@
 // Pure selectors for the daily screens. They only ever see tasks the signed-in person is allowed to
 // read (the data layer loads nothing else), so they can't leak anything the rules would hide.
+// Reading is organization-wide, so the personal lists below filter by assignee, and "needs someone"
+// takes a canTake(task) check from the caller.
 import { todayISO } from './dates.js';
 import { PRIORITY_RANK, priorityOf } from './model.js';
 
@@ -26,7 +28,7 @@ export const isFollowUpFor = (uid) => (t) =>
  * @returns {{ overdue, dueToday, followUps, others, unclaimed, othersHidden }}
  * Each task appears in at most one of overdue / dueToday / followUps / others.
  */
-export function todayBuckets(tasks, uid, { now = new Date(), otherLimit = 5, unclaimedLimit = 3 } = {}) {
+export function todayBuckets(tasks, uid, { now = new Date(), otherLimit = 5, unclaimedLimit = 3, canTake = () => true } = {}) {
   const today = todayISO(now);
   const mine = tasks.filter((t) => t.assigneeId === uid && notDone(t));
   const used = new Set();
@@ -44,7 +46,7 @@ export function todayBuckets(tasks, uid, { now = new Date(), otherLimit = 5, unc
   );
   const restMine = mine.filter((t) => !used.has(t.id)).sort(byPriorityThenDue);
   const others = restMine.slice(0, otherLimit);
-  const unclaimed = tasks.filter((t) => !t.assigneeId && notDone(t)).sort(byPriorityThenDue).slice(0, unclaimedLimit);
+  const unclaimed = tasks.filter((t) => !t.assigneeId && notDone(t) && canTake(t)).sort(byPriorityThenDue).slice(0, unclaimedLimit);
 
   return { overdue, dueToday, followUps, others, othersHidden: restMine.length - others.length, unclaimed };
 }

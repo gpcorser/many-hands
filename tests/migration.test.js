@@ -140,14 +140,16 @@ test('after migration, the new rules give members exactly the old shared view', 
 test('"owners" project access only adds issue owners and the org owner', async () => {
   const store = emulatorStore();
   const { writes, report } = await planMigration(store, { ...OPTS, projectAccess: 'owners' });
-  // The dry run must say that ivy would lose sight of the task assigned to her.
+  // The dry run must say that ivy could no longer work on the task assigned to her.
   assert.deepEqual(report.accessGaps, [{ uid: 'ivy', projectId: 'issueA', open: 1, done: 0 }]);
   assert.ok(report.warnings.some((w) => w.includes('ivy') && w.includes('Coat drive')));
   // "all" access has no such gaps.
   assert.deepEqual((await planMigration(store, OPTS)).report.accessGaps, []);
   await applyPlan(store, writes);
   assert.equal(await store.get('projectMembers/issueA_ivy'), null);
-  await assertFails(getDoc(doc(asUser('ivy'), 'tasks/t1')));
+  // As an org member she still sees it (organization-wide visibility), but can't change it.
+  await assertSucceeds(getDoc(doc(asUser('ivy'), 'tasks/t1')));
+  await assertFails(tasks.markDone(asUser('ivy'), 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }));
   await assertSucceeds(getDoc(doc(asUser('hal'), 'tasks/t1')));
 });
 

@@ -127,3 +127,29 @@ Organizations wanted one overview of everything going on. The project-private mo
 
 ### Not changed
 No production data or rules were touched. Deploy the rules before merging; see `docs/deploying-rules.md`, "Release: organization-wide visibility".
+
+## 2026-12-18 (later): Release of organization-wide visibility
+The Firebase CLI couldn't reach `firebase.googleapis.com` / `firebaserules.googleapis.com` from this network (Node's TLS connections were reset; curl and `firestore.googleapis.com` worked; no proxy). The reviewed `firestore.rules` from commit 2a5da04 was published by hand in Firebase console instead, then PR #3 was merged and GitHub Pages deployed it.
+
+## 2026-12-19: Explicit status, read/unread messages, shared-organization labels, project move tool
+
+### Why
+- Status changed as a side effect (updates set In progress, Need help set Waiting) and lists used an unlabeled checkmark.
+- "Awaiting your reply" kept the badge on after reading; people wanted ordinary read/unread.
+- On a person's page you couldn't tell which organization you were looking at them in, or what else you share.
+- A project ("2004 Arthur") is in the wrong organization, and the app rightly can't move it.
+
+### Changes
+- **Status (ADR-011):** a four-button Status selector; updates, comments and help leave status alone (Waiting only by choice); **Mark done** on rows; history records old → new; **Undo** that refuses if anyone changed the task since. Edit details no longer has a status field. The assistant's undo uses the same check.
+- **Messages (ADR-012):** private, synced read states in `chatReads/{uid}/conversations/{id}`; unread badge from summaries only; opening reads what's shown; Mark read / Mark unread; concurrent arrivals stay unread; historical conversations included. One rules block added.
+- **People:** "In X" and "Also in" short labels for other shared organizations (never personal ones or ones you're not in). Links from People, Org, a project roster and a task carry the organization.
+- **Project move (ADR-013):** `scripts/move-project.mjs` with inventory, dry run with required decisions, backup, atomic transaction with change detection, validation with catch-up, and undo. Not run against production.
+
+### Bugs found while testing
+- At 320px "In progress" broke mid-word in a four-column selector. It now uses two rows below 370px.
+
+### Tests
+`npm test` (adds `status`, `people`, read/unread contract tests), `npm run test:rules` (adds `status.rules`, read/unread in `chat.rules`, `move-project`, `release-unread`), `npm run test:e2e` (Chrome, phone and desktop: status selector, Undo, update/help keeping status, two-browser read/unread), `npm run build`. Screenshots at 320, 390 and 1280px, light and dark: no sideways scrolling, no console errors.
+
+### Not changed
+No rules deployed, no merge, no live records read or changed. The live "2004 Arthur" records could not be inspected: there are no Admin credentials on this machine and the Firebase CLI is logged out.

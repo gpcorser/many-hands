@@ -47,7 +47,7 @@ export default function People() {
         <ul className="plain-list">
           {shown.map((m) => (
             <li key={m.uid}>
-              <Link to={m.uid === uid ? '/me' : `/people/${m.uid}`} className="person-row">
+              <Link to={m.uid === uid ? '/me' : `/people/${m.uid}?org=${encodeURIComponent(currentOrg.id)}`} className="person-row">
                 <Avatar id={m.uid} name={m.name} size={44} />
                 <span className="stack-xs person-row-text">
                   <strong>{m.name}{m.uid === uid && ' (you)'}</strong>

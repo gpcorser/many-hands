@@ -1,0 +1,31 @@
+// Which organizations to show on a person's page. Pure, so the privacy rule is tested directly.
+//
+// person.orgIds holds only organizations the VIEWER belongs to that also list this person: the app
+// only ever loads the directories of the viewer's own organizations (firestore.rules allow nothing
+// else), so organizations the viewer isn't in never reach this device. Personal workspaces can't
+// have a second member, but are filtered out here as well, so they can never be shown.
+import { orgCompactName, orgFullName } from './model.js';
+
+const sharedOrgs = (person, orgById) => (person?.orgIds || [])
+  .map((id) => orgById.get(id))
+  .filter((org) => org && org.kind === 'org');
+
+/**
+ * The organization this page is "in": the one asked for (when both belong to it), else the current
+ * organization (when both belong to it), else the first one both belong to.
+ */
+export function personOrgContext(person, orgById, { requestedOrgId = null, currentOrgId = null } = {}) {
+  const shared = sharedOrgs(person, orgById);
+  return shared.find((o) => o.id === requestedOrgId)
+    || shared.find((o) => o.id === currentOrgId)
+    || [...shared].sort((a, b) => a.name.localeCompare(b.name))[0]
+    || null;
+}
+
+/** The other organizations both people belong to, as { id, label, name }, sorted by label. */
+export function otherSharedOrgs(person, orgById, contextOrgId) {
+  return sharedOrgs(person, orgById)
+    .filter((o) => o.id !== contextOrgId)
+    .map((o) => ({ id: o.id, label: orgCompactName(o), name: orgFullName(o) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}

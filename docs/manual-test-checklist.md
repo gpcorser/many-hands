@@ -51,9 +51,27 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 ## Messages
 
 - [ ] A and B (who share an organization) can message each other from People → person → Message.
-- [ ] **Badge:** B sends A a message. On A's phone and desktop, Messages shows **1** (a screen reader says "Messages, 1 conversation awaiting your reply"). A opens and reads it: still 1. A replies: the badge disappears. B now shows 1.
-- [ ] Several messages from B count once. A second person's message makes it 2.
-- [ ] After B is removed from the organization, B still sees the old messages but gets "no longer share an organization" and no Send box, and that conversation no longer counts in B's badge.
+- [ ] **Unread:** B sends A a message. On A's phone *and* desktop, Messages shows **1** (a screen reader says "Messages, 1 unread conversation"); the row has a dot and bold text. B's own badge stays empty.
+- [ ] A opens the conversation on the phone: the badge disappears on the phone **and** the desktop, without replying.
+- [ ] In the conversation, A taps **Mark unread**: back to the list, badge 1. Reload, sign out and in, or check the other device: still 1. **Mark read** in the list clears it.
+- [ ] A sits in the open conversation while B sends another message: it appears and stays read. A goes to Today, B sends again: badge 1.
+- [ ] Several messages from B count once. A second person's message makes it 2. (99+ above 99 is unit-tested.)
+- [ ] There is no "Awaiting your reply" text anywhere.
+- [ ] After B is removed from the organization, B still sees the old messages, gets "no longer share an organization" and no Send box, and can still open, Mark unread and Mark read that conversation.
+
+## Task status
+
+- [ ] A task panel shows **Status** with four buttons; the current one is filled and announced as pressed.
+- [ ] Tap **In progress**: the bar says "To do → In progress" with **Undo**; the history shows "Status: To do → In progress". Undo puts it back and records that too.
+- [ ] A sets Done; B then changes the same task (any field); A's Undo says "Not undone: the task changed after your update." and changes nothing.
+- [ ] **Post update** on a To do task keeps it To do. **Need help** keeps the status; ticking "Also set status to Waiting" sets Waiting.
+- [ ] In My tasks, **Mark done** on a row: the floating bar offers Undo, above the navigation, not covering it.
+- [ ] Phone at 320px: the four status buttons are two rows, no word broken.
+
+## People
+
+- [ ] From People (organization X), open someone who is also in Y and Z with you: the page says "In X" and "Also in" with Y and Z's short labels (full name on hover).
+- [ ] Someone only in X with you: no "Also in" row. Your personal list never appears.
 
 ## After the production release
 

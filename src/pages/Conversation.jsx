@@ -1,17 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { sendChatMessage, subscribeToConversation, subscribeToMessages } from '../lib/chat.js';
 import { friendlyError, useAction } from '../lib/errors.js';
 import { Avatar, ErrorNote, formatWhen } from '../components/ui.jsx';
 import { TopBar } from '../components/Layout.jsx';
-import { MAX_CHAT_MESSAGE_LENGTH } from '../lib/chat-contract.js';
+import { MAX_CHAT_MESSAGE_LENGTH, markReadNeeded, newestIncomingAt } from '../lib/chat-contract.js';
+import { markConversationRead, markConversationUnread } from '../services/chatReads.js';
+
+// True while this page is actually on screen (not a background tab or a locked phone).
+function usePageVisible() {
+  const [visible, setVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return visible;
+}
 
 export default function Conversation() {
   const { conversationId } = useParams();
   const { user } = useAuth();
-  const { nameOf, personById } = useData();
+  const { nameOf, personById, readStates } = useData();
+  const navigate = useNavigate();
+  const visible = usePageVisible();
+  // Set by "Mark unread", so this page doesn't immediately mark it read again on the way out.
+  const leaving = useRef(false);
+  const marking = useRef(false);
+  const unreadAction = useAction();
   const [conversation, setConversation] = useState(undefined);
   const [messages, setMessages] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -38,6 +57,30 @@ export default function Conversation() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages]);
+
+  // Opening the conversation marks what is loaded and on screen as read: up to the newest incoming
+  // message in `messages`, not "now", so anything that arrives meanwhile stays unread until shown.
+  const readState = readStates.get(conversationId);
+  const seenUpTo = messages ? newestIncomingAt(messages, user.uid) : null;
+  useEffect(() => {
+    if (!messages || !conversation || !visible || leaving.current || marking.current) return;
+    if (!markReadNeeded(readState, seenUpTo)) return;
+    marking.current = true;
+    markConversationRead(db, user.uid, conversationId, seenUpTo)
+      .catch((e) => console.warn('Could not mark this conversation read:', e.code || e))
+      .finally(() => { marking.current = false; });
+  }, [messages, conversation, visible, readState, seenUpTo, conversationId, user.uid]);
+
+  const markUnread = () => unreadAction.run(async () => {
+    leaving.current = true;
+    try {
+      await markConversationUnread(db, user.uid, conversationId);
+    } catch (e) {
+      leaving.current = false;
+      throw e;
+    }
+    navigate('/messages');
+  });
 
   const otherId = conversation?.participantIds?.find((id) => id !== user.uid);
   const otherName = otherId ? nameOf(otherId) : 'Community member';
@@ -78,8 +121,10 @@ export default function Conversation() {
             <div className="chat-member">
               <Avatar id={otherId} name={otherName} size={40} />
               <strong>{otherName}</strong>
+              <button type="button" className="textlink small chat-unread" disabled={unreadAction.busy} onClick={markUnread}>Mark unread</button>
             </div>
           )}
+          <ErrorNote>{unreadAction.error}</ErrorNote>
           <div className="chat-log" role="log" aria-label="Chat history" aria-live="polite">
             {messages === null ? (
               <p className="empty">Loading messages…</p>

@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './lib/auth.jsx';
 import { DataProvider } from './lib/data.jsx';
 import { ThemeProvider } from './lib/theme.jsx';
 import Layout from './components/Layout.jsx';
+import { StatusUndoProvider } from './components/StatusUndo.jsx';
 import { Loading, Logo } from './components/ui.jsx';
 import AuthPage, { FinishProfile } from './pages/Auth.jsx';
 import Today from './pages/Today.jsx';
@@ -32,9 +33,11 @@ function Gate() {
   if (!member) return <FinishProfile />;
   return (
     <DataProvider>
-      <HashRouter>
-        <AppRoutes isAdmin={isAdmin} />
-      </HashRouter>
+      <StatusUndoProvider>
+        <HashRouter>
+          <AppRoutes isAdmin={isAdmin} />
+        </HashRouter>
+      </StatusUndoProvider>
     </DataProvider>
   );
 }

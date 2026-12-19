@@ -24,7 +24,7 @@ function MemberRow({ org, member }) {
   const projectIds = projectsIn(org.id).filter((p) => roster(p.id).some((m) => m.uid === member.uid)).map((p) => p.id);
   return (
     <li className="plain-row member-row">
-      <Link to={isMe ? '/me' : `/people/${member.uid}`} className="member-row-main">
+      <Link to={isMe ? '/me' : `/people/${member.uid}?org=${encodeURIComponent(org.id)}`} className="member-row-main">
         <Avatar id={member.uid} name={member.name} size={36} />
         <span className="stack-xs">
           <strong>{member.name}{isMe && ' (you)'}</strong>

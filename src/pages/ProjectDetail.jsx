@@ -26,7 +26,7 @@ function MemberRow({ project, member, manage, isMe }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <li className="plain-row member-row">
-      <Link to={isMe ? '/me' : `/people/${member.uid}`} className="member-row-main">
+      <Link to={isMe ? '/me' : `/people/${member.uid}?org=${encodeURIComponent(project.orgId)}`} className="member-row-main">
         <Avatar id={member.uid} name={member.name} size={36} />
         <span className="stack-xs">
           <strong>{member.name}{isMe && ' (you)'}</strong>

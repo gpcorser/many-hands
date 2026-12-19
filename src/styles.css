@@ -697,8 +697,8 @@ body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) 
 .task-row .take, .row-done { position: relative; z-index: 1; }
 .task-row .take { margin-left: auto; }
 .task-row > .error-note { position: relative; z-index: 1; width: 100%; }
-.row-done { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 48px; height: 48px; border: 2px solid var(--separator-strong); border-radius: 50%; background: var(--surface-raised); color: var(--covered-fg); }
-.row-done:hover { border-color: var(--covered-fg); background: var(--covered-bg); }
+.row-done { flex-shrink: 0; margin-left: auto; }
+.row-done:hover { background: var(--covered-bg); color: var(--covered-fg); }
 
 .grid-projects { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .project-card { gap: var(--space-3); padding: var(--space-5); border-radius: var(--radius-card-sm); background: var(--card-tint); }
@@ -739,10 +739,35 @@ body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) 
 .form-compact { padding-top: var(--space-6); }
 
 /* Task panel */
-.action-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.action-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .action-bar .pill { padding: var(--space-3) var(--space-2); font-weight: 600; }
 .action-bar .pill:only-child { grid-column: 1 / -1; }
-.action-done { background: var(--covered-fg); }
+/* Status selector: four labeled buttons, the current one filled in its status colour. */
+.status-picker { display: flex; flex-direction: column; gap: var(--space-2); }
+.status-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-seg); background: var(--fill); }
+.status-option { min-height: 48px; padding: var(--space-1) var(--space-1); border: 0; border-radius: var(--radius-card-sm); background: transparent; color: var(--ink); font-size: 15px; font-weight: 500; line-height: 1.2; cursor: pointer; }
+.status-option:hover:not(:disabled) { background: var(--hover-tint); }
+.status-option:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+.status-option.is-on { font-weight: 700; box-shadow: var(--seg-shadow), inset 0 0 0 2px currentColor; cursor: default; }
+.status-option.is-on.status-todo { background: var(--todo-bg); color: var(--ink); }
+.status-option.is-on.status-doing { background: var(--open-bg); color: var(--open-fg); }
+.status-option.is-on.status-waiting { background: var(--thin-bg); color: var(--thin-fg); }
+.status-option.is-on.status-done { background: var(--covered-bg); color: var(--covered-fg); }
+.status-option:disabled:not(.is-on) { opacity: .6; cursor: progress; }
+.status-option { overflow-wrap: normal; word-break: normal; hyphens: none; }
+/* Very narrow phones: two rows of two, so no label breaks mid-word. */
+@media (max-width: 369px) { .status-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.check-row { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); font-size: 15px; }
+.check-row input { width: 20px; height: 20px; accent-color: var(--link); }
+/* Undo after a status change: inside the task panel, or floating above the bottom navigation. */
+.undo-bar { position: fixed; z-index: 40; left: 50%; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-3)); transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); width: min(560px, calc(100% - 32px)); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--ink); color: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+.undo-bar .textlink { color: inherit; }
+.undo-bar .pill { background: var(--bg); color: var(--ink); }
+.undo-text { flex: 1 1 200px; min-width: 0; font-size: 15px; }
+.undo-error { font-weight: 600; }
+.undo-bar.is-inline { position: static; transform: none; width: auto; box-shadow: none; }
+body:has(dialog[open]) .undo-bar:not(.is-inline) { display: none; }
+@media (min-width: 900px) { .undo-bar { bottom: var(--space-6); left: calc(50% + var(--sidebar-w) / 2); width: min(560px, calc(100% - var(--sidebar-w) - 32px)); } }
 .note-form { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--card-tint); }
 .note-form .field { background: var(--surface-raised); }
 .activity { display: flex; gap: var(--space-3); padding: var(--space-2) var(--space-2); font-size: 15px; line-height: 1.45; }
@@ -838,12 +863,25 @@ body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) 
 .board-row-who.muted { color: var(--ink-2); }
 .board-row .badge { font-size: 12px; padding: 1px var(--space-2); }
 
-/* Messages: the "awaiting your reply" count on the navigation, and in the list.
+/* Messages: the unread count on the navigation, and unread rows in the list.
    Phones: on the icon's top-right corner. Sidebar: at the end of the row, clear of the label. */
 .nav-link { position: relative; }
 .page-head:has(+ .page-body-wide) { max-width: 1120px; }
 .nav-badge { position: absolute; top: 2px; left: calc(50% + 4px); min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--risk-fg); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; letter-spacing: 0; box-shadow: 0 0 0 2px var(--bg); }
 :root[data-theme='dark'] .nav-badge { color: #121214; }
 @media (min-width: 900px) { .nav-badge { position: static; margin-left: auto; box-shadow: none; } }
-.awaiting-tag { margin-top: 2px; }
+.conversation-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.conversation-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); border-radius: 20px; background: var(--surface); }
+.conversation-row .conversation-link { flex: 1 1 240px; min-width: 0; background: transparent; }
+.conversation-row > .error-note { width: 100%; padding: 0 16px 12px; }
+.conversation-mark { flex-shrink: 0; min-height: var(--tap); margin-left: auto; padding: 0 16px; }
+.unread-dot { flex-shrink: 0; width: 10px; height: 10px; margin-right: -4px; border-radius: 50%; background: transparent; }
+.conversation-row.is-unread .unread-dot { background: var(--link); }
+.conversation-row.is-unread .conversation-copy strong, .conversation-row.is-unread .conversation-preview { font-weight: 700; color: var(--ink); }
+.chat-unread { margin-left: auto; min-height: var(--tap); }
 .stack-sm { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+
+/* Person page: the other organizations you both belong to, as short labels. */
+.org-chips { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
+.chip-list { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.org-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 var(--space-3); border-radius: var(--radius-pill); background: var(--fill); color: var(--ink); font-size: 13px; font-weight: 700; letter-spacing: .02em; }

@@ -129,7 +129,7 @@ test('after migration, the new rules give members exactly the old shared view', 
   await assertSucceeds(getDocs(tasks.projectTasksQuery(ivy, 'alano-club', 'issueA')));
   await assertSucceeds(getDocs(tasks.taskCommentsQuery(ivy, { id: 't1', orgId: 'alano-club', projectId: 'issueA' })));
   // The migrated task can be worked on with the new services.
-  await assertSucceeds(tasks.markDone(ivy, 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }));
+  await assertSucceeds(tasks.setStatus(ivy, 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, 'done'));
   await assertSucceeds(tasks.claimTask(asUser('hal'), 'hal', { id: 't2', orgId: 'alano-club', projectId: 'issueA' }));
   // Not for a newcomer, a removed member, or anyone, for the orphaned task.
   await assertFails(getDoc(doc(asUser('stranger'), 'tasks/t1')));
@@ -149,7 +149,7 @@ test('"owners" project access only adds issue owners and the org owner', async (
   assert.equal(await store.get('projectMembers/issueA_ivy'), null);
   // As an org member she still sees it (organization-wide visibility), but can't change it.
   await assertSucceeds(getDoc(doc(asUser('ivy'), 'tasks/t1')));
-  await assertFails(tasks.markDone(asUser('ivy'), 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }));
+  await assertFails(tasks.setStatus(asUser('ivy'), 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, 'done'));
   await assertSucceeds(getDoc(doc(asUser('hal'), 'tasks/t1')));
 });
 

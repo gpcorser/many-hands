@@ -57,19 +57,35 @@ test('a new person sets up a project and works a task: add, take, ask for help, 
   await row.getByRole('button', { name: 'Take it' }).click();
   await expect(row.getByRole('button', { name: /Mark .Call the caterer. done/ })).toBeVisible();
 
-  // Need help: visible update + Waiting, with no promise of a notification.
+  // Need help: a visible request that leaves the status alone unless Waiting is chosen.
   await page.getByRole('link', { name: 'Call the caterer' }).click();
   const panel = page.getByRole('dialog', { name: 'Call the caterer' });
+  const statusButton = (name) => panel.getByRole('group', { name: 'Status' }).getByRole('button', { name, exact: true });
+  await expect(statusButton('To do')).toHaveAttribute('aria-pressed', 'true');
   await panel.getByRole('button', { name: 'Need help' }).click();
   await panel.getByLabel('What do you need help with?').fill('Need their phone number');
-  await expect(panel.getByText('Nobody is notified automatically')).toBeVisible();
   await panel.getByRole('button', { name: 'Ask for help' }).click();
   await expect(panel.getByLabel('What do you need help with?')).toBeHidden();
-  await expect(panel.getByText('Waiting', { exact: true }).first()).toBeVisible();
   await expect(panel.getByText(/asked for help: Need their phone number/)).toBeVisible();
+  await expect(statusButton('To do')).toHaveAttribute('aria-pressed', 'true');
 
-  await panel.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(panel.getByText('Marked Done')).toBeVisible();
+  // Posting an update keeps the status too.
+  await panel.getByRole('button', { name: 'Post update' }).click();
+  await panel.getByLabel("What's the latest?").fill('Left a voicemail');
+  await panel.getByRole('button', { name: 'Post update' }).click();
+  await expect(panel.getByText(/posted an update: Left a voicemail/)).toBeVisible();
+  await expect(statusButton('To do')).toHaveAttribute('aria-pressed', 'true');
+
+  // An explicit status change, recorded with old and new status, and undone.
+  await statusButton('In progress').click();
+  await expect(statusButton('In progress')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByText('Status: To do → In progress')).toBeVisible();
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await expect(panel.getByText(/Undone/)).toBeVisible();
+  await expect(statusButton('To do')).toHaveAttribute('aria-pressed', 'true');
+
+  await statusButton('Done').click();
+  await expect(statusButton('Done')).toHaveAttribute('aria-pressed', 'true');
   await panel.getByRole('button', { name: '‹ Back' }).click();
 
   // Back on Today: nothing urgent, and the finished task is not in the lists.
@@ -138,7 +154,7 @@ test('an invited person joins after verifying their email, sees the whole organi
   await guest.goto('./#/');
   await expect(guest.getByRole('link', { name: 'Board task' })).toHaveCount(0);
 
-  // Messages badge: conversations awaiting MY reply, cleared by replying, not by reading.
+  // Messages: unread conversations. Reading clears them (no reply needed); Mark unread / Mark read.
   await guest.goto('./#/people');
   await guest.getByRole('link', { name: /Olive Owner/ }).click();
   await guest.getByRole('button', { name: 'Message' }).click();
@@ -146,22 +162,37 @@ test('an invited person joins after verifying their email, sees the whole organi
   await guest.getByRole('button', { name: 'Send' }).click();
   await expect(guest.getByText('Hi Olive, cookies are on me.')).toBeVisible();
   const conversationUrl = guest.url();
-  await expect(guest.getByRole('link', { name: 'Messages', exact: true })).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Messages', exact: true })).toBeVisible(); // my own message isn't unread
 
-  const awaiting = owner.getByRole('link', { name: 'Messages, 1 conversation awaiting your reply' });
+  const unreadOne = owner.getByRole('link', { name: 'Messages, 1 unread conversation' });
+  const noUnread = owner.getByRole('link', { name: 'Messages', exact: true });
   await owner.goto('./#/');
-  await expect(awaiting).toBeVisible();
+  await expect(unreadOne).toBeVisible();
   await owner.goto('./#/messages');
-  await expect(owner.getByText('Awaiting your reply', { exact: true })).toBeVisible();
+  await expect(owner.getByText('Awaiting your reply')).toHaveCount(0);
   await owner.getByRole('link', { name: /Gus Guest/ }).click();
   await expect(owner.getByText('Hi Olive, cookies are on me.')).toBeVisible();
-  await expect(awaiting).toBeVisible(); // reading doesn't clear it
+  await expect(noUnread).toBeVisible(); // reading clears it
+  await owner.getByRole('button', { name: 'Mark unread' }).click();
+  await expect(owner).toHaveURL(/#\/messages$/);
+  await expect(unreadOne).toBeVisible();
+  await owner.reload();
+  await expect(unreadOne).toBeVisible(); // it persists
+  await owner.getByRole('button', { name: 'Mark read: Gus Guest' }).click();
+  await expect(noUnread).toBeVisible();
+  await expect(owner.getByRole('button', { name: 'Mark unread: Gus Guest' })).toBeVisible();
+
+  // A reply the guest sees on screen is read; one that arrives while they're elsewhere is unread.
+  await owner.getByRole('link', { name: /Gus Guest/ }).click();
   await owner.getByLabel('Message', { exact: true }).fill('Thank you!');
   await owner.getByRole('button', { name: 'Send' }).click();
-  await expect(owner.getByText('Thank you!')).toBeVisible();
-  await expect(owner.getByRole('link', { name: 'Messages', exact: true })).toBeVisible();
-  // The guest now has a reply waiting, on their own device.
-  await expect(guest.getByRole('link', { name: 'Messages, 1 conversation awaiting your reply' })).toBeVisible();
+  await expect(guest.getByText('Thank you!')).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Messages', exact: true })).toBeVisible();
+  await guest.goto('./#/');
+  await owner.getByLabel('Message', { exact: true }).fill('See you Saturday');
+  await owner.getByRole('button', { name: 'Send' }).click();
+  await expect(guest.getByRole('link', { name: 'Messages, 1 unread conversation' })).toBeVisible();
+  await expect(noUnread).toBeVisible(); // my own messages don't count for me
 
   // Once removed from the organization, the history stays, nothing new can be sent, the badge drops it,
   // and the organization's projects disappear.

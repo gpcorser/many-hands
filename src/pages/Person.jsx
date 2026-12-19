@@ -1,12 +1,14 @@
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { personView } from '../lib/today.js';
+import { otherSharedOrgs, personOrgContext } from '../lib/people.js';
 import { displayPhone, phoneDigits, phoneHref } from '../lib/phone.js';
 import { openConversation } from '../lib/chat.js';
 import { PageHead, TopBar } from '../components/Layout.jsx';
 import { TaskList } from '../components/cards.jsx';
-import { Avatar, ErrorNote, Icons, firstName } from '../components/ui.jsx';
+import { Avatar, ErrorNote, Icons, OrgName, firstName } from '../components/ui.jsx';
 
 export function DetailRows({ member }) {
   const email = typeof member.email === 'string' ? member.email.trim() : '';
@@ -26,6 +28,33 @@ export function DetailRows({ member }) {
   );
 }
 
+// Other organizations we share, as short labels. Tapping one shows its full name (hover tooltips
+// don't exist on touch screens); screen readers get the full name either way.
+function AlsoIn({ orgs }) {
+  const [shown, setShown] = useState(null);
+  return (
+    <div className="org-chips">
+      <span className="muted-sm" id="also-in">Also in</span>
+      <ul className="chip-list" aria-labelledby="also-in">
+        {orgs.map((o) => {
+          const hasShort = o.label !== o.name;
+          const open = shown === o.id;
+          return (
+            <li key={o.id}>
+              {hasShort ? (
+                <button type="button" className="org-chip" title={o.name} aria-expanded={open}
+                  aria-label={`${o.label}: ${o.name}`} onClick={() => setShown(open ? null : o.id)}>
+                  {o.label}{open && <span className="org-chip-full" aria-hidden="true">· {o.name}</span>}
+                </button>
+              ) : <span className="org-chip">{o.name}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function Block({ id, title, tasks, empty }) {
   return (
     <section aria-labelledby={id} className="today-section">
@@ -41,7 +70,8 @@ function Block({ id, title, tasks, empty }) {
  */
 export default function Person() {
   const { memberId } = useParams();
-  const { uid, personById, orgById, tasks } = useData();
+  const { uid, personById, orgById, tasks, currentOrg } = useData();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const { busy, error, run } = useAction();
   if (memberId === uid) return <Navigate to="/me" replace />;
@@ -63,9 +93,10 @@ export default function Person() {
   const email = typeof person.email === 'string' ? person.email.trim() : '';
   const hasPhone = phoneDigits(person.phone).length === 10;
   const view = personView(tasks, uid, memberId);
-  const shared = person.orgIds.map((id) => orgById.get(id)?.name).filter(Boolean).join(', ');
   // person.orgIds are organizations we both belong to (that's how this card is visible at all).
-  const message = () => run(async () => navigate(`/messages/${await openConversation(uid, memberId, person.orgIds[0])}`));
+  const context = personOrgContext(person, orgById, { requestedOrgId: params.get('org'), currentOrgId: currentOrg?.id });
+  const others = otherSharedOrgs(person, orgById, context?.id);
+  const message = () => run(async () => navigate(`/messages/${await openConversation(uid, memberId, context?.id || person.orgIds[0])}`));
 
   return (
     <>
@@ -73,7 +104,8 @@ export default function Person() {
         <Link to="/people" className="topbar-back">‹ People</Link>
         <span className="topbar-title">{person.name}</span>
       </TopBar>
-      <PageHead eyebrow={shared} title={person.name}>
+      <PageHead eyebrow={context ? <>In <OrgName>{context.name}</OrgName></> : null} title={person.name}>
+        {others.length > 0 && <AlsoIn orgs={others} />}
         <div className="contact-actions" role="group" aria-label={`Contact ${person.name}`}>
           <button type="button" className="pill pill-sm" onClick={message} disabled={busy}>{busy ? 'Opening…' : 'Message'}</button>
           {hasPhone && <a className="pill pill-sm pill-plain" href={phoneHref(person.phone)}>Call</a>}

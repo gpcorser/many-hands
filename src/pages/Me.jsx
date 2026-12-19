@@ -51,7 +51,7 @@ export default function Me() {
                 <li key={o.id}>
                   <button type="button" className="person-row" onClick={() => openOrg(o)}>
                     <span className="stack-xs person-row-text">
-                      <strong>{o.kind === 'personal' ? 'Personal' : o.name}</strong>
+                      <strong className="ent-org">{o.kind === 'personal' ? 'Personal' : o.name}</strong>
                       <span className="muted-sm">{o.kind === 'personal' ? 'Only you can see this' : ORG_ROLE[o.role]}</span>
                     </span>
                     <Icons.chevron />

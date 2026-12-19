@@ -39,6 +39,10 @@ export const Icons = {
   calendar: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17" /><path d="M8 3v4" /><path d="M16 3v4" /></svg>),
   chevronLeft: (p) => (<svg width="16" height="16" strokeWidth="2.2" {...svgProps} {...p}><path d="M15 6l-6 6 6 6" /></svg>),
   me: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>),
+  search: (p) => (<svg width="22" height="22" strokeWidth="2" {...svgProps} {...p}><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L20 20" /></svg>),
+  more: (p) => (<svg width="22" height="22" strokeWidth="2.6" {...svgProps} {...p}><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>),
+  sliders: (p) => (<svg width="22" height="22" strokeWidth="2" {...svgProps} {...p}><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>),
+  close: (p) => (<svg width="16" height="16" strokeWidth="2.2" {...svgProps} {...p}><path d="M6 6l12 12M18 6L6 18" /></svg>),
   chevron: (p) => (<svg width="16" height="16" strokeWidth="2.2" {...svgProps} {...p}><path d="M9 6l6 6-6 6" /></svg>),
   lock: (p) => (<svg width="14" height="14" strokeWidth="2" {...svgProps} {...p}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>),
   admin: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></svg>),
@@ -309,5 +313,54 @@ export function ThemeSwitch({ dark, onToggle }) {
       <span>Dark mode</span>
       <span className="switch" aria-hidden="true" />
     </button>
+  );
+}
+
+// Entity names: organizations are blue, projects orange (tokens --org-fg / --project-fg in theme.css),
+// wherever they are named. The words around them ("In", "Project:") keep saying what they are, so
+// colour is never the only cue.
+export function OrgName({ children, className = '', ...rest }) {
+  return <span className={`ent-org${className ? ` ${className}` : ''}`} {...rest}>{children}</span>;
+}
+export function ProjectName({ children, className = '', ...rest }) {
+  return <span className={`ent-project${className ? ` ${className}` : ''}`} {...rest}>{children}</span>;
+}
+
+/**
+ * A small pop-over menu behind one button (disclosure pattern: Tab moves through the items, Escape or
+ * a tap outside closes it and returns focus to the button). `children(close)` renders the items.
+ */
+export function PopMenu({ label, icon, text, align = 'end', className = '', children }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef(null);
+  const button = useRef(null);
+  const panelId = useId();
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false); };
+    const key = (e) => { if (e.key === 'Escape') { setOpen(false); button.current?.focus(); } };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', key);
+    // Keyboard users land on the first item.
+    wrap.current?.querySelector('.pop-panel button, .pop-panel input, .pop-panel a')?.focus();
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', key);
+    };
+  }, [open]);
+  const close = () => { setOpen(false); button.current?.focus(); };
+  return (
+    <div className={`pop${className ? ` ${className}` : ''}`} ref={wrap}
+      onBlur={(e) => { if (open && e.relatedTarget && !wrap.current?.contains(e.relatedTarget)) setOpen(false); }}>
+      <button ref={button} type="button" className={`icon-btn${text ? ' has-text' : ''}`} aria-expanded={open} aria-controls={panelId}
+        aria-label={text ? undefined : label} onClick={() => setOpen((o) => !o)}>
+        {icon}{text && <span>{text}</span>}
+      </button>
+      {open && (
+        <div id={panelId} className={`pop-panel pop-${align}`} role="group" aria-label={label}>
+          {children(close)}
+        </div>
+      )}
+    </div>
   );
 }

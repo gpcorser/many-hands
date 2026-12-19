@@ -77,7 +77,7 @@ const { owner, admin, member } = PEOPLE;
 const starting = await buildStartingOrg((uid) => dbs[uid], { owner, admin, member });
 await buildSampleOrgs((uid) => dbs[uid], { owner, admin, member });
 
-// One conversation awaiting the owner's reply, so the Messages badge shows in the preview.
+// One unread conversation for the owner, so the Messages badge shows in the preview.
 {
   const m = dbs[member.uid];
   const ids = [member.uid, owner.uid].sort();

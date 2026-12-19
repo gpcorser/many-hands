@@ -6,6 +6,7 @@ import { useTheme } from '../lib/theme.jsx';
 import { orgFullName } from '../lib/model.js';
 import AssistantMount from '../assistant/index.jsx';
 import { Avatar, Icons, Loading, Logo } from './ui.jsx';
+import { StatusUndoBar } from './StatusUndo.jsx';
 import { badgeText, messagesLinkLabel } from '../lib/chat-contract.js';
 
 // Phones get six tabs. Calendar is one tap away from Today and My tasks; desktops list it too.
@@ -26,9 +27,9 @@ export default function Layout() {
   const { dark, toggle } = useTheme();
   const links = isAdmin ? [...LINKS, ADMIN_LINK] : LINKS;
   const phoneCount = links.filter((l) => !l.desktopOnly).length;
-  const { loading, updating, awaitingReply } = useData();
-  // Conversations where the other person spoke last and I haven't replied (see chat-contract.js).
-  const awaiting = awaitingReply.length;
+  const { loading, updating, unreadCount } = useData();
+  // Conversations with unread incoming messages, or marked unread (see chat-contract.js).
+  const unread = unreadCount;
   const online = useOnline();
   const { pathname } = useLocation();
 
@@ -48,10 +49,10 @@ export default function Layout() {
         </NavLink>
         <nav aria-label="Main" className="nav-links" style={{ '--nav-count': phoneCount }}>
           {links.map(({ to, label, icon: Icon, end, desktopOnly }) => {
-            const badge = to === '/messages' ? badgeText(awaiting) : null;
+            const badge = to === '/messages' ? badgeText(unread) : null;
             return (
               <NavLink key={to} to={to} end={end} className={`nav-link${desktopOnly ? ' desktop-only' : ''}`}
-                aria-label={to === '/messages' ? messagesLinkLabel(awaiting) : undefined}>
+                aria-label={to === '/messages' ? messagesLinkLabel(unread) : undefined}>
                 <Icon />
                 {label}
                 {badge && <span className="nav-badge" aria-hidden="true">{badge}</span>}
@@ -78,6 +79,7 @@ export default function Layout() {
           </div>
         )}
         {updating ? <Updating /> : loading ? <Loading /> : <Outlet />}
+        <StatusUndoBar />
       </main>
       {!loading && <AssistantMount />}
     </div>
@@ -101,11 +103,11 @@ export function TopBar({ children }) {
 }
 
 // A compact page heading: no oversized hero, so the work starts near the top of a phone screen.
-export function PageHead({ eyebrow, title, children }) {
+export function PageHead({ eyebrow, title, titleClass = '', className = '', children }) {
   return (
-    <section className="page-head">
+    <section className={`page-head${className ? ` ${className}` : ''}`}>
       {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-      <h1 className="page-title">{title}</h1>
+      <h1 className={`page-title${titleClass ? ` ${titleClass}` : ''}`}>{title}</h1>
       {children}
     </section>
   );
@@ -118,7 +120,7 @@ export function OrgSwitcher() {
   return (
     <label className="org-switch">
       <span className="sr-only">Organization</span>
-      <select className="field select" value={currentOrg.id} onChange={(e) => setCurrentOrgId(e.target.value)} aria-label="Organization">
+      <select className="field select ent-org" value={currentOrg.id} onChange={(e) => setCurrentOrgId(e.target.value)} aria-label="Organization">
         {orgs.map((o) => <option key={o.id} value={o.id}>{orgFullName(o)}</option>)}
       </select>
     </label>

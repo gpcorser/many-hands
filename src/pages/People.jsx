@@ -4,7 +4,7 @@ import { useData } from '../lib/data.jsx';
 import { filterMembers } from '../lib/filter.js';
 import { ORG_ROLE } from '../lib/model.js';
 import { OrgSwitcher, PageHead, TopBar } from '../components/Layout.jsx';
-import { Avatar, Icons } from '../components/ui.jsx';
+import { Avatar, Icons, OrgName } from '../components/ui.jsx';
 import { GetStarted } from './Projects.jsx';
 
 export default function People() {
@@ -32,7 +32,7 @@ export default function People() {
   return (
     <>
       <TopBar>People</TopBar>
-      <PageHead eyebrow={currentOrg.kind === 'personal' ? 'Personal · only you' : currentOrg.name} title="People.">
+      <PageHead eyebrow={<OrgName>{currentOrg.kind === 'personal' ? 'Personal · only you' : currentOrg.name}</OrgName>} title="People.">
         <OrgSwitcher />
       </PageHead>
       <div className="page-body">
@@ -47,7 +47,7 @@ export default function People() {
         <ul className="plain-list">
           {shown.map((m) => (
             <li key={m.uid}>
-              <Link to={m.uid === uid ? '/me' : `/people/${m.uid}`} className="person-row">
+              <Link to={m.uid === uid ? '/me' : `/people/${m.uid}?org=${encodeURIComponent(currentOrg.id)}`} className="person-row">
                 <Avatar id={m.uid} name={m.name} size={44} />
                 <span className="stack-xs person-row-text">
                   <strong>{m.name}{m.uid === uid && ' (you)'}</strong>

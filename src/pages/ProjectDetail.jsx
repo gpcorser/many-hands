@@ -3,14 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../firebase.js';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { PROJECT_ROLE, TITLE_MAX, TEXT_MAX } from '../lib/model.js';
+import { PROJECT_ROLE, TITLE_MAX, TEXT_MAX, orgFullName } from '../lib/model.js';
 import { canJoinProject, canManageProject, isOrgAdminRole } from '../lib/permissions.js';
 import { byPriorityThenDue } from '../lib/today.js';
 import { addProjectMember, removeProjectMember, setProjectRole, updateProject } from '../services/projects.js';
 import { PageHead, TopBar } from '../components/Layout.jsx';
 import { TaskList } from '../components/cards.jsx';
 import { AddTaskButton } from '../components/AddTask.jsx';
-import { Avatar, ConfirmRow, DueBadge, ErrorNote, Icons, StatusBadge } from '../components/ui.jsx';
+import { Avatar, ConfirmRow, DueBadge, ErrorNote, Icons, OrgName, StatusBadge } from '../components/ui.jsx';
 
 function Group({ id, title, tasks, empty }) {
   return (
@@ -26,7 +26,7 @@ function MemberRow({ project, member, manage, isMe }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <li className="plain-row member-row">
-      <Link to={isMe ? '/me' : `/people/${member.uid}`} className="member-row-main">
+      <Link to={isMe ? '/me' : `/people/${member.uid}?org=${encodeURIComponent(project.orgId)}`} className="member-row-main">
         <Avatar id={member.uid} name={member.name} size={36} />
         <span className="stack-xs">
           <strong>{member.name}{isMe && ' (you)'}</strong>
@@ -83,7 +83,7 @@ function Members({ project, manage }) {
       <h2 id="h-members" className="section-title">People on this project<span className="count">{members.length}</span></h2>
       <p className="muted-sm section-note">
         {org?.kind === 'org'
-          ? `Everyone in ${org.name} can see this project and its tasks. Only the people listed here can add, take or change tasks.`
+          ? <>Everyone in <OrgName>{org.name}</OrgName> can see this project and its tasks. Only the people listed here can add, take or change tasks.</>
           : 'This is your personal workspace: only you can see it.'}
       </p>
       <ul className="plain-list">
@@ -92,7 +92,7 @@ function Members({ project, manage }) {
       {manage && org?.kind === 'org' && (
         candidates.length ? (
           <form className="inline-create" onSubmit={add} aria-label="Add someone to this project">
-            <label className="lbl">Add someone from {org.name}
+            <label className="lbl">Add someone from <OrgName>{org.name}</OrgName>
               <select className="field select" value={pick} onChange={(e) => setPick(e.target.value)}>
                 <option value="">Choose a person…</option>
                 {candidates.map((m) => <option key={m.uid} value={m.uid}>{m.name}</option>)}
@@ -107,7 +107,7 @@ function Members({ project, manage }) {
             <button type="submit" className="pill" disabled={busy || !pick}>{busy ? 'Adding…' : 'Add to project'}</button>
           </form>
         ) : (
-          <p className="muted-sm">Everyone in {org.name} is already in this project.</p>
+          <p className="muted-sm">Everyone in <OrgName>{org.name}</OrgName> is already in this project.</p>
         )
       )}
       {canInvite && (
@@ -117,7 +117,7 @@ function Members({ project, manage }) {
   );
 }
 
-function Settings({ project }) {
+function Settings({ project, org }) {
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description || '');
   const [dueDate, setDueDate] = useState(project.dueDate || '');
@@ -136,6 +136,11 @@ function Settings({ project }) {
     <details className="more-details settings">
       <summary className="textlink">Project settings</summary>
       <form className="stack-md more-details-body" onSubmit={save} aria-label="Project settings">
+        {/* Shown, never edited here: a project stays in its organization. */}
+        <div className="lbl">
+          <span id={`org-of-${project.id}`}>Organization</span>
+          <p className="field field-readonly ent-org" aria-labelledby={`org-of-${project.id}`}>{orgFullName(org)}</p>
+        </div>
         <label className="lbl">Name
           <input className="field" required maxLength={TITLE_MAX} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
@@ -200,9 +205,9 @@ export default function ProjectDetail() {
     <>
       <TopBar>
         <Link to="/projects" className="topbar-back">‹ Projects</Link>
-        <span className="topbar-title">{project.name}</span>
+        <span className="topbar-title ent-project">{project.name}</span>
       </TopBar>
-      <PageHead eyebrow={org?.kind === 'personal' ? 'Personal · only you' : org?.name} title={project.name}>
+      <PageHead eyebrow={<OrgName>{org?.kind === 'personal' ? 'Personal · only you' : org?.name}</OrgName>} title={project.name} titleClass="ent-project">
         {project.description && <p className="muted preline">{project.description}</p>}
         <span className="row-badges">
           {project.status === 'archived' && <StatusBadge status="archived" />}
@@ -211,7 +216,7 @@ export default function ProjectDetail() {
         </span>
         {myRole ? <AddTaskButton projectId={project.id} /> : (
           <div className="note-box stack-sm" role="note">
-            <p>You can see this project because you're in {org?.name}. To add, take or change its tasks, you need a place on it.</p>
+            <p>You can see this project because you're in <OrgName>{org?.name}</OrgName>. To add, take or change its tasks, you need a place on it.</p>
             {canJoinProject(can, project) ? (
               <>
                 <button type="button" className="pill pill-sm" disabled={join.busy}
@@ -246,7 +251,7 @@ export default function ProjectDetail() {
 
         <Members project={project} manage={manage} />
 
-        {manage && <Settings key={project.updatedAt?.toMillis?.() ?? 0} project={project} />}
+        {manage && <Settings key={project.updatedAt?.toMillis?.() ?? 0} project={project} org={org} />}
 
         {org?.kind === 'org' && myRole && (
           <div className="stack-md">

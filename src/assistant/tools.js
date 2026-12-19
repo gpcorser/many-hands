@@ -3,7 +3,7 @@
 // those rules so the assistant can refuse up front, say why, and offer something the member can do instead.
 // It only ever sees tasks the member can already read.
 import { db } from '../firebase.js';
-import { addComment, claimTask, deleteComment, giveBack, setStatus } from '../services/tasks.js';
+import { addComment, claimTask, deleteComment, giveBack, setStatus, undoStatusChange } from '../services/tasks.js';
 import { TASK_STATUS } from '../lib/model.js';
 import { canClaim, canEditTask, isMemberOf } from '../lib/permissions.js';
 
@@ -148,8 +148,8 @@ export async function runAction(action, ctx) {
     return { undo: { prevStatus: task.status }, done: `You took “${task.title}”.` };
   }
   if (action.kind === 'status') {
-    await setStatus(db, ctx.uid, task, fresh.next);
-    return { undo: { prevStatus: task.status }, done: `“${task.title}” is now ${TASK_STATUS[fresh.next]}.` };
+    const change = await setStatus(db, ctx.uid, task, fresh.next);
+    return { undo: { prevStatus: task.status, change }, done: `“${task.title}” is now ${TASK_STATUS[fresh.next]}.` };
   }
   if (action.kind === 'comment') {
     const commentId = await addComment(db, ctx.uid, task, fresh.text);
@@ -162,7 +162,8 @@ export async function runAction(action, ctx) {
 export async function undoAction(action, ctx) {
   const { kind, undo } = action;
   if (kind === 'take') await giveBack(db, ctx.uid, ref(action));
-  else if (kind === 'status') await setStatus(db, ctx.uid, ref(action), undo.prevStatus);
+  // Only while nobody has changed the task since; otherwise Undo is refused rather than overwriting it.
+  else if (kind === 'status') { if (undo.change) await undoStatusChange(db, ctx.uid, undo.change); }
   else if (kind === 'comment') await deleteComment(db, undo.commentId);
   else throw new Error('unknown action');
 }

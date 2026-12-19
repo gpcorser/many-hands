@@ -3,15 +3,16 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../firebase.js';
 import { useActivity, useComments, useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { PRIORITY, TASK_STATUS, TEXT_MAX, TITLE_MAX } from '../lib/model.js';
+import { PRIORITY, TEXT_MAX, TITLE_MAX } from '../lib/model.js';
 import { canAssignOthers, canClaim, canDeleteTask, canEditTask, canGiveBack, isMemberOf } from '../lib/permissions.js';
 import {
-  addComment, assignTask, claimTask, deleteComment, deleteTask, editTask, giveBack, markDone, needHelp, postUpdate, setStatus, updateComment,
+  addComment, assignTask, claimTask, deleteComment, deleteTask, editTask, giveBack, needHelp, postUpdate, updateComment,
 } from '../services/tasks.js';
 import {
   Avatar, ConfirmRow, DueBadge, ErrorNote, FollowUpBadge, LockNote, Modal, PriorityBadge, Segmented, StatusBadge, firstName, formatWhen,
 } from '../components/ui.jsx';
 import { formatDue } from '../lib/dates.js';
+import { StatusPicker, StatusUndoBar } from '../components/StatusUndo.jsx';
 
 const millis = (x) => x.createdAt?.toMillis?.() ?? Date.now();
 
@@ -111,18 +112,22 @@ function Timeline({ task }) {
   );
 }
 
-// Note + optional status for "Update", or a request for "Need help".
-function NoteForm({ label, placeholder, submitLabel, withStatus, task, onSubmit, onCancel }) {
+// A progress note ("Post update") or a help request ("Need help"). Neither changes the status;
+// a help request can also mark the task Waiting, but only when that box is ticked.
+function NoteForm({ label, placeholder, submitLabel, offerWaiting, task, onSubmit, onCancel }) {
   const [text, setText] = useState('');
-  const [status, setStatusValue] = useState(task.status === 'todo' ? 'doing' : task.status);
+  const [waiting, setWaiting] = useState(false);
   const { busy, error, run } = useAction();
   return (
-    <form className="note-form" onSubmit={(e) => { e.preventDefault(); run(async () => { await onSubmit(text.trim(), status); onCancel(); }); }}>
+    <form className="note-form" onSubmit={(e) => { e.preventDefault(); run(async () => { await onSubmit(text.trim(), { markWaiting: waiting }); onCancel(); }); }}>
       <label className="lbl">{label}
         <textarea className="field" rows={3} autoFocus maxLength={500} required placeholder={placeholder} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
-      {withStatus && (
-        <Segmented label="Status" name="update-status" options={{ todo: 'To do', doing: 'In progress', waiting: 'Waiting' }} value={status} onChange={setStatusValue} />
+      {offerWaiting && task.status !== 'waiting' && (
+        <label className="check-row">
+          <input type="checkbox" checked={waiting} onChange={(e) => setWaiting(e.target.checked)} />
+          Also set status to Waiting
+        </label>
       )}
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">
@@ -140,13 +145,12 @@ function EditDetails({ task, onDone }) {
   const [dueDate, setDueDate] = useState(task.dueDate || '');
   const [followUpDate, setFollowUpDate] = useState(task.followUpDate || '');
   const [priority, setPriority] = useState(PRIORITY[task.priority] ? task.priority : 'normal');
-  const [status, setStatusValue] = useState(task.status);
   const { busy, error, run } = useAction();
   const save = (e) => {
     e.preventDefault();
     run(async () => {
       await editTask(db, uid, task, {
-        title: title.trim(), description: description.trim(), dueDate: dueDate || null, followUpDate: followUpDate || null, priority, status,
+        title: title.trim(), description: description.trim(), dueDate: dueDate || null, followUpDate: followUpDate || null, priority,
       });
       onDone();
     });
@@ -168,7 +172,6 @@ function EditDetails({ task, onDone }) {
         </label>
       </div>
       <Segmented label="Priority" name="edit-priority" options={PRIORITY} value={priority} onChange={setPriority} />
-      <Segmented label="Status" name="edit-status" options={TASK_STATUS} value={status} onChange={setStatusValue} />
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">
         <button type="submit" className="pill" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
@@ -213,7 +216,7 @@ export default function TaskPanel() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mode, setMode] = useState(null); // 'update' | 'help' | 'edit' | 'delete'
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction();
   // Back to the page underneath: the previous history entry when there is one.
   const close = () => (location.state?.backgroundLocation ? navigate(-1) : navigate('/'));
   const task = taskById.get(taskId);
@@ -246,10 +249,10 @@ export default function TaskPanel() {
             <PriorityBadge priority={task.priority} />
           </div>
           <h1>{task.title}</h1>
-          {project && <Link to={`/projects/${project.id}`} className="muted-sm">In {project.name}</Link>}
+          {project && <span className="muted-sm">In <Link to={`/projects/${project.id}`} className="ent-project">{project.name}</Link></span>}
 
           {task.assigneeId ? (
-            <Link to={mine ? '/me' : `/people/${task.assigneeId}`} className="assignee-chip">
+            <Link to={mine ? '/me' : `/people/${task.assigneeId}?org=${encodeURIComponent(task.orgId)}`} className="assignee-chip">
               <Avatar id={task.assigneeId} name={assigneeName} size={36} />
               {mine ? 'You are responsible' : `${assigneeName} is responsible`}
             </Link>
@@ -264,28 +267,22 @@ export default function TaskPanel() {
             </div>
           )}
 
+          {editable && <StatusPicker task={task} onError={setError} />}
+          <StatusUndoBar inline taskId={task.id} />
           {editable && !mode && (
             <div className="action-bar" role="group" aria-label="Task actions">
-              {done ? (
-                <button type="button" className="pill pill-lg" disabled={busy} onClick={() => run(() => setStatus(db, uid, task, task.assigneeId ? 'doing' : 'todo'))}>Reopen</button>
-              ) : (
-                <>
-                  <button type="button" className="pill pill-lg action-done" disabled={busy} onClick={() => run(() => markDone(db, uid, task))}>Done</button>
-                  <button type="button" className="pill pill-lg pill-plain" onClick={() => setMode('update')}>Update</button>
-                  <button type="button" className="pill pill-lg pill-plain" onClick={() => setMode('help')}>Need help</button>
-                </>
-              )}
+              <button type="button" className="pill pill-plain" onClick={() => setMode('update')}>Post update</button>
+              <button type="button" className="pill pill-plain" onClick={() => setMode('help')}>Need help</button>
             </div>
           )}
           {mode === 'update' && (
-            <NoteForm task={task} withStatus label="What's the latest?" placeholder="e.g. Called them, waiting to hear back" submitLabel="Post update"
-              onSubmit={(text, status) => postUpdate(db, uid, task, text, status)} onCancel={() => setMode(null)} />
+            <NoteForm task={task} label="What's the latest?" placeholder="e.g. Called them, waiting to hear back" submitLabel="Post update"
+              onSubmit={(text) => postUpdate(db, uid, task, text)} onCancel={() => setMode(null)} />
           )}
           {mode === 'help' && (
-            <NoteForm task={task} label="What do you need help with?" placeholder="e.g. Need a second driver on Saturday" submitLabel="Ask for help"
-              onSubmit={(text) => needHelp(db, uid, task, text)} onCancel={() => setMode(null)} />
+            <NoteForm task={task} offerWaiting label="What do you need help with?" placeholder="e.g. Need a second driver on Saturday" submitLabel="Ask for help"
+              onSubmit={(text, opts) => needHelp(db, uid, task, text, opts)} onCancel={() => setMode(null)} />
           )}
-          {mode === 'help' && <p className="hint">This marks the task Waiting and adds your request to its updates. Nobody is notified automatically.</p>}
           <ErrorNote>{error}</ErrorNote>
 
           <div className="desc-card">

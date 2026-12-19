@@ -4,8 +4,9 @@ import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { issueHealth } from '../lib/health.js';
 import { canClaim } from '../lib/permissions.js';
-import { claimTask, markDone } from '../services/tasks.js';
-import { DueBadge, ErrorNote, FollowUpBadge, Icons, PriorityBadge, StatusBadge, firstName } from './ui.jsx';
+import { claimTask } from '../services/tasks.js';
+import { DueBadge, ErrorNote, FollowUpBadge, OrgName, PriorityBadge, ProjectName, StatusBadge, firstName } from './ui.jsx';
+import { useStatusChange } from './StatusUndo.jsx';
 
 export const taskPath = (task) => `/task/${task.id}`;
 
@@ -32,20 +33,15 @@ export function TakeButton({ task, label = 'Take it' }) {
   );
 }
 
+// A labeled "Mark done" button. The change can be undone from the bar that appears.
 function DoneButton({ task }) {
-  const { uid } = useData();
+  const { changeStatus } = useStatusChange();
   const { busy, error, run } = useAction();
   return (
     <>
-      <button
-        type="button"
-        className="row-done"
-        aria-label={`Mark “${task.title}” done`}
-        title="Mark done"
-        disabled={busy}
-        onClick={() => run(() => markDone(db, uid, task))}
-      >
-        <Icons.check />
+      <button type="button" className="pill pill-sm pill-plain row-done" aria-label={`Mark “${task.title}” done`}
+        disabled={busy} onClick={() => run(() => changeStatus(task, 'done'))}>
+        Mark done
       </button>
       <ErrorNote>{error}</ErrorNote>
     </>
@@ -53,7 +49,7 @@ function DoneButton({ task }) {
 }
 
 /**
- * One task in a list. The whole row opens the task. My open tasks get a one-tap Done button;
+ * One task in a list. The whole row opens the task. My open tasks get a labeled Mark done button;
  * unassigned tasks get Take it.
  */
 export function TaskRow({ task, showProject = true, showAssignee = true }) {
@@ -62,14 +58,19 @@ export function TaskRow({ task, showProject = true, showAssignee = true }) {
   const org = project && orgById.get(project.orgId);
   const mine = task.assigneeId === uid;
   const open = task.status !== 'done';
-  const where = [project?.name, org && org.kind === 'org' && orgById.size > 1 ? org.name : null].filter(Boolean).join(' · ');
+  const orgShown = org && org.kind === 'org' && orgById.size > 1 ? org.name : null;
   const who = !task.assigneeId ? 'Needs someone' : mine ? 'You' : firstName(nameOf(task.assigneeId));
 
   return (
     <li className={`task-row${mine && open ? ' is-mine' : ''}${task.status === 'done' ? ' is-done' : ''}`}>
       <div className="task-row-main">
         <TaskLink task={task} className="stretched task-row-title">{task.title}</TaskLink>
-        {showProject && where && <span className="muted-sm">{where}</span>}
+        {showProject && project && (
+          <span className="muted-sm task-row-where">
+            <ProjectName>{project.name}</ProjectName>
+            {orgShown && <> · <OrgName>{orgShown}</OrgName></>}
+          </span>
+        )}
         <span className="row-badges">
           {task.status !== 'todo' && <StatusBadge status={task.status} />}
           <DueBadge item={task} />
@@ -104,7 +105,7 @@ export function ProjectCard({ project }) {
   return (
     <Link to={`/projects/${project.id}`} className="card project-card">
       <div className="row-between">
-        <h3>{project.name}</h3>
+        <h3 className="ent-project">{project.name}</h3>
         {project.status === 'archived' && <StatusBadge status="archived" />}
       </div>
       <DueBadge item={project} />

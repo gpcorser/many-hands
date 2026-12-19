@@ -4,12 +4,15 @@
 import {
   collection,
   doc,
+  getDocFromServer,
   query,
+  runTransaction,
   serverTimestamp,
   where,
   writeBatch,
 } from 'firebase/firestore';
 import { ACTIVITY_MAX, TASK_STATUS } from '../lib/model.js';
+import { plainInstant, statusChangeText, statusUndoText, undoProblem } from '../lib/status.js';
 import { newId, requireOnline, watch } from './common.js';
 
 const clip = (text = '', max = ACTIVITY_MAX) => String(text).trim().slice(0, max);
@@ -67,31 +70,77 @@ async function update(db, uid, task, patch, activity) {
   await batch.commit();
 }
 
-/** Edits title, description, priority and dates. */
+/** Edits title, description, priority and dates. Status has its own control (setStatus). */
 export function editTask(db, uid, task, patch) {
-  const allowed = ['title', 'description', 'priority', 'dueDate', 'followUpDate', 'status'];
+  const allowed = ['title', 'description', 'priority', 'dueDate', 'followUpDate'];
   const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
   return update(db, uid, task, clean, { type: 'edited', text: 'Edited the details' });
 }
 
-export function setStatus(db, uid, task, status) {
-  return update(db, uid, task, { status }, { type: 'status', text: `Marked ${TASK_STATUS[status]}` });
-}
+const activityRef = (db) => doc(collection(db, 'activity'));
+const activityData = (uid, task, type, text) => ({
+  taskId: task.id, projectId: task.projectId, orgId: task.orgId, actorId: uid, type, text: clip(text), createdAt: serverTimestamp(),
+});
 
-export const markDone = (db, uid, task) => setStatus(db, uid, task, 'done');
-
-/** A progress note that everyone on the project can see in the task's history. */
-export function postUpdate(db, uid, task, text, status) {
-  const patch = status && status !== task.status ? { status } : {};
-  return update(db, uid, task, patch, { type: 'update', text });
+/**
+ * Sets a task's status, deliberately and on its own: nothing else about the task changes. Reads the
+ * task first so the history records the real old status even if the screen was a moment behind.
+ *
+ * Returns the change for Undo: { taskId, from, to, at }, where `at` is the updatedAt this write
+ * produced (read back from the server). Returns null when the task already had that status.
+ */
+export async function setStatus(db, uid, task, status) {
+  requireOnline();
+  if (!TASK_STATUS[status]) throw Object.assign(new Error('bad status'), { code: 'app/invalid-status' });
+  const ref = doc(db, 'tasks', task.id);
+  const from = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw Object.assign(new Error('gone'), { code: 'app/task-gone' });
+    const current = { id: task.id, ...snap.data() };
+    if (current.status === status) return null;
+    tx.update(ref, { status, updatedAt: serverTimestamp() });
+    tx.set(activityRef(db), activityData(uid, current, 'status', statusChangeText(current.status, status)));
+    return current.status;
+  });
+  if (from === null) return null;
+  const after = await getDocFromServer(ref);
+  return { taskId: task.id, from, to: status, at: plainInstant(after.data()?.updatedAt) };
 }
 
 /**
- * Asks for help: the task becomes Waiting and the request is recorded in its history.
- * Nobody is notified automatically; people see it on the task, in Waiting lists, and on the person view.
+ * Reverses a change from setStatus, but only if nobody has changed the task since (see undoProblem).
+ * Fails with app/undo-stale instead of overwriting a newer change.
  */
-export function needHelp(db, uid, task, text) {
-  return update(db, uid, task, { status: 'waiting' }, { type: 'help', text: text?.trim() || 'Needs help' });
+export async function undoStatusChange(db, uid, change) {
+  requireOnline();
+  const ref = doc(db, 'tasks', change.taskId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const current = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    const problem = undoProblem(current, change);
+    if (problem) throw Object.assign(new Error(problem), { code: 'app/undo-stale', friendly: problem });
+    tx.update(ref, { status: change.from, updatedAt: serverTimestamp() });
+    tx.set(activityRef(db), activityData(uid, current, 'status', statusUndoText(change.to, change.from)));
+  });
+}
+
+/** A progress note that everyone on the project can see in the task's history. Status is untouched. */
+export function postUpdate(db, uid, task, text) {
+  return update(db, uid, task, {}, { type: 'update', text });
+}
+
+/**
+ * Asks for help: the request is recorded in the task's history. Status is untouched unless the person
+ * also chose Waiting (markWaiting). Nobody is notified automatically.
+ */
+export async function needHelp(db, uid, task, text, { markWaiting = false } = {}) {
+  requireOnline();
+  const waiting = markWaiting && task.status !== 'waiting';
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'tasks', task.id), { ...(waiting ? { status: 'waiting' } : {}), updatedAt: serverTimestamp() });
+  addActivity(db, batch, uid, task, 'help', text?.trim() || 'Needs help');
+  if (waiting) addActivity(db, batch, uid, task, 'status', statusChangeText(task.status, 'waiting'));
+  await batch.commit();
 }
 
 /** Takes an unassigned task. Fails with app/already-taken if someone got there first. */

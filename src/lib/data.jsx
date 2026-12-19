@@ -5,7 +5,8 @@ import { watchMyOrgMemberships, watchOrg, watchOrgDirectory } from '../services/
 import { watchOrgProjectMembers, watchOrgProjects } from '../services/projects.js';
 import { watchOrgTasks, watchTaskActivity, watchTaskComments } from '../services/tasks.js';
 import { subscribeToConversations } from './chat.js';
-import { conversationsAwaitingReply } from './chat-contract.js';
+import { unreadConversations } from './chat-contract.js';
+import { watchReadStates } from '../services/chatReads.js';
 
 const DataContext = createContext(null);
 export const useData = () => useContext(DataContext);
@@ -83,6 +84,9 @@ export function DataProvider({ children }) {
   const [updating, setUpdating] = useState(false);
   const [conversations, setConversations] = useState(null);
   const [conversationsError, setConversationsError] = useState(null);
+  // My private read state per conversation (Map). Empty if it can't be read: then everything whose
+  // latest message is incoming counts as unread, which is the safe direction.
+  const [readStates, setReadStates] = useState(() => new Map());
 
   useEffect(() => {
     setOrgMemberships(null);
@@ -102,6 +106,14 @@ export function DataProvider({ children }) {
       console.error(e);
       setConversationsError(e);
       setConversations([]);
+    });
+  }, [uid]);
+
+  useEffect(() => {
+    setReadStates(new Map());
+    return watchReadStates(db, uid, setReadStates, (e) => {
+      console.error(e);
+      setReadStates(new Map());
     });
   }, [uid]);
 
@@ -181,8 +193,9 @@ export function DataProvider({ children }) {
     const projectsIn = (orgId) => projects.filter((p) => p.orgId === orgId);
 
     // A conversation can take a reply while we still share an organization (the rules check the same).
+    // Read/unread doesn't depend on this: old conversations can still be read and marked.
     const canReplyTo = (otherId) => otherId !== uid && personById.has(otherId);
-    const awaitingReply = conversations ? conversationsAwaitingReply(conversations, uid, canReplyTo) : [];
+    const unread = conversations ? unreadConversations(conversations, uid, readStates) : [];
 
     // This version reads tasks per organization. If every organization's task query is refused, the
     // database is still on the previous rules (the app was published before the rules): say so.
@@ -223,12 +236,13 @@ export function DataProvider({ children }) {
       conversations,
       conversationsError,
       canReplyTo,
-      awaitingReply,
-      awaitingReplyIds: new Set(awaitingReply.map((c) => c.id)),
+      readStates,
+      unreadCount: unread.length,
+      unreadIds: new Set(unread.map((c) => c.id)),
       // Used by permission checks in src/lib/permissions.js.
       can: { uid, orgRole, projectRole },
     };
-  }, [updating, uid, orgMemberships, orgIds, orgDocs, directories, orgProjectLists, orgTaskLists, orgRosters, chosenOrgId, setCurrentOrgId, conversations, conversationsError]);
+  }, [updating, uid, orgMemberships, orgIds, orgDocs, directories, orgProjectLists, orgTaskLists, orgRosters, chosenOrgId, setCurrentOrgId, conversations, conversationsError, readStates]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

@@ -89,7 +89,7 @@ The emulator tests need Java 21 or newer. The first run downloads the emulator.
 ```bash
 npm install
 npm test             # unit tests (no emulator)
-npm run test:rules   # rules, chat (incl. Messages badge), migration, release-gap and starting-organization tests (Firestore emulator)
+npm run test:rules   # rules, chat (incl. read/unread), task status, project move, migration and release tests (Firestore emulator)
 npm run test:e2e     # UI tests in Chromium at phone and desktop sizes (Auth + Firestore emulators)
 ```
 

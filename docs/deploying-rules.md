@@ -80,6 +80,26 @@ If the rules deploy fails, **don't merge**. Nothing has changed for anyone.
 
 **Rollback.** Undo the app first, then the rules: revert the merge on `main` (Pages republishes the old app, which works under either rules version). Then, if you also want the old visibility back, restore the previous release in Firebase console → Firestore → Rules. Rolling back the rules while the new app is live shows "being updated" until the app is reverted too.
 
+## Release: read / unread messages and explicit task status
+
+The rules gain one block, `chatReads/{uid}/conversations/{id}` (private read states). Nothing else in the rules changes. Task status needs no rules change.
+
+| State | What happens | Safe? |
+| --- | --- | --- |
+| **New rules, old app** | The old app never touches `chatReads`. Its task, message and comment writes are unchanged and accepted. | Yes |
+| **New app, old rules** (merged before the rules deploy) | Status selector, Undo, updates and help all work. Reading read states is refused, so every conversation whose latest message is incoming shows as unread, and Mark read / Mark unread show "You don't have permission to do that." Messaging works. | Yes, nothing exposed or lost; read/unread just doesn't stick until the rules are live |
+| **Cached PWAs** | Behave as "old app" until reopened. | Yes |
+
+Both directions are tested against a copy of the live rules (`tests/fixtures/firestore.rules.2026-12-18`, blob c0b52fd) in `tests/release-unread.test.js`.
+
+This release also carries the compact Projects header, entity colors, the trimmed Today screen and the assistant button move (2026-12-19, later). Those are app-only: `firestore.rules` is unchanged by them, so the rules to publish are still exactly the `chatReads` change. Deploy `firestore.rules` from the **tested branch commit named in the pull request**, not from `main` (where it doesn't exist yet).
+
+**Order: rules first, then merge.** Use the same steps as the previous release (check out the reviewed PR commit, `npm.cmd run test:rules`, dry run, deploy, merge only after "Deploy complete!", log out). If the CLI can't reach Firebase from the network you're on, publish the exact file from that commit in Firebase console → Firestore → Rules, then confirm the newest version contains the `chatReads` block.
+
+**No data changes.** Existing conversations have no read state; they count as unread only if the latest message is incoming, and opening one settles it.
+
+**Rollback.** Revert the merge (old app works with either rules). Restoring the previous rules is optional: the extra block only allows each person to manage their own read state.
+
 ## Automated deployment (not configured)
 
 `.github/workflows/deploy-firestore-rules.yml` can deploy the rules from GitHub, but it is **manual only** and needs credentials that don't exist yet:

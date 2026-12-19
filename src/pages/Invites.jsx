@@ -49,10 +49,10 @@ function InviteCard({ invite }) {
   });
   return (
     <li className="choice">
-      <h2>{invite.orgName}</h2>
+      <h2 className="ent-org">{invite.orgName}</h2>
       <p className="muted">
         {invite.invitedByName} invited you as {ORG_ROLE[invite.orgRole].toLowerCase()}
-        {invite.projectName && <> and to the project <strong>{invite.projectName}</strong> as {PROJECT_ROLE[invite.projectRole].toLowerCase()}</>}.
+        {invite.projectName && <> and to the project <strong className="ent-project">{invite.projectName}</strong> as {PROJECT_ROLE[invite.projectRole].toLowerCase()}</>}.
       </p>
       {expired ? (
         <p className="muted-sm">This invitation has expired. Ask {invite.invitedByName} for a new one.</p>

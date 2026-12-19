@@ -542,6 +542,32 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ---- chatReads/{uid}/conversations/{conversationId} ---- My read state for one conversation.
+    // Private: only its owner reads or writes it, so it syncs across their devices and the other
+    // participant can neither see nor change it. Needs only that I'm a participant, not that I can
+    // still send, so read-only historical conversations can be marked read too. readUpTo is a message
+    // time and only moves forward; "Mark unread" is a separate flag.
+    function validReadState() {
+      return hasExactly(['readUpTo', 'markedUnread', 'updatedAt'])
+        && incoming().markedUnread is bool
+        && (incoming().readUpTo == null || (incoming().readUpTo is timestamp && incoming().readUpTo <= request.time))
+        && incoming().updatedAt == request.time;
+    }
+    function ownsReadState(ownerId, conversationId) {
+      return active() && ownerId == uid()
+        && exists(path('conversations', conversationId))
+        && uid() in get(path('conversations', conversationId)).data.participantIds;
+    }
+
+    match /chatReads/{ownerId}/conversations/{conversationId} {
+      allow read: if active() && ownerId == uid();
+      allow create: if ownsReadState(ownerId, conversationId) && validReadState();
+      allow update: if ownsReadState(ownerId, conversationId) && validReadState()
+        && (existing().readUpTo == null
+            || (incoming().readUpTo != null && incoming().readUpTo >= existing().readUpTo));
+      allow delete: if false;
+    }
+
     // ================================================================ private messages
     function validParticipants(ids) {
       return ids is list

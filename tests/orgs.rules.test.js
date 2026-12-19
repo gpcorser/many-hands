@@ -244,9 +244,9 @@ test('a contributor creates tasks for nobody or themselves, not for others', asy
 test('a contributor claims, updates and finishes their own task, but not others', async () => {
   const db = asUser('cal');
   await assertSucceeds(tasks.claimTask(db, 'cal', T.open));
-  await assertSucceeds(tasks.postUpdate(db, 'cal', T.cal, 'Called the caterer', 'doing'));
+  await assertSucceeds(tasks.postUpdate(db, 'cal', T.cal, 'Called the caterer'));
   await assertSucceeds(tasks.needHelp(db, 'cal', T.cal, 'Need a second driver'));
-  await assertSucceeds(tasks.markDone(db, 'cal', T.cal));
+  await assertSucceeds(tasks.setStatus(db, 'cal', T.cal, 'done'));
   await assertFails(tasks.setStatus(db, 'cal', T.mia, 'done'));
   await assertFails(tasks.editTask(db, 'cal', T.mia, { title: 'Hijacked' }));
   await assertFails(tasks.assignTask(db, 'cal', T.cal, 'mia', 'mia')); // can't hand it to someone else

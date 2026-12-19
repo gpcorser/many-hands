@@ -131,25 +131,52 @@ No production data or rules were touched. Deploy the rules before merging; see `
 ## 2026-12-18 (later): Release of organization-wide visibility
 The Firebase CLI couldn't reach `firebase.googleapis.com` / `firebaserules.googleapis.com` from this network (Node's TLS connections were reset; curl and `firestore.googleapis.com` worked; no proxy). The reviewed `firestore.rules` from commit 2a5da04 was published by hand in Firebase console instead, then PR #3 was merged and GitHub Pages deployed it.
 
-## 2026-12-19: Explicit status, read/unread messages, shared-organization labels, project move tool
+## 2026-12-19: Explicit status, read/unread messages, shared-organization labels
 
 ### Why
 - Status changed as a side effect (updates set In progress, Need help set Waiting) and lists used an unlabeled checkmark.
 - "Awaiting your reply" kept the badge on after reading; people wanted ordinary read/unread.
 - On a person's page you couldn't tell which organization you were looking at them in, or what else you share.
-- A project ("2004 Arthur") is in the wrong organization, and the app rightly can't move it.
 
 ### Changes
 - **Status (ADR-011):** a four-button Status selector; updates, comments and help leave status alone (Waiting only by choice); **Mark done** on rows; history records old → new; **Undo** that refuses if anyone changed the task since. Edit details no longer has a status field. The assistant's undo uses the same check.
 - **Messages (ADR-012):** private, synced read states in `chatReads/{uid}/conversations/{id}`; unread badge from summaries only; opening reads what's shown; Mark read / Mark unread; concurrent arrivals stay unread; historical conversations included. One rules block added.
 - **People:** "In X" and "Also in" short labels for other shared organizations (never personal ones or ones you're not in). Links from People, Org, a project roster and a task carry the organization.
-- **Project move (ADR-013):** `scripts/move-project.mjs` with inventory, dry run with required decisions, backup, atomic transaction with change detection, validation with catch-up, and undo. Not run against production.
 
 ### Bugs found while testing
 - At 320px "In progress" broke mid-word in a four-column selector. It now uses two rows below 370px.
 
 ### Tests
-`npm test` (adds `status`, `people`, read/unread contract tests), `npm run test:rules` (adds `status.rules`, read/unread in `chat.rules`, `move-project`, `release-unread`), `npm run test:e2e` (Chrome, phone and desktop: status selector, Undo, update/help keeping status, two-browser read/unread), `npm run build`. Screenshots at 320, 390 and 1280px, light and dark: no sideways scrolling, no console errors.
+`npm test` (adds `status`, `people`, read/unread contract tests), `npm run test:rules` (adds `status.rules`, read/unread in `chat.rules`, `release-unread`), `npm run test:e2e` (Chrome, phone and desktop: status selector, Undo, update/help keeping status, two-browser read/unread), `npm run build`. Screenshots at 320, 390 and 1280px, light and dark: no sideways scrolling, no console errors.
 
 ### Not changed
-No rules deployed, no merge, no live records read or changed. The live "2004 Arthur" records could not be inspected: there are no Admin credentials on this machine and the Firebase CLI is logged out.
+No rules deployed, no merge, no live records read or changed.
+
+## 2026-12-19 (later): Compact Projects header, entity colors, a quieter Today
+
+### Why
+- On a phone the Projects page spent its whole first screen on controls: two "Projects" titles, three buttons, the search box, a checkbox, expand/collapse links and sort chips. At 320px no task row was visible.
+- Organizations and projects looked like every other green link, so rows were hard to scan.
+- Today mixed "what's due" with planning lists (Next up, Needs someone) and an Add task button.
+- The assistant button floated over the bottom of lists and next to row actions.
+
+### Changes
+- **Projects:** one bar with the only "Projects" heading, a search icon, a **View** menu (include done/archived, Expand all, Collapse all, phone sorting) and a **More** menu (New project, New organization, Invite people when allowed). Small chips show a non-default view and reset it. Phone rows stay two lines; long project and person names end in "…".
+- **Colors:** blue organizations and orange projects through shared tokens and `OrgName` / `ProjectName`, in light and dark, everywhere they're named.
+- **Today:** only overdue, due today and follow-ups due.
+- **Project settings:** the organization, read-only, above the name.
+- **People:** "Also in" labels are 44px blue buttons; a tap shows the full name.
+- **Assistant button:** moved into a reserved slot (top bar on phones, a kept-clear gutter on desktop).
+- **Removed:** the project-move tool and its tests and docs. Moving "2004 Arthur" was dropped; the tool was never run against live data and no live records were inspected.
+
+### Bugs found while testing
+- Calendar project entries showed a blank title (`item.title` instead of `item.name`). Fixed.
+- Board rows stayed highlighted after a tap on touch screens (`:hover` sticks). Hover is now limited to devices that hover.
+- A long assignee name ("George Corser (SVSU)") made phone rows three lines. They truncate now.
+- The read-only field's dashed outline didn't render (it styled a border that wasn't there). Fixed.
+
+### Tests
+`npm test`, `npm run test:rules`, `npm run test:e2e` (updated for the menus; adds checks for Today, a single Projects heading, keyboard menus, the read-only organization field and computed entity colors) and `npm run build`. Before/after screenshots at 320×640, 360×740 and 390×844 (light and dark) and 1280×800.
+
+### Not changed
+Rules (the pending `chatReads` block from the previous entry is still unpublished), data, IDs, and the access model. No deploy, no merge.

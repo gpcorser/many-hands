@@ -91,6 +91,14 @@
   --on-accent: #ffffff;
   --link: #1f5e4e;
   --link-hover: #174a3d;
+  /* Entities: organizations are blue, projects orange, everywhere they are named (both pass 4.5:1
+     on white and on --card-tint). Actions, navigation and task titles keep the green accent. */
+  --org-fg: #1d58b0;
+  --org-fg-hover: #15437f;
+  --org-bg: #e8f0fb;
+  --project-fg: #a64508;
+  --project-fg-hover: #7f3506;
+  --project-bg: #fcefe5;
   --accent-on-dark: #7fd8b8;   /* links and focus on dark bands */
   --accent-soft: rgba(31, 94, 78, 0.1);
   --accent-ring: rgba(31, 94, 78, 0.18);
@@ -165,6 +173,12 @@
   --on-accent: #0d2b23;
   --link: #7fd8b8;
   --link-hover: #a2e6cd;
+  --org-fg: #8fbcff;
+  --org-fg-hover: #b8d4ff;
+  --org-bg: #1b2a40;
+  --project-fg: #ffad6e;
+  --project-fg-hover: #ffc89e;
+  --project-bg: #3a2717;
   --accent-soft: rgba(127, 216, 184, 0.16);
   --accent-ring: rgba(127, 216, 184, 0.28);
   --pill-glow: rgba(255, 255, 255, 0.12);

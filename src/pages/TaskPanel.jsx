@@ -249,7 +249,7 @@ export default function TaskPanel() {
             <PriorityBadge priority={task.priority} />
           </div>
           <h1>{task.title}</h1>
-          {project && <Link to={`/projects/${project.id}`} className="muted-sm">In {project.name}</Link>}
+          {project && <span className="muted-sm">In <Link to={`/projects/${project.id}`} className="ent-project">{project.name}</Link></span>}
 
           {task.assigneeId ? (
             <Link to={mine ? '/me' : `/people/${task.assigneeId}?org=${encodeURIComponent(task.orgId)}`} className="assignee-chip">

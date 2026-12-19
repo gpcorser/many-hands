@@ -1,7 +1,6 @@
 // Pure selectors for the daily screens. They only ever see tasks the signed-in person is allowed to
 // read (the data layer loads nothing else), so they can't leak anything the rules would hide.
-// Reading is organization-wide, so the personal lists below filter by assignee, and "needs someone"
-// takes a canTake(task) check from the caller.
+// Reading is organization-wide, so the personal lists below filter by assignee.
 import { todayISO } from './dates.js';
 import { PRIORITY_RANK, priorityOf } from './model.js';
 
@@ -24,31 +23,20 @@ export const isFollowUpFor = (uid) => (t) =>
   t.assigneeId === uid || t.assignedBy === uid || (t.createdBy === uid && t.assigneeId !== uid);
 
 /**
- * The Today screen.
- * @returns {{ overdue, dueToday, followUps, others, unclaimed, othersHidden }}
- * Each task appears in at most one of overdue / dueToday / followUps / others.
+ * The Today screen: only what needs me today. My overdue tasks, my tasks due today, and follow-ups I
+ * asked for that are due (today or missed). No backlog, no unassigned project tasks.
+ * @returns {{ overdue, dueToday, followUps }} Each task appears in at most one list.
  */
-export function todayBuckets(tasks, uid, { now = new Date(), otherLimit = 5, unclaimedLimit = 3, canTake = () => true } = {}) {
+export function todayBuckets(tasks, uid, { now = new Date() } = {}) {
   const today = todayISO(now);
   const mine = tasks.filter((t) => t.assigneeId === uid && notDone(t));
-  const used = new Set();
-  const take = (list) => {
-    list.forEach((t) => used.add(t.id));
-    return list;
-  };
-
-  const overdue = take(mine.filter((t) => t.dueDate && t.dueDate < today).sort(byPriorityThenDue));
-  const dueToday = take(mine.filter((t) => t.dueDate === today).sort(byPriorityThenDue));
-  const followUps = take(
-    tasks
-      .filter((t) => notDone(t) && !used.has(t.id) && t.followUpDate && t.followUpDate <= today && isFollowUpFor(uid)(t))
-      .sort((a, b) => (a.followUpDate < b.followUpDate ? -1 : a.followUpDate > b.followUpDate ? 1 : byPriorityThenDue(a, b))),
-  );
-  const restMine = mine.filter((t) => !used.has(t.id)).sort(byPriorityThenDue);
-  const others = restMine.slice(0, otherLimit);
-  const unclaimed = tasks.filter((t) => !t.assigneeId && notDone(t) && canTake(t)).sort(byPriorityThenDue).slice(0, unclaimedLimit);
-
-  return { overdue, dueToday, followUps, others, othersHidden: restMine.length - others.length, unclaimed };
+  const overdue = mine.filter((t) => t.dueDate && t.dueDate < today).sort(byPriorityThenDue);
+  const dueToday = mine.filter((t) => t.dueDate === today).sort(byPriorityThenDue);
+  const used = new Set([...overdue, ...dueToday].map((t) => t.id));
+  const followUps = tasks
+    .filter((t) => notDone(t) && !used.has(t.id) && t.followUpDate && t.followUpDate <= today && isFollowUpFor(uid)(t))
+    .sort((a, b) => (a.followUpDate < b.followUpDate ? -1 : a.followUpDate > b.followUpDate ? 1 : byPriorityThenDue(a, b)));
+  return { overdue, dueToday, followUps };
 }
 
 // My Tasks: everything I'm responsible for, open first.

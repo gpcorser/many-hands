@@ -180,17 +180,3 @@ Rules that apply to everyone:
 - **Existing conversations** have no read document. That means "nothing read yet": unread if the latest message is incoming. It is the set the old badge showed (plus read-only ones), so counts barely move at release, and opening a conversation once settles it. No data migration.
 
 **Verified by** `tests/chat-contract.test.js`, the read/unread tests in `tests/chat.rules.test.js` (two users, two devices, concurrent arrivals, privacy, refused writes), `tests/release-unread.test.js`, and the two-browser UI test.
-
-## ADR-013: Moving a project between organizations is an admin operation (December 2026)
-
-**Context.** A project created in the wrong organization (the "2004 Arthur" case) needs moving. The client rules deliberately make `orgId` unchangeable on projects, tasks, comments and activity (ADR-002), and that stays.
-
-**Decision.** `scripts/move-project.mjs` (Admin SDK) with the logic in `scripts/move-project/core.js`:
-- **Ids are chosen, never names.** `--find` lists every matching project and organization, says whether an organization is an app personal workspace (`kind: personal`, id `personal-<uid>`) or an ordinary organization with "Personal" in its name, and notes duplicates.
-- **Dry run** lists every affected record, who gains and loses visibility, and blocks until each relevant **decision** is made: project members not in the destination (keep, inert, or remove), tasks assigned to people not in the destination (keep or unassign), pending invitations to the project (revoke). Nobody is invited or given access.
-- **Apply** writes a backup, then makes one **transaction** that re-reads every planned document and aborts with nothing written if any changed. Ids and history are kept; `orgId` changes together on every record, and each task gets a "Moved from A to B" history entry.
-- **Validation** finds records created in the source between the plan and the commit (the transaction can't see new documents), and a catch-up run moves them. Afterwards the rules refuse new records in the source, because they check the project's organization.
-- **Undo** moves everything back field by field (keeping later edits), restores removed members, unassigned assignees and revoked invitations, and deletes the "Moved" entries.
-
-**Verified by** `tests/move-project.test.js` (emulator). No live move has been run.
-

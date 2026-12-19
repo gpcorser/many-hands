@@ -77,7 +77,7 @@ function AgendaRow({ entry }) {
   const { kind, item, project, to } = entry;
   const detail = kind === 'project'
     ? 'Project'
-    : `${project?.name || 'Project'} · ${item.assigneeId ? nameOf(item.assigneeId) : 'Nobody yet'}`;
+    : <><span className="ent-project">{project?.name || 'Project'}</span> · {item.assigneeId ? nameOf(item.assigneeId) : 'Nobody yet'}</>;
   return (
     <li>
       <Link to={to} state={kind === 'project' ? undefined : { backgroundLocation: location }} className="card agenda-row">
@@ -86,7 +86,7 @@ function AgendaRow({ entry }) {
           <StatusBadge status={item.status} />
           {isOverdue(item) && <span className="badge tone-risk">Overdue</span>}
         </span>
-        <h3>{item.title}</h3>
+        {kind === 'project' ? <h3 className="ent-project">{item.name}</h3> : <h3>{item.title}</h3>}
         <span className="muted">{detail}</span>
       </Link>
     </li>

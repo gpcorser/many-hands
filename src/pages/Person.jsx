@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
@@ -7,7 +8,7 @@ import { displayPhone, phoneDigits, phoneHref } from '../lib/phone.js';
 import { openConversation } from '../lib/chat.js';
 import { PageHead, TopBar } from '../components/Layout.jsx';
 import { TaskList } from '../components/cards.jsx';
-import { Avatar, ErrorNote, Icons, firstName } from '../components/ui.jsx';
+import { Avatar, ErrorNote, Icons, OrgName, firstName } from '../components/ui.jsx';
 
 export function DetailRows({ member }) {
   const email = typeof member.email === 'string' ? member.email.trim() : '';
@@ -23,6 +24,33 @@ export function DetailRows({ member }) {
         <span>Phone</span>
         {hasPhone ? <a href={phoneHref(member.phone)}>{displayPhone(member.phone)}</a> : <span className="muted">{member.phone || 'Not provided'}</span>}
       </div>
+    </div>
+  );
+}
+
+// Other organizations we share, as short labels. Tapping one shows its full name (hover tooltips
+// don't exist on touch screens); screen readers get the full name either way.
+function AlsoIn({ orgs }) {
+  const [shown, setShown] = useState(null);
+  return (
+    <div className="org-chips">
+      <span className="muted-sm" id="also-in">Also in</span>
+      <ul className="chip-list" aria-labelledby="also-in">
+        {orgs.map((o) => {
+          const hasShort = o.label !== o.name;
+          const open = shown === o.id;
+          return (
+            <li key={o.id}>
+              {hasShort ? (
+                <button type="button" className="org-chip" title={o.name} aria-expanded={open}
+                  aria-label={`${o.label}: ${o.name}`} onClick={() => setShown(open ? null : o.id)}>
+                  {o.label}{open && <span className="org-chip-full" aria-hidden="true">· {o.name}</span>}
+                </button>
+              ) : <span className="org-chip">{o.name}</span>}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -76,17 +104,8 @@ export default function Person() {
         <Link to="/people" className="topbar-back">‹ People</Link>
         <span className="topbar-title">{person.name}</span>
       </TopBar>
-      <PageHead eyebrow={context ? `In ${context.name}` : null} title={person.name}>
-        {others.length > 0 && (
-          <div className="org-chips">
-            <span className="muted-sm" id="also-in">Also in</span>
-            <ul className="chip-list" aria-labelledby="also-in">
-              {others.map((o) => (
-                <li key={o.id}><span className="org-chip" title={o.name}>{o.label}{o.label !== o.name && <span className="sr-only"> ({o.name})</span>}</span></li>
-              ))}
-            </ul>
-          </div>
-        )}
+      <PageHead eyebrow={context ? <>In <OrgName>{context.name}</OrgName></> : null} title={person.name}>
+        {others.length > 0 && <AlsoIn orgs={others} />}
         <div className="contact-actions" role="group" aria-label={`Contact ${person.name}`}>
           <button type="button" className="pill pill-sm" onClick={message} disabled={busy}>{busy ? 'Opening…' : 'Message'}</button>
           {hasPhone && <a className="pill pill-sm pill-plain" href={phoneHref(person.phone)}>Call</a>}

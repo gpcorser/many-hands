@@ -658,18 +658,16 @@ textarea.field { padding: var(--space-3) var(--space-4); line-height: 1.4; resiz
 .nav-link { text-align: center; }
 
 /* Floating and fixed controls step aside while someone types, so they never cover the field. */
-html { scroll-padding-bottom: calc(var(--nav-h) + 96px); scroll-padding-top: calc(var(--topbar-h) + var(--space-4)); }
+html { scroll-padding-bottom: calc(var(--nav-h) + var(--space-6)); scroll-padding-top: calc(var(--topbar-h) + var(--space-4)); }
 @media (max-width: 899px) {
   body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .sidebar { display: none; }
   body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .content { padding-bottom: var(--space-6); }
 }
-body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .chat-fab { display: none; }
 
 .page-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); max-width: 760px; margin: 0 auto; padding: var(--space-6) var(--gutter) var(--space-4); }
 .page-title { font-size: clamp(30px, 7vw, 44px); line-height: 1.08; font-weight: 700; letter-spacing: var(--tracking-head); }
 .page-head .eyebrow { margin-bottom: calc(var(--space-2) * -1); }
-/* Room at the bottom so the last row can scroll clear of the assistant button. */
-.page-body { display: flex; flex-direction: column; gap: var(--space-6); max-width: 760px; margin: 0 auto; padding: var(--space-2) var(--gutter) 104px; }
+.page-body { display: flex; flex-direction: column; gap: var(--space-6); max-width: 760px; margin: 0 auto; padding: var(--space-2) var(--gutter) var(--space-10); }
 .lede-sm { font-size: 18px; line-height: 1.45; color: var(--ink-2); }
 
 .add-task { width: 100%; }
@@ -848,17 +846,19 @@ body:has(dialog[open]) .undo-bar:not(.is-inline) { display: none; }
 /* Two-line rows (phones) */
 .board-list { display: flex; flex-direction: column; gap: var(--space-3); }
 .sort-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.sort-chip { display: inline-flex; align-items: center; gap: 2px; min-height: 40px; min-width: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.sort-chip { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; min-width: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .sort-chip.is-on { background: var(--accent-soft); color: var(--link); box-shadow: inset 0 0 0 1.5px var(--link); }
 .board-list .board-group { border-top: 1px solid var(--separator-strong); }
 .board-rows { display: flex; flex-direction: column; }
 .board-row { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 56px; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-bottom: 1px solid var(--separator); }
-.board-row:hover { background: var(--accent-soft); }
+@media (hover: hover) { .board-row:hover { background: var(--accent-soft); } }
 .board-row-title { font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .board-row.is-done .board-row-title { color: var(--ink-2); text-decoration: line-through; }
 .board-row.is-empty .board-row-title { font-weight: 400; font-size: 15px; }
 .board-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-3); font-size: 14px; color: var(--ink-2); }
-.board-row-project { position: relative; z-index: 1; display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; color: var(--link); font-weight: 600; overflow-wrap: anywhere; }
+.board-row-project { position: relative; z-index: 1; display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; color: var(--project-fg); font-weight: 600; overflow-wrap: anywhere; }
+/* A 44px-tall touch area around the project name without making the row taller. */
+.board-row-project::after { content: ''; position: absolute; inset: -6px -6px; }
 .board-row-who { color: var(--ink); }
 .board-row-who.muted { color: var(--ink-2); }
 .board-row .badge { font-size: 12px; padding: 1px var(--space-2); }
@@ -884,4 +884,58 @@ body:has(dialog[open]) .undo-bar:not(.is-inline) { display: none; }
 /* Person page: the other organizations you both belong to, as short labels. */
 .org-chips { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
 .chip-list { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.org-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 var(--space-3); border-radius: var(--radius-pill); background: var(--fill); color: var(--ink); font-size: 13px; font-weight: 700; letter-spacing: .02em; }
+.org-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: var(--org-bg); color: var(--org-fg); font-size: 14px; font-weight: 700; letter-spacing: .02em; cursor: pointer; }
+.org-chip:focus-visible { outline: 3px solid var(--org-fg); outline-offset: 2px; }
+.org-chip-full { font-weight: 500; letter-spacing: 0; }
+
+/* ---- Entity colours: organizations blue, projects orange (tokens in theme.css). Last in the file
+   so they win over the generic link and heading colours; hover and focus keep the entity's hue. */
+.ent-org, a.ent-org, select.ent-org, .field.ent-org { color: var(--org-fg); }
+.ent-project, a.ent-project, select.ent-project, .field.ent-project { color: var(--project-fg); }
+a.ent-org:hover, a.ent-org:focus-visible { color: var(--org-fg-hover); text-decoration: underline; }
+a.ent-project:hover, a.ent-project:focus-visible { color: var(--project-fg-hover); text-decoration: underline; }
+a.ent-org:focus-visible { outline-color: var(--org-fg); }
+a.ent-project:focus-visible { outline-color: var(--project-fg); }
+select.ent-org, select.ent-project { font-weight: 600; }
+select.ent-org option, select.ent-project option { color: var(--ink); font-weight: 400; }
+.board-org-name.ent-org { color: var(--org-fg); }
+.board-table td.c-org .ent-org { color: var(--org-fg); }
+/* Read-only values in forms: clearly not a text box (no border, no caret) but full-contrast text. */
+.field-readonly { margin: 0; display: flex; align-items: center; min-height: var(--tap); background: transparent; border: 1.5px dashed var(--separator-strong); box-shadow: none; font-weight: 600; cursor: default; user-select: text; }
+
+/* ---- Projects: one compact bar (title, search, View, More), the board right under it. ---- */
+.proj-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: var(--space-1); min-height: 56px; padding: var(--space-1) var(--space-2) var(--space-1) var(--gutter); background: var(--chrome); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid var(--separator); }
+.proj-title { flex: 1; min-width: 0; font-size: 22px; font-weight: 700; letter-spacing: var(--tracking-head); }
+.proj-body { gap: var(--space-3); padding-top: var(--space-2); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-width: var(--tap); height: var(--tap); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--link); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.icon-btn:hover { background: var(--hover-tint); }
+.icon-btn[aria-expanded='true'], .icon-btn.is-on { background: var(--accent-soft); }
+.icon-btn:focus-visible { outline: 3px solid var(--link); outline-offset: 1px; }
+.pop { position: relative; }
+.pop-panel { position: absolute; z-index: 30; top: calc(100% + 4px); display: flex; flex-direction: column; min-width: 240px; max-width: min(320px, calc(100vw - 24px)); padding: var(--space-2); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: 0 10px 30px rgb(0 0 0 / .18), 0 0 0 1px var(--separator); }
+.pop-end { right: 0; }
+.pop-item { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.pop-item:hover, .pop-item:focus-visible { background: var(--hover-tint); }
+.pop-item:focus-visible, .pop-check:has(:focus-visible) { outline: 3px solid var(--link); outline-offset: -3px; }
+.pop-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); font-size: 16px; line-height: 1.3; cursor: pointer; }
+.pop-check input { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--accent); }
+.pop-sort { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-1); border-top: 1px solid var(--separator); margin-top: var(--space-1); }
+.pop-label { width: 100%; padding: 0 var(--space-1); font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.view-flags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.flag-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--tap); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--link); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.proj-body .board-group-head { min-height: var(--tap); }
+.proj-body .board-list { gap: 0; }
+.proj-body .board-list .board-group:first-child { border-top: 0; }
+.proj-body .board-row { min-height: 52px; padding-top: 6px; padding-bottom: 6px; }
+/* Phone rows stay two lines: long project or person names shorten with an ellipsis instead of wrapping
+   (the full names are on the project page and the task). The project link keeps a 44px tap height. */
+.proj-body .board-row-meta { flex-wrap: nowrap; min-width: 0; }
+.proj-body .board-row-project { display: block; flex: 0 1 auto; min-width: var(--tap); min-height: 0; margin-block: -6px; line-height: 44px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.proj-body .board-row-project::after { content: none; }
+.proj-body .board-row-who { flex: 0 3 auto; min-width: 2.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proj-body .board-row-meta .badge { flex-shrink: 0; white-space: nowrap; }
+@media (min-width: 900px) {
+  .proj-bar { position: static; max-width: 1120px; margin: 0 auto; padding: var(--space-8) var(--space-8) var(--space-2); background: transparent; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .proj-title { font-size: 34px; }
+  .proj-body { padding-top: var(--space-2); }
+}

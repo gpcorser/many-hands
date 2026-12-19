@@ -27,26 +27,37 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 
 - [ ] No sideways scrolling at the phone's normal text size and at the largest text size.
 - [ ] Every button is easy to hit with a thumb. Nothing sits closer than about a finger-width.
-- [ ] While typing in any field, the on-screen keyboard doesn't hide the field. The tab bar and assistant button step aside.
-- [ ] The last item on each screen can be scrolled above the tab bar and the assistant button.
+- [ ] While typing in any field, the on-screen keyboard doesn't hide the field, and the tab bar steps aside.
+- [ ] The assistant button (when enabled) sits at the right end of the top bar on every screen. While scrolling, and with the keyboard open, it never covers a row, a Mark done / Take it button, the status buttons or the tab bar.
+- [ ] The last item on each screen can be scrolled above the tab bar.
 - [ ] Dark mode (Me → Dark mode): text is readable on every screen.
 - [ ] VoiceOver (iOS) or TalkBack (Android): the tab names, "Add task", "Mark … done" and "Take it" are announced clearly.
 
 ## Projects board (phone first)
 
 - [ ] Projects lists every organization you belong to, each with its full name, project count and task count. Counts match what's listed.
-- [ ] Buttons **New project**, **New organization** and (owners/admins only) **Invite people** are visible without scrolling far.
-- [ ] Phone (320–390px): each task is two lines, task first, then project · person · status. Nothing is tiny, and there's no sideways scrolling.
-- [ ] Tap a task row: the task opens. Tap the green project name: the project opens.
+- [ ] "Projects" appears once, in a single bar. Task rows start right under it (several visible on a 320–390px phone without scrolling).
+- [ ] **⋯ (More)** has New project and New organization, and Invite people only for owners/admins. A plain member doesn't see Invite people.
+- [ ] **Search icon** shows the search field with the keyboard up; tapping it again (or Escape) clears and hides it.
+- [ ] Phone (320–390px): each task is two lines, task first, then project · person · status; long names end in "…". Nothing is tiny, and there's no sideways scrolling.
+- [ ] Tap a task row: the task opens. Tap the orange project name: the project opens.
 - [ ] A project with no tasks still has a row ("No active tasks").
-- [ ] **Include done tasks and archived projects** shows them; off by default.
+- [ ] **View → Include done tasks and archived projects** shows them; off by default. While on, a "Showing done & archived ✕" chip is shown; tapping it turns it off.
 - [ ] Search finds an organization by name or short label, a project, a task, and a person's name.
-- [ ] Sort: tap Task twice; the arrow and the order flip. Org reorders organizations; other sorts keep each organization together.
-- [ ] Collapse an organization with its ▸ button, close the app, reopen it: still collapsed. **Expand all** brings everything back.
+- [ ] Sort (phone: View → Sort by): tap Task twice; the arrow and the order flip, and a "Sorted: Task ↓ ✕" chip appears. Org reorders organizations; other sorts keep each organization together.
+- [ ] Collapse an organization with its ▸ button, close the app, reopen it: still collapsed. **View → Expand all** brings everything back.
+- [ ] Menus: tap outside or press Escape to close; with a keyboard, Enter opens and focus lands on the first item.
 - [ ] Desktop: the five columns Org · Project · Task · Person · Status. The Org cell shows the short label, or the full name cut short with "…" (hover to see it all).
 - [ ] Org → **Organization name and short label**: "AL NO" or 11 characters is refused with a message; "ALNO" saves; clearing it saves too.
-- [ ] Dark mode: the board is readable; the green and mint accents are kept.
+- [ ] Dark mode: the board is readable; organizations light blue, projects light orange, other accents green/mint.
 - [ ] Keyboard (desktop): Tab reaches the triangles, sort headings and links in order; Enter sorts; the focus ring is visible.
+
+## Today and colors
+
+- [ ] Today shows only overdue, due today and follow-ups due, or "Nothing overdue or due today". No Add task, Next up or Needs someone. My tasks still has Add task and the Delegated tab.
+- [ ] Organization names and short labels are blue, project names orange, on: the board, a project page (title and organization line), the organization page, Today and My tasks rows, a person page, a task's "In <project>" line, the Add task project picker (with its "In <organization>" line), invitations. The Projects tab in the navigation is not orange.
+- [ ] Status badges, warnings and Remove buttons keep their own colors.
+- [ ] Project → **Project settings**: "Organization" above the name, the full name in blue (also "Personal" workspaces), dashed outline, not editable, no move option.
 
 ## Messages
 
@@ -70,7 +81,7 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 
 ## People
 
-- [ ] From People (organization X), open someone who is also in Y and Z with you: the page says "In X" and "Also in" with Y and Z's short labels (full name on hover).
+- [ ] From People (organization X), open someone who is also in Y and Z with you: the page says "In X" and "Also in" with Y and Z's short labels in blue. Tapping a label shows its full name; tapping again hides it (on desktop, hover too).
 - [ ] Someone only in X with you: no "Also in" row. Your personal list never appears.
 
 ## After the production release

@@ -1,22 +1,26 @@
 /* Assistant styles. Every color, spacing value, radius and easing comes from src/theme.css. */
 
-/* ---- Floating button: pops in after a screen opens ---- */
+/* ---- Assistant button: a reserved slot, never over content ----
+   Phones: the empty right end of the sticky top bar (the bar keeps 72px free on each side;
+   the Projects bar reserves the same room). Desktop: the top right of a right gutter that
+   .content keeps clear. Nothing scrolls underneath it, so it can't hide a row, an action,
+   a status control or the bottom navigation. */
 .chat-fab {
   position: fixed;
-  right: var(--space-4);
-  bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-4));
+  top: calc((var(--topbar-h) - var(--tap)) / 2);
+  right: var(--space-2);
   z-index: 19;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 56px;
-  height: 56px;
+  width: var(--tap);
+  height: var(--tap);
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: var(--shadow-fab);
+  box-shadow: none;
   animation: pop var(--dur-pop) var(--ease-reveal) var(--chat-delay) both;
   transition: transform var(--dur-ui) var(--ease);
 }
@@ -25,6 +29,12 @@
   .chat-fab:hover { transform: scale(1.02); }
   .chat-fab:hover::after { opacity: 1; }
 }
+
+/* The top bar nudges up when the page scrolls; the button follows its row. */
+@media (max-width: 899px) { .chat-fab { transition: translate var(--dur-ui) var(--ease); } .is-scrolled .chat-fab { translate: 0 -4px; } }
+/* Room reserved for the button wherever it shows. */
+body:has(.chat-fab) .proj-bar { padding-right: calc(var(--tap) + var(--space-4)); }
+@media (min-width: 900px) { body:has(.chat-fab) .content { padding-right: 84px; } body:has(.chat-fab) .proj-bar { padding-right: var(--space-8); } }
 
 /* ---- Panel ---- */
 .assistant { display: flex; flex-direction: column; min-height: calc(100dvh - var(--topbar-h)); }
@@ -104,6 +114,6 @@
 .send { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); transition: transform var(--dur-ui) var(--ease); }
 
 @media (min-width: 900px) {
-  .chat-fab { right: var(--space-7); bottom: var(--space-7); }
+  .chat-fab { top: var(--space-5); right: var(--space-4); width: 52px; height: 52px; box-shadow: var(--shadow-fab); }
   .assistant { min-height: calc(100dvh - var(--topbar-h)); }
 }

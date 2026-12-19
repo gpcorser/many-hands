@@ -92,6 +92,8 @@ The rules gain one block, `chatReads/{uid}/conversations/{id}` (private read sta
 
 Both directions are tested against a copy of the live rules (`tests/fixtures/firestore.rules.2026-12-18`, blob c0b52fd) in `tests/release-unread.test.js`.
 
+This release also carries the compact Projects header, entity colors, the trimmed Today screen and the assistant button move (2026-12-19, later). Those are app-only: `firestore.rules` is unchanged by them, so the rules to publish are still exactly the `chatReads` change. Deploy `firestore.rules` from the **tested branch commit named in the pull request**, not from `main` (where it doesn't exist yet).
+
 **Order: rules first, then merge.** Use the same steps as the previous release (check out the reviewed PR commit, `npm.cmd run test:rules`, dry run, deploy, merge only after "Deploy complete!", log out). If the CLI can't reach Firebase from the network you're on, publish the exact file from that commit in Firebase console → Firestore → Rules, then confirm the newest version contains the `chatReads` block.
 
 **No data changes.** Existing conversations have no read state; they count as unread only if the latest message is incoming, and opening one settles it.

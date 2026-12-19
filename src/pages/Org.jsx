@@ -9,7 +9,7 @@ import { canChangeOrgRole, canEditOrg, canInvite, canRemoveOrgMember } from '../
 import { removeOrgMember, setOrgRole, updateOrganization } from '../services/orgs.js';
 import { createInvite, isExpired, revokeInvite, watchOrgInvites } from '../services/invites.js';
 import { OrgSwitcher, PageHead, TopBar } from '../components/Layout.jsx';
-import { Avatar, ConfirmRow, ErrorNote, Icons } from '../components/ui.jsx';
+import { Avatar, ConfirmRow, ErrorNote, Icons, OrgName, ProjectName } from '../components/ui.jsx';
 import { OrgFields } from './Projects.jsx';
 
 const appLink = () => `${window.location.origin}${window.location.pathname}#/invites`;
@@ -94,7 +94,7 @@ function InviteForm({ org, presetProjectId }) {
         <span className="hint">They must sign in with this exact email and confirm it before they can join.</span>
       </label>
       {orgRole(org.id) === 'owner' && (
-        <label className="lbl">Role in {org.name}
+        <label className="lbl"><span>Role in <OrgName>{org.name}</OrgName></span>
           <select className="field select" value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="member">{ORG_ROLE.member}</option>
             <option value="admin">{ORG_ROLE.admin}</option>
@@ -102,7 +102,7 @@ function InviteForm({ org, presetProjectId }) {
         </label>
       )}
       <label className="lbl">Add them to a project (optional)
-        <select className="field select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+        <select className="field select ent-project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           <option value="">No project yet</option>
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
@@ -118,7 +118,7 @@ function InviteForm({ org, presetProjectId }) {
       <button type="submit" className="pill" disabled={busy || !email.trim()}>{busy ? 'Creating…' : 'Create invitation'}</button>
       {made && (
         <div role="status" className="note-box stack-sm">
-          <p><strong>Invitation created for {made.email}. Nothing has been sent.</strong> It works once, for {INVITE_DAYS} days.</p>
+          <p><strong>Invitation created for {made.email} to join <OrgName>{org.name}</OrgName>{made.project && <>, project <ProjectName>{made.project}</ProjectName></>}. Nothing has been sent.</strong> It works once, for {INVITE_DAYS} days.</p>
           <p>Copy this link and send it to them yourself. Tell them to sign in with {made.email} and confirm that address:</p>
           <input className="field field-sm copy-field" readOnly value={appLink()} aria-label="Invitation link to copy" onFocus={(e) => e.target.select()} />
           <CopyButton text={appLink()} />
@@ -189,7 +189,7 @@ function Invites({ org }) {
             <li key={i.id} className="plain-row">
               <span className="stack-xs">
                 <strong className="wrap">{i.email}</strong>
-                <span className="muted-sm">{ORG_ROLE[i.orgRole]}{i.projectName ? ` · ${i.projectName}` : ''} · expires {whenText(i.expiresAt)}</span>
+                <span className="muted-sm">{ORG_ROLE[i.orgRole]}{i.projectName && <> · <ProjectName>{i.projectName}</ProjectName></>} · expires {whenText(i.expiresAt)}</span>
               </span>
               <button type="button" className="textlink small danger" disabled={busy} onClick={() => run(() => revokeInvite(db, i.id))}>Cancel</button>
             </li>
@@ -233,8 +233,8 @@ export default function Org() {
 
   return (
     <>
-      <TopBar><Link to="/projects" className="topbar-back">‹ Projects</Link><span className="topbar-title">{org.name}</span></TopBar>
-      <PageHead eyebrow={`You are: ${ORG_ROLE[role]}${org.shortLabel ? ` · Short label ${org.shortLabel}` : ''}`} title={org.name}>
+      <TopBar><Link to="/projects" className="topbar-back">‹ Projects</Link><span className="topbar-title ent-org">{org.name}</span></TopBar>
+      <PageHead eyebrow={`You are: ${ORG_ROLE[role]}${org.shortLabel ? ` · Short label ${org.shortLabel}` : ''}`} title={org.name} titleClass="ent-org">
         <OrgSwitcher />
       </PageHead>
       <div className="page-body">

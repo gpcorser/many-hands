@@ -6,7 +6,7 @@ import { useAction } from '../lib/errors.js';
 import { PRIORITY, TITLE_MAX, TEXT_MAX } from '../lib/model.js';
 import { assignableMembers } from '../lib/permissions.js';
 import { createTask } from '../services/tasks.js';
-import { ErrorNote, FormHead, Icons, Modal, Segmented } from './ui.jsx';
+import { ErrorNote, FormHead, Icons, Modal, OrgName, Segmented } from './ui.jsx';
 
 const LAST_PROJECT = 'mh-last-project';
 
@@ -76,6 +76,7 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
     );
   }
 
+  const projectOrg = project && orgById.size > 1 ? orgById.get(project.orgId) : null;
   const projectLabel = (p) => {
     const org = orgById.get(p.orgId);
     return org && orgById.size > 1 ? `${p.name} · ${org.name}` : p.name;
@@ -98,12 +99,14 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
         </label>
 
         {fixedProjectId || active.length === 1 ? (
-          <p className="muted-sm">Adding to <strong>{project ? projectLabel(project) : 'this project'}</strong>.</p>
+          <p className="muted-sm">Adding to <strong className="ent-project">{project ? project.name : 'this project'}</strong>{projectOrg && <> in <OrgName>{projectOrg.name}</OrgName></>}.</p>
         ) : (
           <label className="lbl">Project
-            <select className="field select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <select className="field select ent-project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
               {active.map((p) => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
             </select>
+            {/* Native option lists can't be coloured reliably, so the choice is repeated here. */}
+            {project && projectOrg && <span className="hint">In <OrgName>{projectOrg.name}</OrgName></span>}
           </label>
         )}
 

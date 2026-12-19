@@ -103,11 +103,11 @@ export function TopBar({ children }) {
 }
 
 // A compact page heading: no oversized hero, so the work starts near the top of a phone screen.
-export function PageHead({ eyebrow, title, children }) {
+export function PageHead({ eyebrow, title, titleClass = '', className = '', children }) {
   return (
-    <section className="page-head">
+    <section className={`page-head${className ? ` ${className}` : ''}`}>
       {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-      <h1 className="page-title">{title}</h1>
+      <h1 className={`page-title${titleClass ? ` ${titleClass}` : ''}`}>{title}</h1>
       {children}
     </section>
   );
@@ -120,7 +120,7 @@ export function OrgSwitcher() {
   return (
     <label className="org-switch">
       <span className="sr-only">Organization</span>
-      <select className="field select" value={currentOrg.id} onChange={(e) => setCurrentOrgId(e.target.value)} aria-label="Organization">
+      <select className="field select ent-org" value={currentOrg.id} onChange={(e) => setCurrentOrgId(e.target.value)} aria-label="Organization">
         {orgs.map((o) => <option key={o.id} value={o.id}>{orgFullName(o)}</option>)}
       </select>
     </label>

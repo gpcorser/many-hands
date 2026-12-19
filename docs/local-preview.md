@@ -34,7 +34,7 @@ This checks Java, starts the emulators, and sets up the organization "George Cor
 
 | Sign in as | Role | Sees on Projects |
 | --- | --- | --- |
-| `gcorser@gmail.com` | **owner** of "George Corser" (no short label) and of Alano Club (**ALNO**); private list (**GCP**) | three organizations; manages both George Corser projects; Messages shows **1** (Sam is awaiting a reply) |
+| `gcorser@gmail.com` | **owner** of "George Corser" (no short label) and of Alano Club (**ALNO**); private list (**GCP**) | three organizations; manages both George Corser projects; Messages shows **1** (an unread message from Sam) |
 | `gpcorser@svsu.edu` | **admin** of "George Corser"; **owner** of Meadow Lake Estates Homeowners Association (**MLEHOA**) | George Corser and MLEHOA. MLEHOA is the organization the first account is **not** in |
 | `sam@example.com` (synthetic) | ordinary member of George Corser (on "Spring cleanup" only) and of Alano Club | every project in both organizations (organization-wide visibility); can work only on Spring cleanup; "You: Can view" on Newsletter |
 | `olive@example.com` (synthetic) | outsider, in no organization | nothing but the get-started screen |

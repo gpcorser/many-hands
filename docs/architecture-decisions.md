@@ -194,3 +194,38 @@ Rules that apply to everyone:
 
 **Consequences.** Rules change (small, only stricter): deploy before merging the app. No data migration. Existing Personal projects ("My list") stay; "Personal tasks" is added the first time the global Add task saves into Personal.
 
+## ADR-014: Moving a project to another organization, in the app, under the rules (December 2026)
+
+**Context.** Projects sometimes start in the wrong place: a Personal list that becomes a club project, or a project created in the wrong organization. Every record (project, project memberships, tasks, comments, history) carries `orgId`, and the rules decided visibility from it, so the rules refused any change to it. The feature had to be in the app, without administrator credentials in the browser, without a paid backend, and without letting anyone rewrite `orgId` freely.
+
+**Decision.**
+- **Who:** an owner or administrator of both the source and the destination (for Personal, its owner). A project manager alone can't move a project. Nobody can move into another account's Personal workspace. The default Personal project (`personal-<uid>-tasks`) never moves. The rules check all of this. The app only hides what the rules would refuse (`src/lib/transfer.js`).
+- **How (client-side, resumable, `src/services/transfer.js`):**
+  1. One transaction moves the project document (`orgId`) and stamps `moveFrom` and `moveBy`. In the same transaction it cancels the project's pending invitations, so an old invitation can't grant anything in the destination.
+  2. Memberships, tasks, comments and history then follow in batches of up to 200 writes. A refused batch is retried in halves.
+  3. Each pass re-reads what's left in the source, so anything written there meanwhile is picked up. When nothing is left, the marker is cleared.
+- **Rules ("follows the project"):** a record may change `orgId`, and nothing else, only to the organization its project is in now (`getAfter`), and only by an owner or administrator of that destination.
+  - A task may also lose its assignee in the same write, and only if the assignee isn't in the destination.
+  - A project membership may only move for someone who is in the destination; anyone else's membership can be deleted.
+  - History entries are never deleted.
+  - A second move can't start until the first is finished.
+- **Explicit choices:** the preview lists:
+  - counts;
+  - who gains and who loses access;
+  - project members and assignees outside the destination;
+  - invitations that will be cancelled.
+
+  Moving needs a tick for each kind of person outside the destination. No one is invited or added automatically.
+- **Ids, dates and links are kept:** documents are updated in place. Only `orgId` (and, by choice, `assigneeId`/`assignedBy`) changes.
+- **Recovery:** if the app closes half way, the project page shows "This project is still moving from …" with **Finish moving**. Until then, records not yet moved stay where they were, readable only by the source organization, as before. Nothing is ever deleted except memberships that were explicitly removed.
+
+**Alternatives rejected.**
+- A Cloud Function or Admin SDK script: it needs a paid plan or administrator credentials, and doesn't meet "in the app".
+- Copying the records to new ids: this breaks links, comments and history.
+- Allowing `orgId` changes by any project manager: data could leave an organization without its administrators.
+
+**Consequences.**
+- Rules change: deploy before merging the app.
+- `validProject` gains two optional fields (`moveFrom`, `moveBy`). There is no data migration.
+- A very large project may need several batches. Each batch stays well below Firestore's 500-write limit and the rules' lookup limits, and the halving retry covers the rest.
+

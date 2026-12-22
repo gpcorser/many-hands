@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.jsx';
 import { useData, useOnline } from '../lib/data.jsx';
@@ -30,7 +30,12 @@ export default function Layout() {
   const { dark, toggle } = useTheme();
   const links = isAdmin ? [...LINKS, ADMIN_LINK] : LINKS;
   const phoneCount = links.filter((l) => !l.desktopOnly).length;
-  const { loading, updating, unreadCount } = useData();
+  const { loading: loadingNow, updating, unreadCount } = useData();
+  // Block the screen only for the first load. An organization added later (a new one, or Personal
+  // created on the fly) loads in the background instead of remounting the page the person is on.
+  const loadedOnce = useRef(false);
+  if (!loadingNow) loadedOnce.current = true;
+  const loading = loadingNow && !loadedOnce.current;
   // Conversations with unread incoming messages, or marked unread (see chat-contract.js).
   const unread = unreadCount;
   const online = useOnline();

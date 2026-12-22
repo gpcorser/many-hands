@@ -4,12 +4,12 @@ import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { ORG_ROLE, personalOrgId } from '../lib/model.js';
+import { displayPhone, phoneDigits } from '../lib/phone.js';
 import { createPersonalWorkspace } from '../services/orgs.js';
 import { createProject } from '../services/projects.js';
-import { PageHead, TopBar } from '../components/Layout.jsx';
-import { Avatar, ErrorNote, Icons, ThemeSwitch, firstName } from '../components/ui.jsx';
+import { PageBar } from '../components/Layout.jsx';
+import { Avatar, ErrorNote, Icons, InfoTip, ThemeSwitch } from '../components/ui.jsx';
 import { useTheme } from '../lib/theme.jsx';
-import { DetailRows } from './Person.jsx';
 
 export default function Me() {
   const { user, member, card, isAdmin, emailVerified, logOut } = useAuth();
@@ -18,6 +18,8 @@ export default function Me() {
   const navigate = useNavigate();
   const { busy, error, run } = useAction();
   const hasPersonal = orgs.some((o) => o.id === personalOrgId(user.uid));
+  const email = typeof member.email === 'string' ? member.email.trim() : user.email;
+  const hasPhone = phoneDigits(member.phone).length === 10;
 
   const openOrg = (org) => {
     setCurrentOrgId(org.id);
@@ -32,28 +34,33 @@ export default function Me() {
 
   return (
     <>
-      <TopBar>Me</TopBar>
-      <PageHead title={`Hi, ${firstName(member.name)}.`}>
-        <Avatar id={user.uid} name={member.name} size={64} />
-        <Link to="/me/edit" className="pill pill-sm pill-plain">Edit profile</Link>
-      </PageHead>
-      <div className="page-body">
-        <DetailRows member={member} />
-        {!emailVerified && (
-          <p className="muted-sm">Your email isn't confirmed yet. You'll need to confirm it to accept invitations. <Link to="/invites">Confirm it</Link></p>
-        )}
+      <PageBar title="Me" />
+      <div className="page-body page-tight">
+        {/* One compact summary: small avatar, name, Edit, then email and phone. */}
+        <section className="profile-card" aria-label="Your profile">
+          <div className="profile-head">
+            <Avatar id={user.uid} name={member.name} size={40} />
+            <strong className="profile-name">{member.name}</strong>
+            <Link to="/me/edit" className="pill pill-sm pill-plain" aria-label="Edit profile">Edit</Link>
+          </div>
+          <dl className="kv">
+            <div><dt>Email</dt><dd>{email ? <a href={`mailto:${email}`}>{email}</a> : <span className="muted">Not provided</span>}</dd></div>
+            <div><dt>Phone</dt><dd>{hasPhone ? displayPhone(member.phone) : <span className="muted">{member.phone || 'Not provided'}</span>}</dd></div>
+          </dl>
+          {!emailVerified && (
+            <p className="muted-sm">Email not confirmed yet; invitations need it. <Link to="/invites">Confirm it</Link></p>
+          )}
+        </section>
 
         <section aria-labelledby="h-orgs" className="today-section">
-          <h2 id="h-orgs" className="section-title">Your organizations</h2>
+          <h2 id="h-orgs" className="section-title">Organizations{orgs.length > 0 && <span className="count">{orgs.length}</span>}</h2>
           {orgs.length ? (
-            <ul className="plain-list">
+            <ul className="row-list">
               {orgs.map((o) => (
                 <li key={o.id}>
-                  <button type="button" className="person-row" onClick={() => openOrg(o)}>
-                    <span className="stack-xs person-row-text">
-                      <strong className="ent-org">{o.kind === 'personal' ? 'Personal' : o.name}</strong>
-                      <span className="muted-sm">{o.kind === 'personal' ? 'Only you can see this' : ORG_ROLE[o.role]}</span>
-                    </span>
+                  <button type="button" className="list-row" onClick={() => openOrg(o)}>
+                    <span className="list-row-main ent-org">{o.kind === 'personal' ? 'Personal' : o.name}</span>
+                    <span className="list-row-side">{o.kind === 'personal' ? 'Only you' : ORG_ROLE[o.role]}</span>
                     <Icons.chevron />
                   </button>
                 </li>
@@ -61,22 +68,22 @@ export default function Me() {
             </ul>
           ) : <p className="muted">None yet.</p>}
           {!hasPersonal && (
-            <button type="button" className="pill pill-plain" onClick={startPersonal} disabled={busy}>Start my private personal list</button>
+            <button type="button" className="pill pill-sm pill-plain" onClick={startPersonal} disabled={busy}>Start my private personal list</button>
           )}
           <ErrorNote>{error}</ErrorNote>
-          <p className="quick-links">
-            <Link to="/invites" className="textlink">Invitations<Icons.chevron /></Link>
-            <Link to="/projects" className="textlink">New organization or project<Icons.chevron /></Link>
-          </p>
+          <ul className="row-list">
+            <li><Link to="/invites" className="list-row"><span className="list-row-main">Invitations</span><Icons.chevron /></Link></li>
+            <li><Link to="/projects" className="list-row"><span className="list-row-main">New organization or project</span><Icons.chevron /></Link></li>
+            <li className="phone-only"><Link to="/calendar" className="list-row"><span className="list-row-main">Calendar</span><Icons.chevron /></Link></li>
+            {isAdmin && <li><Link to="/admin" className="list-row"><span className="list-row-main">App admin</span><Icons.chevron /></Link></li>}
+          </ul>
         </section>
 
         <ThemeSwitch dark={dark} onToggle={toggle} />
-        <p className="quick-links">
-          <Link to="/calendar" className="textlink">Calendar<Icons.chevron /></Link>
-          {isAdmin && <Link to="/admin" className="textlink">App admin<Icons.chevron /></Link>}
-        </p>
-        <button type="button" className="textlink center muted-link" onClick={logOut}>Log out</button>
-        <p className="muted-sm center-text">Logging out clears what this device saved for offline use.</p>
+        <div className="logout-row">
+          <button type="button" className="textlink muted-link" onClick={logOut}>Log out</button>
+          <InfoTip label="About logging out" text="Logging out clears what this device saved for offline use." />
+        </div>
       </div>
       <Outlet />
     </>

@@ -2,21 +2,20 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { filterMembers } from '../lib/filter.js';
-import { ORG_ROLE } from '../lib/model.js';
-import { OrgSwitcher, PageHead, TopBar } from '../components/Layout.jsx';
+import { ORG_ROLE, orgCompactName } from '../lib/model.js';
+import { OrgSwitcher, PageBar } from '../components/Layout.jsx';
 import { Avatar, Icons, OrgName } from '../components/ui.jsx';
 import { GetStarted } from './Projects.jsx';
 
 export default function People() {
-  const { uid, currentOrg, directory, tasks } = useData();
+  const { uid, currentOrg, directory, tasks, orgs } = useData();
   const [search, setSearch] = useState('');
   const searchRef = useRef(null);
 
   if (!currentOrg) {
     return (
       <>
-        <TopBar>People</TopBar>
-        <PageHead title="People." />
+        <PageBar title="People" />
         <GetStarted />
       </>
     );
@@ -31,11 +30,11 @@ export default function People() {
 
   return (
     <>
-      <TopBar>People</TopBar>
-      <PageHead eyebrow={<OrgName>{currentOrg.kind === 'personal' ? 'Personal · only you' : currentOrg.name}</OrgName>} title="People.">
+      {/* The organization is named once: in the switcher, or (with only one) as the bar's context line. */}
+      <PageBar title="People" sub={orgs.length < 2 ? <OrgName>{currentOrg.kind === 'personal' ? 'Personal · only you' : orgCompactName(currentOrg)}</OrgName> : null}>
         <OrgSwitcher />
-      </PageHead>
-      <div className="page-body">
+      </PageBar>
+      <div className="page-body page-tight">
         {everyone.length > 4 && (
           <div className="list-tools member-tools" role="search">
             <label className="sr-only" htmlFor="member-search">Search people by name, email or phone</label>
@@ -44,11 +43,11 @@ export default function People() {
             {query && <p className="muted-sm" aria-live="polite">Showing {shown.length} of {everyone.length}</p>}
           </div>
         )}
-        <ul className="plain-list">
+        <ul className="row-list">
           {shown.map((m) => (
             <li key={m.uid}>
               <Link to={m.uid === uid ? '/me' : `/people/${m.uid}?org=${encodeURIComponent(currentOrg.id)}`} className="person-row">
-                <Avatar id={m.uid} name={m.name} size={44} />
+                <Avatar id={m.uid} name={m.name} size={36} />
                 <span className="stack-xs person-row-text">
                   <strong>{m.name}{m.uid === uid && ' (you)'}</strong>
                   <span className="muted-sm">
@@ -64,7 +63,7 @@ export default function People() {
           <p className="empty">Nobody matches "{query}". <button type="button" className="textlink" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>Clear search</button></p>
         )}
         {currentOrg.kind === 'org' && (
-          <p className="quick-links"><Link to="/org" className="textlink">Members and invitations<Icons.chevron /></Link></p>
+          <p className="quick-links"><Link to="/org" className="textlink">Organization details and invitations<Icons.chevron /></Link></p>
         )}
       </div>
     </>

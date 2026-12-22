@@ -80,7 +80,7 @@ export function planAction(name, rawArgs, ctx) {
     if (!task.assigneeId && !canClaim(ctx.can, task)) return refuse("You're not in that task's project.");
     if (task.assigneeId) {
       return refuse(
-        `${holder} already holds “${task.title}”. Only they or a project manager can change it.`,
+        `${holder} already holds “${task.title}”. Only ${holder} or a project manager can change it.`,
         commentInstead(task.title, holder.split(' ')[0]),
       );
     }

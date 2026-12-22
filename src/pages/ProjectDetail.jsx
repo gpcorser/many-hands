@@ -7,10 +7,10 @@ import { PROJECT_ROLE, TITLE_MAX, TEXT_MAX, orgFullName } from '../lib/model.js'
 import { canJoinProject, canManageProject, isOrgAdminRole } from '../lib/permissions.js';
 import { byPriorityThenDue } from '../lib/today.js';
 import { addProjectMember, removeProjectMember, setProjectRole, updateProject } from '../services/projects.js';
-import { PageHead, TopBar } from '../components/Layout.jsx';
+import { PageBar } from '../components/Layout.jsx';
 import { TaskList } from '../components/cards.jsx';
 import { AddTaskButton } from '../components/AddTask.jsx';
-import { Avatar, ConfirmRow, DueBadge, ErrorNote, Icons, OrgName, StatusBadge } from '../components/ui.jsx';
+import { Avatar, ConfirmRow, DueBadge, ErrorNote, Icons, InfoTip, OrgName, StatusBadge, firstName } from '../components/ui.jsx';
 
 function Group({ id, title, tasks, empty }) {
   return (
@@ -27,10 +27,10 @@ function MemberRow({ project, member, manage, isMe }) {
   return (
     <li className="plain-row member-row">
       <Link to={isMe ? '/me' : `/people/${member.uid}?org=${encodeURIComponent(project.orgId)}`} className="member-row-main">
-        <Avatar id={member.uid} name={member.name} size={36} />
-        <span className="stack-xs">
+        <Avatar id={member.uid} name={member.name} size={32} />
+        <span className="member-row-text">
           <strong>{member.name}{isMe && ' (you)'}</strong>
-          <span className="muted-sm">{PROJECT_ROLE[member.role]}</span>
+          {!manage && <span className="muted-sm"> · {PROJECT_ROLE[member.role]}</span>}
         </span>
       </Link>
       {manage && !confirming && (
@@ -45,7 +45,7 @@ function MemberRow({ project, member, manage, isMe }) {
       )}
       {confirming && (
         <ConfirmRow
-          question={`Remove ${member.name} from this project? They'll lose access to its tasks. Tasks they hold stay assigned until a manager reassigns them.`}
+          question={`Remove ${member.name} from this project? ${firstName(member.name)} can no longer change its tasks; tasks assigned to ${firstName(member.name)} stay assigned until a manager reassigns them.`}
           confirmLabel="Remove"
           cancelLabel="Cancel"
           busy={busy}
@@ -66,6 +66,7 @@ function Members({ project, manage }) {
   const [pick, setPick] = useState('');
   const [role, setRole] = useState('contributor');
   const { busy, error, run } = useAction();
+  const [adding, setAdding] = useState(false);
   const org = orgById.get(project.orgId);
   const canInvite = org?.kind === 'org' && isOrgAdminRole(orgRole(project.orgId));
 
@@ -80,17 +81,22 @@ function Members({ project, manage }) {
 
   return (
     <section aria-labelledby="h-members" className="today-section">
-      <h2 id="h-members" className="section-title">People on this project<span className="count">{members.length}</span></h2>
-      <p className="muted-sm section-note">
-        {org?.kind === 'org'
-          ? <>Everyone in <OrgName>{org.name}</OrgName> can see this project and its tasks. Only the people listed here can add, take or change tasks.</>
-          : 'This is your personal workspace: only you can see it.'}
-      </p>
-      <ul className="plain-list">
+      <div className="sec-head">
+        <InfoTip label="Who can see and change this project"
+          text={org?.kind === 'org'
+            ? `Everyone in ${org.name} can see this project and its tasks. Only the people listed here can add, take or change tasks.`
+            : 'This is your personal workspace: only you can see it.'}>
+          {(button) => <h2 id="h-members" className="section-title">People on this project<span className="count">{members.length}</span>{button}</h2>}
+        </InfoTip>
+        {manage && org?.kind === 'org' && candidates.length > 0 && !adding && (
+          <button type="button" className="pill pill-sm pill-plain" onClick={() => setAdding(true)}><Icons.plus width="18" height="18" />Add member</button>
+        )}
+      </div>
+      <ul className="row-list">
         {members.map((m) => <MemberRow key={m.uid} project={project} member={m} manage={manage} isMe={m.uid === uid} />)}
       </ul>
       {manage && org?.kind === 'org' && (
-        candidates.length ? (
+        candidates.length ? adding && (
           <form className="inline-create" onSubmit={add} aria-label="Add someone to this project">
             <label className="lbl">Add someone from <OrgName>{org.name}</OrgName>
               <select className="field select" value={pick} onChange={(e) => setPick(e.target.value)}>
@@ -98,20 +104,23 @@ function Members({ project, manage }) {
                 {candidates.map((m) => <option key={m.uid} value={m.uid}>{m.name}</option>)}
               </select>
             </label>
-            <label className="lbl">As
+            <label className="lbl">Project role
               <select className="field select" value={role} onChange={(e) => setRole(e.target.value)}>
                 {Object.entries(PROJECT_ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
             <ErrorNote>{error}</ErrorNote>
-            <button type="submit" className="pill" disabled={busy || !pick}>{busy ? 'Adding…' : 'Add to project'}</button>
+            <div className="row-gap">
+              <button type="submit" className="pill pill-sm" disabled={busy || !pick}>{busy ? 'Adding…' : 'Add to project'}</button>
+              <button type="button" className="textlink" onClick={() => setAdding(false)}>Cancel</button>
+            </div>
           </form>
         ) : (
           <p className="muted-sm">Everyone in <OrgName>{org.name}</OrgName> is already in this project.</p>
         )
       )}
       {canInvite && (
-        <Link to={`/org?invite=${project.id}`} className="textlink">Invite someone new to this project<Icons.chevron /></Link>
+        <Link to={`/org?invite=${project.id}`} className="textlink small">Invite a new member to this project<Icons.chevron /></Link>
       )}
     </section>
   );
@@ -135,7 +144,7 @@ function Settings({ project, org }) {
   return (
     <details className="more-details settings">
       <summary className="textlink">Project settings</summary>
-      <form className="stack-md more-details-body" onSubmit={save} aria-label="Project settings">
+      <form className="stack-sm more-details-body" onSubmit={save} aria-label="Project settings">
         {/* Shown, never edited here: a project stays in its organization. */}
         <div className="lbl">
           <span id={`org-of-${project.id}`}>Organization</span>
@@ -145,22 +154,21 @@ function Settings({ project, org }) {
           <input className="field" required maxLength={TITLE_MAX} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <label className="lbl">Description
-          <textarea className="field" rows={3} maxLength={TEXT_MAX} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <textarea className="field" rows={2} maxLength={TEXT_MAX} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <label className="lbl">Due date
+        <label className="lbl">Due date <span className="muted-sm">(optional)</span>
           <input className="field" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-          <span className="hint">Optional.</span>
         </label>
         <ErrorNote>{error}</ErrorNote>
         {saved && <div role="status" className="saved-note">Saved.</div>}
         <div className="row-gap">
-          <button type="submit" className="pill" disabled={busy}>Save</button>
+          <button type="submit" className="pill pill-sm" disabled={busy}>Save</button>
           <button type="button" className="textlink" disabled={busy}
             onClick={() => run(() => updateProject(db, project.id, { status: archived ? 'active' : 'archived' }))}>
             {archived ? 'Make active again' : 'Archive project'}
           </button>
+          <InfoTip label="About archiving" text="Projects are archived rather than deleted, so their history is kept." />
         </div>
-        <p className="hint">Projects are archived rather than deleted, so their history is kept.</p>
       </form>
     </details>
   );
@@ -178,11 +186,10 @@ export default function ProjectDetail() {
   if (!project) {
     return (
       <>
-        <TopBar><Link to="/projects" className="topbar-back">‹ Projects</Link></TopBar>
-        <PageHead title="Project not available.">
+        <PageBar title="Project not available" back={{ to: '/projects', label: 'Projects' }} />
+        <div className="page-body page-tight">
           <p className="muted">It may have been removed, or you aren't in its organization.</p>
-          <Link to="/projects" className="textlink">Back to projects<Icons.chevron /></Link>
-        </PageHead>
+        </div>
       </>
     );
   }
@@ -203,20 +210,21 @@ export default function ProjectDetail() {
 
   return (
     <>
-      <TopBar>
-        <Link to="/projects" className="topbar-back">‹ Projects</Link>
-        <span className="topbar-title ent-project">{project.name}</span>
-      </TopBar>
-      <PageHead eyebrow={<OrgName>{org?.kind === 'personal' ? 'Personal · only you' : org?.name}</OrgName>} title={project.name} titleClass="ent-project">
+      {/* Project name once (orange, in the bar); its organization once (blue) as the context line. */}
+      <PageBar title={project.name} titleClass="ent-project" back={{ to: '/projects', label: 'Projects' }}
+        sub={<OrgName>{org?.kind === 'personal' ? 'Personal · only you' : org?.name}</OrgName>}>
+        {myRole && <AddTaskButton projectId={project.id} compact />}
+      </PageBar>
+      <div className="page-body page-tight">
         {project.description && <p className="muted preline">{project.description}</p>}
         <span className="row-badges">
           {project.status === 'archived' && <StatusBadge status="archived" />}
           <DueBadge item={project} />
           <span className="badge tone-todo">You: {myRole ? (amManager ? 'Project manager' : 'Contributor') : 'Can view'}</span>
         </span>
-        {myRole ? <AddTaskButton projectId={project.id} /> : (
+        {!myRole && (
           <div className="note-box stack-sm" role="note">
-            <p>You can see this project because you're in <OrgName>{org?.name}</OrgName>. To add, take or change its tasks, you need a place on it.</p>
+            <p>View only. Adding, taking or changing tasks needs a place on this project.</p>
             {canJoinProject(can, project) ? (
               <>
                 <button type="button" className="pill pill-sm" disabled={join.busy}
@@ -228,12 +236,10 @@ export default function ProjectDetail() {
             ) : <p className="muted-sm">Ask one of its project managers to add you.</p>}
           </div>
         )}
-      </PageHead>
 
-      <div className="page-body">
         {!tasksLoaded(project.id) ? <p className="muted">Loading tasks…</p> : (
           <>
-            {open.length === 0 && <p className="empty">No open tasks. Add the first one.</p>}
+            {open.length === 0 && <p className="empty">No open tasks.</p>}
             {groups.unclaimed.length > 0 && <Group id="g-unclaimed" title="Needs someone" tasks={groups.unclaimed} />}
             {groups.todo.length > 0 && <Group id="g-todo" title="To do" tasks={groups.todo} />}
             {groups.doing.length > 0 && <Group id="g-doing" title="In progress" tasks={groups.doing} />}

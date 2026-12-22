@@ -180,3 +180,36 @@ No rules deployed, no merge, no live records read or changed.
 
 ### Not changed
 Rules (the pending `chatReads` block from the previous entry is still unpublished), data, IDs, and the access model. No deploy, no merge.
+
+## 2026-12-21: Compact screens, Organization → Project → Task tree, help buttons
+
+### Why
+- Most screens said their name two or three times (tab, top bar, page heading, sometimes a greeting), so on a 390px phone the first real row started 200–500px down.
+- The Projects board listed every task at once; with a few organizations it was a long scroll before reaching the one wanted.
+- Long explanations sat on screen permanently, and a few labels called one person "they".
+
+### Changes
+- **One title per screen:** a shared `PageBar` (sticky on phones) replaces `TopBar`/`PageHead`. Detail screens get a ‹ back button and a short context line (project → its organization, organization → "You: Owner", person → "In Alano Club"). No greeting on Today.
+- **Projects tree:** organization rows only at first; a triangle button opens an organization's projects, another opens a project's tasks. Names open their pages. Open organizations and projects are stored separately per account on the device (`mh-tree-orgs:<uid>`, `mh-tree-projects:<uid>`). Expand all / Collapse all sit above the tree. Search opens matches' ancestors without touching the saved state, and clearing it restores that state. Sorting applies per level (organizations, projects within an organization, tasks within a project). Desktop shows a compact table (Task · Person · Status · Due).
+- **Today:** a short date in the bar, a calendar icon on phones, no "Due Today" badge under "Due today", no extra links.
+- **My tasks:** count in the bar, compact Add task (icon-only below 420px), no "Show" label.
+- **Me:** a compact profile card and one row per organization (blue name, role, ›).
+- **Organization page:** name once, compact switcher, "Name · Role" rows, an **Invite member** button that opens the form, "Pending invitations" with a count.
+- **Help buttons** (`InfoTip`): tap/click/Enter opens, a second tap, Close or Escape closes; the text is always the button's accessible description. Errors and confirmations stay on screen.
+- **Wording:** "Member email", "Project (optional)", "the recipient", "Only <name> or a project manager can change it", "Called the caterer…".
+- **Seed script:** dates used UTC, so after 7 pm Eastern "today's" follow-up was seeded as tomorrow. It uses the local date now.
+
+### Measurements (seeded emulator, 390×844 light; first content row, px from top)
+Today 199 → 101 · My tasks 350 → 133 · People 225 → 65 · Messages 384 → 65 · Me 491 → 258 · Organization 332 → 117 · Project 499 → 322 · Projects 111 → 113 (now three organization rows, and Expand all shows 19 rows in view versus 8 before). At 320×640 the same screens improve by similar amounts; Projects starts at 113. No sideways scrolling at 320, 390 or 1280, light or dark, or in a 150% zoom reflow check (213×427).
+
+### Bugs found while testing
+- Messages list: at 390px a long name wrapped one letter per line next to the time. The time moved under the name.
+- At 150% zoom My tasks rows squeezed text to a letter per line; rows now keep a minimum text width, and bar titles wrap whole words while actions move below.
+- The bottom navigation labels overlapped below 300px; the bar scrolls sideways there instead.
+- "+Organization name…" toggles had lost the space after "+".
+
+### Tests
+`npm test` (99 passed, 1 skipped; the board model tests were rewritten for the tree), `npm run test:rules` (129 passed), `npm run test:e2e` (10 passed: a new tree test covering expansion levels, counts, reload, Expand/Collapse all, search restore, sorting and help buttons by touch and keyboard; a new test for one title and no repeated headings on every screen) and `npm run build`.
+
+### Not changed
+Firestore rules, data, schema, IDs and the access model. No deploy, no merge. Still to do on real devices: OS-level large text, VoiceOver/TalkBack, the on-screen keyboard with the sticky bar, and the installed PWA.

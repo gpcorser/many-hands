@@ -6,7 +6,7 @@ import { useData } from '../lib/data.jsx';
 import { sendChatMessage, subscribeToConversation, subscribeToMessages } from '../lib/chat.js';
 import { friendlyError, useAction } from '../lib/errors.js';
 import { Avatar, ErrorNote, formatWhen } from '../components/ui.jsx';
-import { TopBar } from '../components/Layout.jsx';
+import { PageBar } from '../components/Layout.jsx';
 import { MAX_CHAT_MESSAGE_LENGTH, markReadNeeded, newestIncomingAt } from '../lib/chat-contract.js';
 import { markConversationRead, markConversationUnread } from '../services/chatReads.js';
 
@@ -99,31 +99,21 @@ export default function Conversation() {
   if (loadError || conversation === null) {
     return (
       <>
-        <TopBar><Link to="/messages" className="topbar-back">‹ Messages</Link>Conversation</TopBar>
-        <section className="hero">
-          <h1 className="display-sm">This conversation isn’t available.</h1>
+        <PageBar title="Conversation not available" back={{ to: '/messages', label: 'Messages' }} />
+        <div className="page-body page-tight">
           <p className="muted">{loadError || 'It may have been removed or you may not be a participant.'}</p>
-          <Link to="/messages" className="textlink">Back to messages</Link>
-        </section>
+        </div>
       </>
     );
   }
 
   return (
     <>
-      <TopBar>
-        <Link to="/messages" className="topbar-back">‹ Messages</Link>
-        <span className="topbar-title">{conversation ? otherName : 'Conversation'}</span>
-      </TopBar>
+      <PageBar title={conversation ? otherName : 'Conversation'} back={{ to: '/messages', label: 'Messages' }}>
+        {otherId && <button type="button" className="textlink small" disabled={unreadAction.busy} onClick={markUnread}>Mark unread</button>}
+      </PageBar>
       <section className="band band-alt chat-band" aria-label={`Conversation with ${otherName}`}>
         <div className="band-inner chat-inner">
-          {otherId && (
-            <div className="chat-member">
-              <Avatar id={otherId} name={otherName} size={40} />
-              <strong>{otherName}</strong>
-              <button type="button" className="textlink small chat-unread" disabled={unreadAction.busy} onClick={markUnread}>Mark unread</button>
-            </div>
-          )}
           <ErrorNote>{unreadAction.error}</ErrorNote>
           <div className="chat-log" role="log" aria-label="Chat history" aria-live="polite">
             {messages === null ? (

@@ -33,24 +33,33 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 - [ ] Dark mode (Me → Dark mode): text is readable on every screen.
 - [ ] VoiceOver (iOS) or TalkBack (Android): the tab names, "Add task", "Mark … done" and "Take it" are announced clearly.
 
-## Projects board (phone first)
+## Projects tree (phone first)
 
-- [ ] Projects lists every organization you belong to, each with its full name, project count and task count. Counts match what's listed.
-- [ ] "Projects" appears once, in a single bar. Task rows start right under it (several visible on a 320–390px phone without scrolling).
-- [ ] **⋯ (More)** has New project and New organization, and Invite people only for owners/admins. A plain member doesn't see Invite people.
-- [ ] **Search icon** shows the search field with the keyboard up; tapping it again (or Escape) clears and hides it.
-- [ ] Phone (320–390px): each task is two lines, task first, then project · person · status; long names end in "…". Nothing is tiny, and there's no sideways scrolling.
-- [ ] Tap a task row: the task opens. Tap the orange project name: the project opens.
-- [ ] A project with no tasks still has a row ("No active tasks").
-- [ ] **View → Include done tasks and archived projects** shows them; off by default. While on, a "Showing done & archived ✕" chip is shown; tapping it turns it off.
-- [ ] Search finds an organization by name or short label, a project, a task, and a person's name.
-- [ ] Sort (phone: View → Sort by): tap Task twice; the arrow and the order flip, and a "Sorted: Task ↓ ✕" chip appears. Org reorders organizations; other sorts keep each organization together.
-- [ ] Collapse an organization with its ▸ button, close the app, reopen it: still collapsed. **View → Expand all** brings everything back.
-- [ ] Menus: tap outside or press Escape to close; with a keyboard, Enter opens and focus lands on the first item.
-- [ ] Desktop: the five columns Org · Project · Task · Person · Status. The Org cell shows the short label, or the full name cut short with "…" (hover to see it all).
+- [ ] Projects first shows only organization rows (blue), each with "N projects · M tasks". Counts match what opens underneath.
+- [ ] Tap an organization's ▸ triangle: only its projects (orange) appear, each with its task count. Tap a project's ▸: its tasks appear. A project with no tasks still opens to "No active tasks".
+- [ ] Tapping an organization **name** opens its details page; tapping a project name opens the project; tapping a task opens the task. The triangles are separate buttons (a screen reader says "Expand Alano Club, collapsed").
+- [ ] Task rows show the title, then person · status · due date. They never repeat the organization or project name.
+- [ ] **Expand all** and **Collapse all** are visible at the top (not in a menu) and work on the whole tree.
+- [ ] Open one organization and one project, close the app, reopen it: the same ones are open. Sign in as a second account on the same device: that account has its own open/closed state.
+- [ ] **Search** (magnifier): matches open their organization and project automatically. Clearing the search brings back exactly what was open before; searching never changes what is remembered.
+- [ ] **View → Include done tasks and archived projects** shows them; off by default. While on, "Showing done and archived. Hide them" appears above the tree.
+- [ ] **View → Sort by**: Organization reorders organizations, Project reorders projects inside each organization, Task / Person / Status / Due reorder tasks inside each project. Grouping is kept. "Sorted by … Reset sorting" undoes it.
+- [ ] **⋯ (More)** has New project, New organization, and Invite member only for owners/admins.
+- [ ] Desktop: a compact table (Task · Person · Status · Due) with organization and project rows; the column headings sort.
 - [ ] Org → **Organization name and short label**: "AL NO" or 11 characters is refused with a message; "ALNO" saves; clearing it saves too.
-- [ ] Dark mode: the board is readable; organizations light blue, projects light orange, other accents green/mint.
-- [ ] Keyboard (desktop): Tab reaches the triangles, sort headings and links in order; Enter sorts; the focus ring is visible.
+- [ ] Dark mode: organizations light blue, projects light orange, controls green/mint.
+- [ ] Keyboard (desktop): Tab reaches triangles, names and sort headings in order; Enter/Space toggles; the focus ring is visible.
+
+## Compact screens and help buttons
+
+- [ ] Every screen shows its title once, in the top bar; no "Hi, …" greeting. Detail screens (project, organization, person, conversation, invitations) have a ‹ back button and don't repeat the name below.
+- [ ] Today: a short date beside the title, a calendar icon, and only overdue / due today / follow-ups. Rows in "Due today" don't also say "Due Today".
+- [ ] My tasks: the count beside the title, a small Add task button, tabs Open · Waiting · Delegated · Done with no "Show" label. Mark done and Undo still work.
+- [ ] Me: small avatar, name, Edit, email and phone rows; one row per organization (blue name, role, ›); invitations, calendar, theme and Log out still there.
+- [ ] Organization page: name once (blue), "You: role", a compact switcher; member rows "Name · Role"; **Invite member** opens the form; "Pending invitations" shows a count.
+- [ ] Small **ⓘ** buttons (short label, new organization/project, members, invitations, messages, calendar, logging out, archiving): a tap opens the explanation, a second tap, Close or Escape closes it. Works with no mouse. Errors, warnings and confirmations are never inside one.
+- [ ] Phone text size set to the largest (iOS Larger Text / Android Font size) and browser zoom 150–200%: titles wrap instead of breaking mid-word, actions move to a second line, no sideways scrolling.
+- [ ] The UI never says "they/them/their" about one person ("Member email", "Project (optional)", "the recipient").
 
 ## Today and colors
 

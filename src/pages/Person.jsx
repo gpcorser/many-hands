@@ -6,9 +6,9 @@ import { personView } from '../lib/today.js';
 import { otherSharedOrgs, personOrgContext } from '../lib/people.js';
 import { displayPhone, phoneDigits, phoneHref } from '../lib/phone.js';
 import { openConversation } from '../lib/chat.js';
-import { PageHead, TopBar } from '../components/Layout.jsx';
+import { PageBar } from '../components/Layout.jsx';
 import { TaskList } from '../components/cards.jsx';
-import { Avatar, ErrorNote, Icons, OrgName, firstName } from '../components/ui.jsx';
+import { ErrorNote, InfoTip, OrgName, firstName } from '../components/ui.jsx';
 
 export function DetailRows({ member }) {
   const email = typeof member.email === 'string' ? member.email.trim() : '';
@@ -80,11 +80,10 @@ export default function Person() {
   if (!person) {
     return (
       <>
-        <TopBar><Link to="/people" className="topbar-back">‹ People</Link></TopBar>
-        <PageHead title="Person not found.">
-          <p className="muted">You can only see people who share an organization with you.</p>
-          <Link to="/people" className="textlink">Back to people<Icons.chevron /></Link>
-        </PageHead>
+        <PageBar title="Person not found" back={{ to: '/people', label: 'People' }} />
+        <div className="page-body page-tight">
+          <p className="muted">You can only see members who share an organization with you.</p>
+        </div>
       </>
     );
   }
@@ -100,21 +99,17 @@ export default function Person() {
 
   return (
     <>
-      <TopBar>
-        <Link to="/people" className="topbar-back">‹ People</Link>
-        <span className="topbar-title">{person.name}</span>
-      </TopBar>
-      <PageHead eyebrow={context ? <>In <OrgName>{context.name}</OrgName></> : null} title={person.name}>
+      <PageBar title={person.name} back={{ to: '/people', label: 'People' }} sub={context ? <>In <OrgName>{context.name}</OrgName></> : null} />
+      <div className="page-body page-tight">
         {others.length > 0 && <AlsoIn orgs={others} />}
         <div className="contact-actions" role="group" aria-label={`Contact ${person.name}`}>
           <button type="button" className="pill pill-sm" onClick={message} disabled={busy}>{busy ? 'Opening…' : 'Message'}</button>
           {hasPhone && <a className="pill pill-sm pill-plain" href={phoneHref(person.phone)}>Call</a>}
           {email && <a className="pill pill-sm pill-plain" href={`mailto:${email}`}>Email</a>}
+          <InfoTip label="Which tasks are shown"
+            text={`Only tasks in your organizations are shown here. ${first}'s personal list and other organizations stay private.`} />
         </div>
         <ErrorNote>{error}</ErrorNote>
-      </PageHead>
-      <div className="page-body">
-        <p className="muted-sm">Only tasks in your organizations are shown here. Their personal list and other organizations stay private.</p>
         {view.waiting.length > 0 && <Block id="h-waiting" title="Waiting" tasks={view.waiting} />}
         <Block id="h-to-them" title={`I asked ${first} to do`} tasks={view.iAssignedThem} empty={`You haven't assigned ${first} any open tasks.`} />
         <Block id="h-to-me" title={`${first} asked me to do`} tasks={view.theyAssignedMe} empty={`${first} hasn't assigned you any open tasks.`} />

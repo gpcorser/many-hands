@@ -7,14 +7,17 @@ import { useAction } from '../lib/errors.js';
 import { canInvite } from '../lib/permissions.js';
 import { SHORT_LABEL_HELP, SHORT_LABEL_MAX, orgFullName, personalOrgId, shortLabelProblem } from '../lib/model.js';
 import {
-  BOARD_COLUMNS, DEFAULT_SORT, ariaSort, buildBoard, groupSummary, loadCollapsed, nextSort, plural, saveCollapsed,
+  BOARD_COLUMNS, DEFAULT_SORT, allClosedDuringSearch, allOpen, ariaSort, buildBoard, groupSummary, loadExpansion, nextSort,
+  noneOpen, openChecker, plural, projectSummary, saveExpansion, toggled, visibleRows,
 } from '../lib/board.js';
+import { formatDue, isOverdue } from '../lib/dates.js';
 import { createOrganization, createPersonalWorkspace } from '../services/orgs.js';
 import { createProject } from '../services/projects.js';
 import { TaskLink } from '../components/cards.jsx';
-import { ErrorNote, Icons, PopMenu, StatusBadge } from '../components/ui.jsx';
+import { ErrorNote, Icons, InfoTip, PopMenu, StatusBadge } from '../components/ui.jsx';
+import { PageBar } from '../components/Layout.jsx';
 
-// Phones get the two-line row; from this width up the five-column table is readable.
+// Phones get indented two-line rows; from this width up the four-column tree table is readable.
 const TABLE_QUERY = '(min-width: 640px)';
 function useMatches(queryText) {
   const get = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(queryText).matches : true);
@@ -39,17 +42,18 @@ export function OrgFields({ name, setName, label, setLabel, idPrefix }) {
         <input id={`${idPrefix}-name`} className="field" required maxLength={80} placeholder="e.g. Alano Club"
           value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <label className="lbl" htmlFor={`${idPrefix}-label`}>Short label <span className="muted-sm">(optional)</span>
+      <div className="lbl">
+        <span className="lbl-row">
+          <label htmlFor={`${idPrefix}-label`}>Short label <span className="muted-sm">(optional)</span></label>
+          <InfoTip label="Short label format" text={`${SHORT_LABEL_HELP} One word, up to ${SHORT_LABEL_MAX} letters or digits.`} />
+        </span>
         <input id={`${idPrefix}-label`} className="field field-label-input" maxLength={SHORT_LABEL_MAX} placeholder="e.g. ALNO"
           autoCapitalize="characters" autoComplete="off" spellCheck={false}
-          aria-describedby={`${idPrefix}-label-help${problem ? ` ${idPrefix}-label-err` : ''}`}
+          aria-describedby={problem ? `${idPrefix}-label-err` : undefined}
           aria-invalid={problem ? 'true' : undefined}
           value={label} onChange={(e) => setLabel(e.target.value)} />
-        <span id={`${idPrefix}-label-help`} className="hint">
-          {SHORT_LABEL_HELP} One word, up to {SHORT_LABEL_MAX} letters or digits.
-        </span>
         {problem && <span id={`${idPrefix}-label-err`} className="field-error" role="alert">{problem}</span>}
-      </label>
+      </div>
     </>
   );
 }
@@ -71,7 +75,9 @@ function NewOrgForm({ onDone, onCancel }) {
         onDone?.(orgId);
       });
     }}>
-      <p className="muted-sm">For a club, association or team. You'll be its owner and can invite people. Everyone you invite sees all of its projects and tasks.</p>
+      <p className="form-title">New organization
+        <InfoTip label="About new organizations" text="For a club, association or team. You'll be its owner and can invite members. Every member sees all of its projects and tasks." />
+      </p>
       <OrgFields name={name} setName={setName} label={label} setLabel={setLabel} idPrefix="new-org" />
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">
@@ -102,10 +108,13 @@ function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
           </select>
         </div>
       )}
-      <label className="lbl">Project name
-        <input className="field" autoFocus required maxLength={120} placeholder="e.g. Spring clean-up" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <p className="muted-sm">You'll manage it. Everyone in the organization can see it; you choose who works on it.</p>
+      <div className="lbl">
+        <span className="lbl-row">
+          <label htmlFor={`${uid}-name`}>Project name</label>
+          <InfoTip label="About new projects" text="You'll manage it. Everyone in the organization can see it; you choose who works on it." />
+        </span>
+        <input id={`${uid}-name`} className="field" autoFocus required maxLength={120} placeholder="e.g. Spring clean-up" value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">
         <button type="submit" className="pill" disabled={busy || !name.trim() || !orgId}>{busy ? 'Creating…' : 'Create project'}</button>
@@ -126,7 +135,7 @@ function InvitePicker({ orgs, onCancel }) {
       navigate('/org#invite');
     }}>
       <div className="lbl">
-        <label htmlFor="invite-org">Invite people to</label>
+        <label htmlFor="invite-org">Invite a member to</label>
         <select id="invite-org" className="field select ent-org" value={orgId} onChange={(e) => setOrgId(e.target.value)}>
           {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
@@ -187,7 +196,7 @@ export function GetStarted() {
       </div>
       <div className="choice">
         <h2>Joining someone else's?</h2>
-        <p className="muted">Ask them to invite the email you signed up with, then check your invitations.</p>
+        <p className="muted">Ask an organization owner or administrator to invite the email you signed up with, then check your invitations.</p>
         <Link to="/invites" className="textlink">Check invitations<Icons.chevron /></Link>
       </div>
     </div>
@@ -205,33 +214,60 @@ const SortArrow = ({ dir }) => (
     {dir === 'asc' ? <path d="M3 7.5L6 4.5l3 3" /> : dir === 'desc' ? <path d="M3 4.5l3 3 3-3" /> : <path d="M3 5l3-2.5L9 5M3 7l3 2.5L9 7" opacity="0.45" />}
   </svg>
 );
-const COLUMN_NAME = { org: 'organization', project: 'project', task: 'task', person: 'person', status: 'status' };
+const COLUMN_NAME = { org: 'organization', project: 'project', task: 'task', person: 'person', status: 'status', due: 'due date' };
 const sortDescription = (sort, key) => (sort.key === key
   ? `Sorted by ${COLUMN_NAME[key]}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}. Activate to sort ${sort.dir === 'asc' ? 'descending' : 'ascending'}.`
   : `Sort by ${COLUMN_NAME[key]}.`);
 
-function GroupHeader({ group, open, onToggle, controls, includeDone, state }) {
-  const { setCurrentOrgId } = useData();
-  const isOrg = group.org.kind === 'org';
+// The triangle is its own button; the name next to it is a link to the details. Neither does the other's job.
+function TriButton({ open, name, onToggle, controls }) {
   return (
-    <div className="board-group-head">
-      <button type="button" className="tri-btn" aria-expanded={open} aria-controls={controls} onClick={onToggle}
-        aria-label={`${open ? 'Collapse' : 'Expand'} ${group.full}`}>
-        <Triangle open={open} />
-      </button>
-      <span className="board-group-text">
-        <span className="board-org-name ent-org">{group.full}</span>
-        <span className="muted-sm">{state === 'ready' ? groupSummary(group, includeDone) : state === 'failed' ? 'Not available' : 'Loading…'}</span>
-      </span>
-      {isOrg && (
-        <Link to="/org" className="textlink small board-org-link" onClick={() => setCurrentOrgId(group.org.id)}
-          aria-label={`Details and members of ${group.org.name}`}>Details</Link>
-      )}
-    </div>
+    <button type="button" className="tri-btn" aria-expanded={open} aria-controls={controls} onClick={onToggle}
+      aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}>
+      <Triangle open={open} />
+    </button>
   );
 }
 
-function GroupNotice({ state, group, searching }) {
+function OrgName({ group }) {
+  const { setCurrentOrgId } = useData();
+  if (group.org.kind !== 'org') return <span className="tree-name ent-org">{group.full}</span>;
+  return (
+    <Link to="/org" className="tree-name ent-org" onClick={() => setCurrentOrgId(group.org.id)}>{group.full}</Link>
+  );
+}
+
+function OrgLine({ group, open, onToggle, controls, state }) {
+  return (
+    <>
+      <TriButton open={open} name={group.full} onToggle={onToggle} controls={controls} />
+      <span className="tree-text">
+        <OrgName group={group} />
+        <span className="tree-count">{state === 'ready' ? groupSummary(group) : state === 'failed' ? 'Not available' : 'Loading…'}</span>
+      </span>
+    </>
+  );
+}
+
+function ProjectLine({ item, open, onToggle, controls }) {
+  return (
+    <>
+      <TriButton open={open} name={item.name} onToggle={onToggle} controls={controls} />
+      <span className="tree-text">
+        <Link to={`/projects/${item.project.id}`} className="tree-name ent-project">{item.name}</Link>
+        <span className="tree-count">{projectSummary(item)}{item.archived && ' · archived'}</span>
+      </span>
+    </>
+  );
+}
+
+function Due({ row }) {
+  if (!row.due) return null;
+  const late = isOverdue(row.task);
+  return <span className={`tree-due${late ? ' is-late' : ''}`}>{late ? 'Overdue · ' : 'Due '}{formatDue(row.due)}</span>;
+}
+
+function OrgNotice({ state, group, searching }) {
   if (state === 'loading') return <p className="board-note" role="status">Loading projects and tasks…</p>;
   if (state === 'failed') {
     return (
@@ -241,20 +277,102 @@ function GroupNotice({ state, group, searching }) {
       </p>
     );
   }
-  if (!group.rows.length) return <p className="board-note">{searching ? 'No matches here.' : 'No projects yet.'}</p>;
+  if (!group.projects.length) return <p className="board-note">{searching ? 'No matches here.' : 'No projects yet.'}</p>;
   return null;
 }
 
-function TableBoard({ groups, sort, setSort, collapsed, toggle, includeDone, stateOf, searching }) {
+const emptyText = (includeDone) => (includeDone ? 'No tasks' : 'No active tasks');
+
+// Phones: nested lists, indented, two lines per task (title, then person · status · due).
+function TreeList({ board, isOpen, toggle, stateOf, searching, includeDone }) {
   return (
-    <table className="board-table">
-      <caption className="sr-only">Projects and tasks by organization. Column headings sort; Org changes the order of organizations.</caption>
-      <colgroup>
-        <col className="c-org" /><col className="c-project" /><col className="c-task" /><col className="c-person" /><col className="c-status" />
-      </colgroup>
+    <ul className="tree" aria-label="Organizations, projects and tasks">
+      {board.groups.map((g) => {
+        const orgOpen = isOpen('org', g.org.id);
+        const state = stateOf(g.org.id);
+        const orgKids = `tree-o-${g.org.id}`;
+        return (
+          <li key={g.org.id} className="tree-org-item">
+            <div className="tree-row tree-org"><OrgLine group={g} open={orgOpen} onToggle={() => toggle('org', g.org.id)} controls={orgKids} state={state} /></div>
+            <div id={orgKids} hidden={!orgOpen}>
+              {state !== 'ready' || !g.projects.length ? <OrgNotice state={state} group={g} searching={searching} /> : (
+                <ul className="tree-projects">
+                  {g.projects.map((item) => {
+                    const open = isOpen('project', item.project.id);
+                    const kids = `tree-p-${item.project.id}`;
+                    return (
+                      <li key={item.project.id} className="tree-project-item">
+                        <div className="tree-row tree-project"><ProjectLine item={item} open={open} onToggle={() => toggle('project', item.project.id)} controls={kids} /></div>
+                        <ul id={kids} className="tree-tasks" hidden={!open}>
+                          {item.tasks.length ? item.tasks.map((r) => (
+                            <li key={r.key} className={`tree-row tree-task${r.statusKey === 'done' ? ' is-done' : ''}`}>
+                              <TaskLink task={r.task} className="stretched tree-task-title">{r.title}</TaskLink>
+                              <span className="tree-task-meta">
+                                <span className={r.task.assigneeId ? 'tree-who' : 'tree-who muted'}><span className="sr-only">Assigned to: </span>{r.person}</span>
+                                <StatusBadge status={r.statusKey} />
+                                <Due row={r} />
+                              </span>
+                            </li>
+                          )) : <li className="tree-empty">{emptyText(includeDone)}</li>}
+                        </ul>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// Desktop: one table, rows indented by level. Column headings sort the tasks inside each project.
+const TABLE_COLUMNS = BOARD_COLUMNS.filter((c) => c.level === 'task');
+function TreeTable({ board, isOpen, toggle, stateOf, searching, includeDone, sort, setSort }) {
+  const rows = visibleRows(board, isOpen);
+  const body = [];
+  for (const r of rows) {
+    if (r.kind === 'org') {
+      const state = stateOf(r.id);
+      body.push(
+        <tr key={`o:${r.id}`} className="tr-org">
+          <th scope="colgroup" colSpan={4}><div className="tree-row tree-org"><OrgLine group={r.group} open={r.open} onToggle={() => toggle('org', r.id)} state={state} /></div></th>
+        </tr>,
+      );
+      if (r.open && (state !== 'ready' || !r.group.projects.length)) {
+        body.push(<tr key={`n:${r.id}`}><td colSpan={4} className="td-note"><OrgNotice state={state} group={r.group} searching={searching} /></td></tr>);
+      }
+    } else if (stateOf(r.group.org.id) !== 'ready') {
+      continue;
+    } else if (r.kind === 'project') {
+      body.push(
+        <tr key={`p:${r.id}`} className="tr-project">
+          <td colSpan={4}><div className="tree-row tree-project"><ProjectLine item={r.item} open={r.open} onToggle={() => toggle('project', r.id)} /></div></td>
+        </tr>,
+      );
+    } else if (r.kind === 'empty') {
+      body.push(<tr key={`e:${r.id}`} className="tr-task"><td colSpan={4} className="c-name tree-empty">{emptyText(includeDone)}</td></tr>);
+    } else {
+      const row = r.row;
+      body.push(
+        <tr key={`t:${r.id}`} className={`tr-task${row.statusKey === 'done' ? ' is-done' : ''}`}>
+          <td className="c-name"><TaskLink task={row.task} className="board-link board-task">{row.title}</TaskLink></td>
+          <td className={row.task.assigneeId ? '' : 'muted-sm'}>{row.person}</td>
+          <td><StatusBadge status={row.statusKey} /></td>
+          <td>{row.due ? <Due row={row} /> : <span className="muted-sm" aria-label="No due date">—</span>}</td>
+        </tr>,
+      );
+    }
+  }
+  return (
+    <table className="tree-table">
+      <caption className="sr-only">Organizations, their projects, and each project's tasks. Column headings sort the tasks within each project.</caption>
+      <colgroup><col className="c-name" /><col className="c-person" /><col className="c-status" /><col className="c-due" /></colgroup>
       <thead>
         <tr>
-          {BOARD_COLUMNS.map((c) => (
+          {TABLE_COLUMNS.map((c) => (
             <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)}>
               <button type="button" className={`sort-btn${sort.key === c.key ? ' is-on' : ''}`} onClick={() => setSort(nextSort(sort, c.key))}
                 aria-label={`${c.label}. ${sortDescription(sort, c.key)}`}>
@@ -264,38 +382,12 @@ function TableBoard({ groups, sort, setSort, collapsed, toggle, includeDone, sta
           ))}
         </tr>
       </thead>
-      {groups.map((g) => {
-        const open = !collapsed.has(g.org.id);
-        const id = `board-rows-${g.org.id}`;
-        const state = stateOf(g.org.id);
-        return [
-          <tbody key={`${g.org.id}-h`} className="board-group">
-            <tr>
-              <th scope="colgroup" colSpan={5}>
-                <GroupHeader group={g} open={open} onToggle={() => toggle(g.org.id)} controls={id} includeDone={includeDone} state={state} />
-              </th>
-            </tr>
-          </tbody>,
-          <tbody key={`${g.org.id}-r`} id={id} hidden={!open}>
-            {state !== 'ready' || !g.rows.length ? (
-              <tr><td colSpan={5}><GroupNotice state={state} group={g} searching={searching} /></td></tr>
-            ) : g.rows.map((r) => (
-              <tr key={r.key} className={r.task ? (r.task.status === 'done' ? 'is-done' : '') : 'is-empty'}>
-                <td className="c-org"><span className="trunc ent-org" title={g.full}>{r.orgCompact}</span></td>
-                <td><Link to={`/projects/${r.project.id}`} className="board-link ent-project">{r.projectName}</Link>{r.project.status === 'archived' && <span className="muted-sm"> (archived)</span>}</td>
-                <td>{r.task ? <TaskLink task={r.task} className="board-link board-task">{r.taskTitle}</TaskLink> : <span className="muted-sm">{includeDone ? 'No tasks' : 'No active tasks'}</span>}</td>
-                <td className={r.task?.assigneeId ? '' : 'muted-sm'}>{r.person || '—'}</td>
-                <td>{r.task ? <StatusBadge status={r.statusKey} /> : <span className="muted-sm">—</span>}</td>
-              </tr>
-            ))}
-          </tbody>,
-        ];
-      })}
+      <tbody>{body}</tbody>
     </table>
   );
 }
 
-// Phone sorting, shown in the View menu: one button per column; the current one shows its direction.
+// Sorting, in the View menu: one button per level or column; the current one shows its direction.
 function SortOptions({ sort, setSort }) {
   const labelId = useId();
   return (
@@ -311,49 +403,6 @@ function SortOptions({ sort, setSort }) {
   );
 }
 
-function ListBoard({ groups, collapsed, toggle, includeDone, stateOf, searching }) {
-  return (
-    <div className="board-list">
-      {groups.map((g) => {
-        const open = !collapsed.has(g.org.id);
-        const id = `board-list-${g.org.id}`;
-        const state = stateOf(g.org.id);
-        return (
-          <section key={g.org.id} className="board-group" aria-label={g.full}>
-            <GroupHeader group={g} open={open} onToggle={() => toggle(g.org.id)} controls={id} includeDone={includeDone} state={state} />
-            <div id={id} hidden={!open}>
-              {state !== 'ready' || !g.rows.length ? <GroupNotice state={state} group={g} searching={searching} /> : (
-                <ul className="board-rows">
-                  {g.rows.map((r) => (
-                    <li key={r.key} className={`board-row${r.task ? (r.task.status === 'done' ? ' is-done' : '') : ' is-empty'}`}>
-                      {r.task ? (
-                        <TaskLink task={r.task} className="stretched board-row-title">{r.taskTitle}</TaskLink>
-                      ) : (
-                        <Link to={`/projects/${r.project.id}`} className="stretched board-row-title muted">
-                          {includeDone ? 'No tasks' : 'No active tasks'}<span className="sr-only"> in {r.projectName}</span>
-                        </Link>
-                      )}
-                      <span className="board-row-meta">
-                        <Link to={`/projects/${r.project.id}`} className="board-row-project ent-project"><span className="sr-only">Project: </span>{r.projectName}</Link>
-                        {r.task && (
-                          <>
-                            <span className={r.task.assigneeId ? 'board-row-who' : 'board-row-who muted'}><span className="sr-only">Assigned to: </span>{r.person}</span>
-                            <StatusBadge status={r.statusKey} />
-                          </>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
 export default function Projects() {
   const { uid, orgs, projects, tasks, nameOf, orgLoadState, currentOrg, can } = useData();
   const wide = useMatches(TABLE_QUERY);
@@ -362,8 +411,12 @@ export default function Projects() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [includeDone, setIncludeDone] = useState(false);
   const [sort, setSort] = useState(DEFAULT_SORT);
-  const [collapsed, setCollapsed] = useState(() => loadCollapsed(uid));
-  useEffect(() => setCollapsed(loadCollapsed(uid)), [uid]);
+  // Saved per account on this device. Search uses its own temporary state and never writes this.
+  const [expansion, setExpansion] = useState(() => loadExpansion(uid));
+  const [searchClosed, setSearchClosed] = useState(() => new Set());
+  useEffect(() => setExpansion(loadExpansion(uid)), [uid]);
+  const searching = Boolean(query.trim());
+  useEffect(() => { if (!searching) setSearchClosed(new Set()); }, [searching]);
 
   const board = useMemo(
     () => buildBoard({ orgs, projects, tasks, personName: nameOf, includeDone, query, sort }),
@@ -374,33 +427,40 @@ export default function Projects() {
   if (!orgs.length) {
     return (
       <>
-        <header className="proj-bar"><h1 className="proj-title">Projects</h1></header>
+        <PageBar title="Projects" />
         <GetStarted />
       </>
     );
   }
 
-  const setAndSave = (next) => {
-    setCollapsed(next);
-    saveCollapsed(uid, next);
+  const save = (next) => {
+    setExpansion(next);
+    saveExpansion(uid, next);
   };
-  const toggle = (orgId) => {
-    const next = new Set(collapsed);
-    if (next.has(orgId)) next.delete(orgId);
-    else next.add(orgId);
-    setAndSave(next);
+  const isOpen = openChecker({ expansion, searching, searchClosed });
+  const toggle = (kind, id) => {
+    if (!searching) { save(toggled(expansion, kind, id)); return; }
+    const key = `${kind}:${id}`;
+    setSearchClosed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   };
-  const searching = Boolean(query.trim());
-  const shared = { groups: board.groups, sort, setSort, collapsed, toggle, includeDone, stateOf: orgLoadState, searching };
+  const expandAll = () => (searching ? setSearchClosed(new Set()) : save(allOpen(board)));
+  const collapseAll = () => (searching ? setSearchClosed(allClosedDuringSearch(board)) : save(noneOpen()));
+
+  const shared = { board, isOpen, toggle, stateOf: orgLoadState, searching, includeDone, sort, setSort };
   const openPanel = (name) => setPanel(panel === name ? null : name);
   const showSearch = searchOpen || searching;
-  const counts = `${plural(board.groups.length, 'organization')} · ${plural(board.projectCount, 'project')} · ${plural(board.taskCount, includeDone ? 'task' : 'active task')}`;
+  const sorted = sort.key !== DEFAULT_SORT.key || sort.dir !== DEFAULT_SORT.dir;
+  const counts = `${plural(board.groups.length, 'organization')} · ${plural(board.projectCount, 'project')} · ${plural(board.taskCount, 'task')}`;
 
   return (
     <>
       {/* One compact bar: the page's only heading, then search, view options and secondary actions. */}
-      <header className="proj-bar">
-        <h1 className="proj-title">Projects</h1>
+      <PageBar title="Projects" wide>
         <button type="button" className={`icon-btn${showSearch ? ' is-on' : ''}`} aria-expanded={showSearch} aria-controls="board-search"
           aria-label="Search projects and tasks" onClick={() => {
             if (showSearch && searching) { setQuery(''); setSearchOpen(false); } else setSearchOpen(!showSearch);
@@ -408,19 +468,13 @@ export default function Projects() {
           <Icons.search />
         </button>
         <PopMenu label="View options" icon={<Icons.sliders />}>
-          {(close) => (
+          {() => (
             <>
               <label className="pop-check">
                 <input type="checkbox" checked={includeDone} onChange={(e) => setIncludeDone(e.target.checked)} />
                 Include done tasks and archived projects
               </label>
-              {board.groups.length > 1 && (
-                <>
-                  <button type="button" className="pop-item" onClick={() => { setAndSave(new Set()); close(); }}>Expand all</button>
-                  <button type="button" className="pop-item" onClick={() => { setAndSave(new Set(board.groups.map((g) => g.org.id))); close(); }}>Collapse all</button>
-                </>
-              )}
-              {!wide && <SortOptions sort={sort} setSort={setSort} />}
+              <SortOptions sort={sort} setSort={setSort} />
             </>
           )}
         </PopMenu>
@@ -429,33 +483,33 @@ export default function Projects() {
             <>
               <button type="button" className="pop-item" onClick={() => { close(); openPanel('project'); }}>New project</button>
               <button type="button" className="pop-item" onClick={() => { close(); openPanel('org'); }}>New organization</button>
-              {inviteOrgs.length > 0 && <button type="button" className="pop-item" onClick={() => { close(); openPanel('invite'); }}>Invite people</button>}
+              {inviteOrgs.length > 0 && <button type="button" className="pop-item" onClick={() => { close(); openPanel('invite'); }}>Invite member</button>}
             </>
           )}
         </PopMenu>
-      </header>
+      </PageBar>
       <div className="page-body page-body-wide proj-body">
         {showSearch && (
           <label className="board-search" id="board-search">
             <span className="sr-only">Search organizations, projects, tasks and people</span>
-            <input type="search" className="field" placeholder="Search projects and tasks" autoFocus={searchOpen && !searching} value={query}
+            <input type="search" className="field field-compact" placeholder="Search projects and tasks" autoFocus={searchOpen && !searching} value={query}
               onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); setSearchOpen(false); } }} />
           </label>
         )}
-        {(includeDone || (!wide && (sort.key !== DEFAULT_SORT.key || sort.dir !== DEFAULT_SORT.dir))) && (
-          <div className="view-flags">
-            {includeDone && (
-              <button type="button" className="flag-chip" onClick={() => setIncludeDone(false)} aria-label="Showing done and archived. Hide them">
-                Showing done &amp; archived <Icons.close />
-              </button>
-            )}
-            {!wide && (sort.key !== DEFAULT_SORT.key || sort.dir !== DEFAULT_SORT.dir) && (
-              <button type="button" className="flag-chip" onClick={() => setSort(DEFAULT_SORT)} aria-label={`Sorted by ${COLUMN_NAME[sort.key]}. Reset sorting`}>
-                Sorted: {BOARD_COLUMNS.find((c) => c.key === sort.key)?.short} {sort.dir === 'asc' ? '↑' : '↓'} <Icons.close />
-              </button>
-            )}
-          </div>
-        )}
+        <div className="tree-tools">
+          <button type="button" className="tool-btn" onClick={expandAll}><Icons.expandAll />Expand all</button>
+          <button type="button" className="tool-btn" onClick={collapseAll}><Icons.collapseAll />Collapse all</button>
+          {includeDone && (
+            <button type="button" className="flag-chip" onClick={() => setIncludeDone(false)} aria-label="Showing done and archived. Hide them">
+              Done &amp; archived <Icons.close />
+            </button>
+          )}
+          {sorted && (
+            <button type="button" className="flag-chip" onClick={() => setSort(DEFAULT_SORT)} aria-label={`Sorted by ${COLUMN_NAME[sort.key]}. Reset sorting`}>
+              {BOARD_COLUMNS.find((c) => c.key === sort.key)?.short} {sort.dir === 'asc' ? '↑' : '↓'} <Icons.close />
+            </button>
+          )}
+        </div>
         {/* Close only if this panel is still the open one: the save can finish after another was opened. */}
         {panel === 'org' && <NewOrgForm onDone={() => setPanel((p) => (p === 'org' ? null : p))} onCancel={() => setPanel(null)} />}
         {panel === 'project' && <NewProjectForm orgs={orgs} defaultOrgId={currentOrg?.id} onCancel={() => setPanel(null)} />}
@@ -470,7 +524,7 @@ export default function Projects() {
             Nothing matches “{query.trim()}”.{' '}
             <button type="button" className="textlink" onClick={() => setQuery('')}>Clear search</button>
           </p>
-        ) : wide ? <TableBoard {...shared} /> : <ListBoard {...shared} />}
+        ) : wide ? <TreeTable {...shared} /> : <TreeList {...shared} />}
       </div>
     </>
   );

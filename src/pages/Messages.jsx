@@ -4,8 +4,8 @@ import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { friendlyError, useAction } from '../lib/errors.js';
 import { markConversationRead, markConversationUnread } from '../services/chatReads.js';
-import { Avatar, ErrorNote, formatWhen } from '../components/ui.jsx';
-import { TopBar } from '../components/Layout.jsx';
+import { Avatar, ErrorNote, InfoTip, formatWhen } from '../components/ui.jsx';
+import { PageBar } from '../components/Layout.jsx';
 
 const latestFirst = (a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0);
 
@@ -23,13 +23,13 @@ function ConversationRow({ conversation, uid, unread }) {
     <li className={`conversation-row${unread ? ' is-unread' : ''}`}>
       <Link to={`/messages/${conversation.id}`} className="conversation-link">
         <span className="unread-dot" aria-hidden="true" />
-        <Avatar id={otherId} name={name} size={48} />
+        <Avatar id={otherId} name={name} size={40} />
+        {/* Name on the first line; time and preview share the second, so nothing squeezes the name. */}
         <span className="conversation-copy">
-          <strong>{unread && <span className="sr-only">Unread: </span>}{name}</strong>
-          <span className="conversation-preview">{conversation.lastMessage || 'No messages yet'}</span>
+          <strong className="conversation-name">{unread && <span className="sr-only">Unread: </span>}{name}</strong>
+          <span className="conversation-preview"><span className="conversation-time">{formatWhen(conversation.updatedAt)}</span> · {conversation.lastMessage || 'No messages yet'}</span>
           {readOnly && <span className="muted-sm">Read only: no shared organization</span>}
         </span>
-        <span className="conversation-time">{formatWhen(conversation.updatedAt)}</span>
       </Link>
       <button type="button" className="textlink small conversation-mark" disabled={busy} onClick={toggle}
         aria-label={`${unread ? 'Mark read' : 'Mark unread'}: ${name}`}>
@@ -48,15 +48,12 @@ export default function Messages() {
 
   return (
     <>
-      <TopBar>Messages</TopBar>
-      <section className="hero enter">
-        <h1 className="display">Messages.</h1>
-        <p className="lede">Private conversations with people in your organizations.</p>
-      </section>
-      <section className="band band-alt band-fill" aria-label="Your conversations">
-        <div className="band-inner messages-list">
+      <PageBar title="Messages" sub={count > 0 ? <span role="status">{count} unread</span> : null}>
+        <InfoTip label="About messages" text="Private conversations with members of your organizations. Opening a conversation marks it read; Mark unread brings the badge back." />
+      </PageBar>
+      <section className="page-body page-tight" aria-label="Your conversations">
+        <div className="messages-list">
           <ErrorNote>{error}</ErrorNote>
-          {count > 0 && <p className="muted-sm" role="status">{count} unread</p>}
           {conversations === null ? (
             !error && <p className="empty">Loading conversations…</p>
           ) : conversations.length ? (

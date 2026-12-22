@@ -3,8 +3,8 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { useAction } from '../lib/errors.js';
 import { unbanMember } from '../services/admin.js';
-import { PageHead, TopBar } from '../components/Layout.jsx';
-import { Avatar, ErrorNote, formatWhen } from '../components/ui.jsx';
+import { PageBar } from '../components/Layout.jsx';
+import { Avatar, ErrorNote, InfoTip, formatWhen } from '../components/ui.jsx';
 
 function BanRow({ ban }) {
   const { busy, error, run } = useAction();
@@ -43,14 +43,11 @@ export default function Admin() {
 
   return (
     <>
-      <TopBar>Admin</TopBar>
-      <PageHead eyebrow="App admin" title="Removed accounts.">
-        <p className="muted">
-          People removed from the whole app. App admins can't see any organization's tasks or members unless
-          they're a member themselves. To remove someone from one organization, use that organization's page.
-        </p>
-      </PageHead>
-      <div className="page-body">
+      <PageBar title="Removed accounts" sub="App admin">
+        <InfoTip label="About removed accounts"
+          text="Accounts removed from the whole app. App admins can't see an organization's tasks or members without membership in it. To remove a member from one organization, use that organization's page." />
+      </PageBar>
+      <div className="page-body page-tight">
         {bans === null ? <p className="empty">Loading…</p> : bans.length ? (
           <ul className="admin-list">{bans.map((b) => <BanRow key={b.id} ban={b} />)}</ul>
         ) : <p className="empty">Nobody has been removed.</p>}

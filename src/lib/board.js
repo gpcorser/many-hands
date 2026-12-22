@@ -1,15 +1,17 @@
-// The Projects board: every organization I belong to, its projects, and one row per task.
-// Pure JavaScript (no React, no Firebase) so the grouping, search and sorting are unit-tested.
+// The Projects board: a three-level tree, Organization → Project → Task, over every organization I belong to.
+// Pure JavaScript (no React, no Firebase) so the grouping, search, sorting and expansion are unit-tested.
 // It only ever receives records the signed-in person may read, so it cannot widen access.
 import { TASK_STATUS, orgCompactName, orgFullName } from './model.js';
 
-// label: desktop heading. short: phone heading. Org is a grouping column; the others sort within a group.
+// label: desktop/full name. short: phone chip. Each key sorts one level of the tree and never moves a
+// task out of its project or a project out of its organization.
 export const BOARD_COLUMNS = [
-  { key: 'org', label: 'Org', short: 'Org' },
-  { key: 'project', label: 'Project', short: 'Proj' },
-  { key: 'task', label: 'Task', short: 'Task' },
-  { key: 'person', label: 'Person', short: 'Who' },
-  { key: 'status', label: 'Status', short: 'Status' },
+  { key: 'org', label: 'Organization', short: 'Org', level: 'org' },
+  { key: 'project', label: 'Project', short: 'Proj', level: 'project' },
+  { key: 'task', label: 'Task', short: 'Task', level: 'task' },
+  { key: 'person', label: 'Person', short: 'Who', level: 'task' },
+  { key: 'status', label: 'Status', short: 'Status', level: 'task' },
+  { key: 'due', label: 'Due', short: 'Due', level: 'task' },
 ];
 export const DEFAULT_SORT = { key: 'project', dir: 'asc' };
 export const UNASSIGNED = 'Unassigned';
@@ -18,7 +20,7 @@ const STATUS_ORDER = { todo: 0, doing: 1, waiting: 2, done: 3 };
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 const cmp = (a, b) => collator.compare(a || '', b || '');
 
-/** Next sort after clicking a column heading: the same column flips direction, a new one starts ascending. */
+/** Next sort after choosing a column: the same column flips direction, a new one starts ascending. */
 export function nextSort(current, key) {
   if (current?.key === key) return { key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
   return { key, dir: 'asc' };
@@ -27,24 +29,16 @@ export function nextSort(current, key) {
 /** aria-sort value for a column heading. */
 export const ariaSort = (sort, key) => (sort.key !== key ? 'none' : sort.dir === 'asc' ? 'ascending' : 'descending');
 
-function rowCompare(key) {
-  // Rows for a project with no tasks have no task, person or status: they always go after task rows
-  // when sorting by those, in either direction, so the direction flip never mixes them in.
-  const byProjectThenTask = (a, b) => cmp(a.projectName, b.projectName) || (a.task ? 0 : 1) - (b.task ? 0 : 1)
-    || cmp(a.taskTitle, b.taskTitle) || cmp(a.project.id, b.project.id) || cmp(a.task?.id, b.task?.id);
+// Tasks inside one project. Missing values (no due date) always go last, in either direction.
+function taskCompare(key, dir) {
+  const byTitle = (a, b) => cmp(a.title, b.title) || cmp(a.task.id, b.task.id);
+  const last = (a, b) => (a ? 0 : 1) - (b ? 0 : 1);
   switch (key) {
-    case 'task':
-      return (a, b, dir) => (a.task ? 0 : 1) - (b.task ? 0 : 1) || dir * cmp(a.taskTitle, b.taskTitle) || byProjectThenTask(a, b);
-    case 'person':
-      return (a, b, dir) => (a.task ? 0 : 1) - (b.task ? 0 : 1) || dir * cmp(a.person, b.person) || byProjectThenTask(a, b);
-    case 'status':
-      return (a, b, dir) => (a.task ? 0 : 1) - (b.task ? 0 : 1)
-        || dir * ((STATUS_ORDER[a.statusKey] ?? 9) - (STATUS_ORDER[b.statusKey] ?? 9)) || byProjectThenTask(a, b);
-    case 'project':
-      return (a, b, dir) => dir * cmp(a.projectName, b.projectName) || (a.task ? 0 : 1) - (b.task ? 0 : 1)
-        || cmp(a.taskTitle, b.taskTitle) || cmp(a.task?.id, b.task?.id);
-    default:
-      return (a, b) => byProjectThenTask(a, b);
+    case 'task': return (a, b) => dir * cmp(a.title, b.title) || cmp(a.task.id, b.task.id);
+    case 'person': return (a, b) => dir * cmp(a.person, b.person) || byTitle(a, b);
+    case 'status': return (a, b) => dir * ((STATUS_ORDER[a.statusKey] ?? 9) - (STATUS_ORDER[b.statusKey] ?? 9)) || byTitle(a, b);
+    case 'due': return (a, b) => last(a.due, b.due) || dir * cmp(a.due, b.due) || byTitle(a, b);
+    default: return byTitle;
   }
 }
 
@@ -52,18 +46,22 @@ function rowCompare(key) {
  * @param {object} p
  * @param {Array} p.orgs          organizations I belong to ({ id, name, kind, shortLabel? })
  * @param {Array} p.projects      projects I can read ({ id, orgId, name, status })
- * @param {Array} p.tasks         tasks I can read ({ id, projectId, title, status, assigneeId })
+ * @param {Array} p.tasks         tasks I can read ({ id, projectId, title, status, assigneeId, dueDate? })
  * @param {Function} p.personName uid -> display name
  * @param {boolean} [p.includeDone]  also show done tasks and archived projects
  * @param {string} [p.query]      search text
  * @param {{key, dir}} [p.sort]
- * @returns {{ groups: Array<{ org, compact, full, projectCount, taskCount, rows }>, projectCount, taskCount }}
+ * @returns {{ groups: Array<{ org, compact, full, projectCount, taskCount,
+ *   projects: Array<{ project, name, archived, taskCount, tasks: Array<{ key, task, title, person, statusKey, statusLabel, due }> }> }>,
+ *   projectCount, taskCount }}
  */
 export function buildBoard({ orgs, projects, tasks, personName, includeDone = false, query = '', sort = DEFAULT_SORT }) {
   const q = query.trim().toLowerCase();
   const has = (text) => Boolean(q) && String(text || '').toLowerCase().includes(q);
   const dir = sort.dir === 'desc' ? -1 : 1;
-  const compare = rowCompare(sort.key);
+  const compareTasks = taskCompare(sort.key, dir);
+  const projectDir = sort.key === 'project' ? dir : 1;
+  const orgDir = sort.key === 'org' ? dir : 1;
 
   const tasksByProject = new Map();
   for (const t of tasks) {
@@ -77,41 +75,36 @@ export function buildBoard({ orgs, projects, tasks, personName, includeDone = fa
     const compact = orgCompactName(org);
     const full = orgFullName(org);
     const orgMatch = !q || has(org.name) || has(org.shortLabel) || has(compact);
-    const rows = [];
-    let projectCount = 0;
+    const children = [];
     for (const project of projects) {
       if (project.orgId !== org.id) continue;
       if (!includeDone && project.status === 'archived') continue;
       const projectMatch = orgMatch || has(project.name);
-      const toRow = (task) => {
-        const person = task ? (task.assigneeId ? personName(task.assigneeId) : UNASSIGNED) : '';
-        return {
-          key: task ? `t:${task.id}` : `p:${project.id}`,
-          org,
-          orgCompact: compact,
-          project,
-          projectName: project.name,
-          task: task || null,
-          taskTitle: task?.title || '',
-          person,
-          statusKey: task?.status || null,
-          statusLabel: task ? TASK_STATUS[task.status] || task.status : '',
-        };
-      };
       const all = tasksByProject.get(project.id) || [];
-      const shown = projectMatch ? all : all.filter((t) => has(t.title) || (has(t.assigneeId ? personName(t.assigneeId) : UNASSIGNED)));
-      if (shown.length) rows.push(...shown.map(toRow));
-      // A project with nothing to show still gets one row, so it stays discoverable.
-      else if (projectMatch) rows.push(toRow(null));
-      else continue;
-      projectCount += 1;
+      const rows = all.map((task) => ({
+        key: `t:${task.id}`,
+        task,
+        title: task.title || '',
+        person: task.assigneeId ? personName(task.assigneeId) : UNASSIGNED,
+        statusKey: task.status || null,
+        statusLabel: TASK_STATUS[task.status] || task.status || '',
+        due: task.dueDate || '',
+      }));
+      // A matching organization or project shows everything in it; otherwise only matching tasks.
+      const shown = projectMatch ? rows : rows.filter((r) => has(r.title) || has(r.person));
+      // A project with nothing to show is kept when it matches, so it stays discoverable.
+      if (!shown.length && !projectMatch) continue;
+      shown.sort(compareTasks);
+      children.push({ project, name: project.name, archived: project.status === 'archived', taskCount: shown.length, tasks: shown });
     }
-    if (q && !orgMatch && !rows.length) continue;
-    rows.sort((a, b) => compare(a, b, dir));
-    groups.push({ org, compact, full, projectCount, taskCount: rows.filter((r) => r.task).length, rows });
+    if (q && !orgMatch && !children.length) continue;
+    children.sort((a, b) => projectDir * cmp(a.name, b.name) || cmp(a.project.id, b.project.id));
+    groups.push({
+      org, compact, full, projects: children,
+      projectCount: children.length,
+      taskCount: children.reduce((n, p) => n + p.taskCount, 0),
+    });
   }
-
-  const orgDir = sort.key === 'org' ? dir : 1;
   groups.sort((a, b) => orgDir * (cmp(a.compact, b.compact) || cmp(a.full, b.full)) || cmp(a.org.id, b.org.id));
 
   return {
@@ -123,25 +116,91 @@ export function buildBoard({ orgs, projects, tasks, personName, includeDone = fa
 
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "3 projects · 7 active tasks" */
-export function groupSummary(group, includeDone) {
-  return `${plural(group.projectCount, 'project')} · ${plural(group.taskCount, includeDone ? 'task' : 'active task')}`;
+/** "2 projects · 3 tasks" for an organization row. */
+export function groupSummary(group) {
+  return `${plural(group.projectCount, 'project')} · ${plural(group.taskCount, 'task')}`;
+}
+/** "3 tasks" / "No tasks" for a project row. */
+export const projectSummary = (p) => (p.taskCount ? plural(p.taskCount, 'task') : 'No tasks');
+
+// ---- expansion ----------------------------------------------------------------------------------
+// Organizations and projects are remembered separately, so opening an organization shows its projects
+// (closed, unless that project was opened before) and never its tasks by itself.
+
+/** @returns {{ orgs: Set<string>, projects: Set<string> }} */
+export const noneOpen = () => ({ orgs: new Set(), projects: new Set() });
+
+/** Everything in this board open: organizations, projects and therefore tasks. */
+export function allOpen(board) {
+  return {
+    orgs: new Set(board.groups.map((g) => g.org.id)),
+    projects: new Set(board.groups.flatMap((g) => g.projects.map((p) => p.project.id))),
+  };
 }
 
-// ---- remembered expand/collapse, per signed-in person, on this device ----
-const COLLAPSED_KEY = 'mh-board-collapsed';
-export function loadCollapsed(uid, storage = globalThis.localStorage) {
+/** Toggle one organization or project in an expansion state, returning a new state. */
+export function toggled(expansion, kind, id) {
+  const field = kind === 'org' ? 'orgs' : 'projects';
+  const next = new Set(expansion[field]);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return { ...expansion, [field]: next };
+}
+
+/**
+ * Is this organization or project open? While searching, every match is shown with its organization and
+ * project open, except the ones closed during this search (searchClosed). The saved state is untouched,
+ * so clearing the search brings it back.
+ */
+export function openChecker({ expansion, searching = false, searchClosed = new Set() }) {
+  if (searching) return (kind, id) => !searchClosed.has(`${kind}:${id}`);
+  return (kind, id) => (kind === 'org' ? expansion.orgs : expansion.projects).has(id);
+}
+
+/** Keys for searchClosed: closing everything during a search. */
+export const allClosedDuringSearch = (board) => new Set(board.groups.map((g) => `org:${g.org.id}`));
+
+/**
+ * The rows on screen, in order, with their depth: what the person sees for a given open state.
+ * @returns {Array<{ level: 0|1|2, kind: 'org'|'project'|'task'|'empty', id: string, open?: boolean, group?, item?, row? }>}
+ */
+export function visibleRows(board, isOpen) {
+  const out = [];
+  for (const group of board.groups) {
+    const orgOpen = isOpen('org', group.org.id);
+    out.push({ level: 0, kind: 'org', id: group.org.id, open: orgOpen, group });
+    if (!orgOpen) continue;
+    for (const item of group.projects) {
+      const projectOpen = isOpen('project', item.project.id);
+      out.push({ level: 1, kind: 'project', id: item.project.id, open: projectOpen, group, item });
+      if (!projectOpen) continue;
+      if (!item.tasks.length) out.push({ level: 2, kind: 'empty', id: `${item.project.id}:empty`, group, item });
+      for (const row of item.tasks) out.push({ level: 2, kind: 'task', id: row.task.id, group, item, row });
+    }
+  }
+  return out;
+}
+
+// ---- remembered expansion, per signed-in person, on this device ---------------------------------
+const ORGS_KEY = 'mh-tree-orgs';
+const PROJECTS_KEY = 'mh-tree-projects';
+const readSet = (storage, key) => {
   try {
-    const raw = storage?.getItem(`${COLLAPSED_KEY}:${uid}`);
-    const list = raw ? JSON.parse(raw) : [];
+    const list = JSON.parse(storage?.getItem(key) || '[]');
     return new Set(Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []);
   } catch {
     return new Set();
   }
+};
+export function loadExpansion(uid, storage = globalThis.localStorage) {
+  if (!uid) return noneOpen();
+  return { orgs: readSet(storage, `${ORGS_KEY}:${uid}`), projects: readSet(storage, `${PROJECTS_KEY}:${uid}`) };
 }
-export function saveCollapsed(uid, collapsed, storage = globalThis.localStorage) {
+export function saveExpansion(uid, expansion, storage = globalThis.localStorage) {
+  if (!uid) return;
   try {
-    storage?.setItem(`${COLLAPSED_KEY}:${uid}`, JSON.stringify([...collapsed].sort()));
+    storage?.setItem(`${ORGS_KEY}:${uid}`, JSON.stringify([...expansion.orgs].sort()));
+    storage?.setItem(`${PROJECTS_KEY}:${uid}`, JSON.stringify([...expansion.projects].sort()));
   } catch {
     // Storage can be blocked; the choice still holds for this visit.
   }

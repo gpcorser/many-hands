@@ -30,11 +30,9 @@
   .chat-fab:hover::after { opacity: 1; }
 }
 
-/* The top bar nudges up when the page scrolls; the button follows its row. */
-@media (max-width: 899px) { .chat-fab { transition: translate var(--dur-ui) var(--ease); } .is-scrolled .chat-fab { translate: 0 -4px; } }
-/* Room reserved for the button wherever it shows. */
-body:has(.chat-fab) .proj-bar { padding-right: calc(var(--tap) + var(--space-4)); }
-@media (min-width: 900px) { body:has(.chat-fab) .content { padding-right: 84px; } body:has(.chat-fab) .proj-bar { padding-right: var(--space-8); } }
+/* Room reserved for the button: the right end of the page bar on phones, a right gutter on desktop. */
+body:has(.chat-fab) .page-bar { padding-right: calc(var(--tap) + var(--space-4)); }
+@media (min-width: 900px) { body:has(.chat-fab) .content { padding-right: 84px; } body:has(.chat-fab) .page-bar { padding-right: var(--space-8); } }
 
 /* ---- Panel ---- */
 .assistant { display: flex; flex-direction: column; min-height: calc(100dvh - var(--topbar-h)); }

@@ -17,7 +17,8 @@ import { createTask } from '../src/services/tasks.js';
 const day = (n) => {
   const d = new Date();
   d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+  // Local calendar date (toISOString is UTC, which is already tomorrow on a US evening).
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
 export async function buildStartingOrg(dbFor, { owner, admin, member }, { orgName = 'George Corser', shortLabel = '' } = {}) {

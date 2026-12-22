@@ -8,8 +8,8 @@ import { INVITE_DAYS, ORG_ROLE, PROJECT_ROLE, looksLikeEmail, normalizeEmail, sh
 import { canChangeOrgRole, canEditOrg, canInvite, canRemoveOrgMember } from '../lib/permissions.js';
 import { removeOrgMember, setOrgRole, updateOrganization } from '../services/orgs.js';
 import { createInvite, isExpired, revokeInvite, watchOrgInvites } from '../services/invites.js';
-import { OrgSwitcher, PageHead, TopBar } from '../components/Layout.jsx';
-import { Avatar, ConfirmRow, ErrorNote, Icons, OrgName, ProjectName } from '../components/ui.jsx';
+import { OrgSwitcher, PageBar } from '../components/Layout.jsx';
+import { Avatar, ConfirmRow, ErrorNote, Icons, InfoTip, OrgName, ProjectName, firstName } from '../components/ui.jsx';
 import { OrgFields } from './Projects.jsx';
 
 const appLink = () => `${window.location.origin}${window.location.pathname}#/invites`;
@@ -25,10 +25,11 @@ function MemberRow({ org, member }) {
   return (
     <li className="plain-row member-row">
       <Link to={isMe ? '/me' : `/people/${member.uid}?org=${encodeURIComponent(org.id)}`} className="member-row-main">
-        <Avatar id={member.uid} name={member.name} size={36} />
-        <span className="stack-xs">
+        <Avatar id={member.uid} name={member.name} size={32} />
+        <span className="member-row-text">
           <strong>{member.name}{isMe && ' (you)'}</strong>
-          <span className="muted-sm">{ORG_ROLE[member.role]}</span>
+          {/* The role sits beside the name; a role picker replaces it for those who may change it. */}
+          {!canChangeOrgRole(can, org.id, member) && <>{' '}<span className="muted-sm nowrap">· {ORG_ROLE[member.role]}</span></>}
         </span>
       </Link>
       {!confirming && (
@@ -50,7 +51,7 @@ function MemberRow({ org, member }) {
       )}
       {confirming && (
         <ConfirmRow
-          question={`Remove ${member.name} from ${org.name}? They lose access to every project in it straight away.`}
+          question={`Remove ${member.name} from ${org.name}? ${firstName(member.name)} loses access to every project in it straight away.`}
           confirmLabel="Remove" cancelLabel="Cancel" busy={busy}
           onConfirm={() => run(() => removeOrgMember(db, org.id, member.uid, projectIds))}
           onCancel={() => setConfirming(false)}
@@ -61,7 +62,7 @@ function MemberRow({ org, member }) {
   );
 }
 
-function InviteForm({ org, presetProjectId }) {
+function InviteForm({ org, presetProjectId, onCancel }) {
   const { member } = useAuth();
   const { uid, orgRole, allProjectsIn } = useData();
   const projects = allProjectsIn(org.id).filter((p) => p.status !== 'archived');
@@ -88,11 +89,16 @@ function InviteForm({ org, presetProjectId }) {
   };
 
   return (
-    <form className="inline-create" onSubmit={submit} aria-label="Invite someone">
-      <label className="lbl">Their email
-        <input className="field" type="email" required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
-        <span className="hint">They must sign in with this exact email and confirm it before they can join.</span>
-      </label>
+    <form className="inline-create" onSubmit={submit} aria-label="Invite member">
+      <div className="lbl">
+        <span className="lbl-row">
+          <label htmlFor={`invite-email-${org.id}`}>Member email</label>
+          <InfoTip label="How invitations work"
+            text="Many Hands doesn't send email. Creating an invitation gives you a link to send yourself. It works once, only for someone who signs in with this exact address and confirms it." />
+        </span>
+        <input id={`invite-email-${org.id}`} className="field" type="email" required autoComplete="off" value={email}
+          onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+      </div>
       {orgRole(org.id) === 'owner' && (
         <label className="lbl"><span>Role in <OrgName>{org.name}</OrgName></span>
           <select className="field select" value={role} onChange={(e) => setRole(e.target.value)}>
@@ -101,25 +107,28 @@ function InviteForm({ org, presetProjectId }) {
           </select>
         </label>
       )}
-      <label className="lbl">Add them to a project (optional)
+      <label className="lbl">Project (optional)
         <select className="field select ent-project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           <option value="">No project yet</option>
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
       {projectId && (
-        <label className="lbl">As
+        <label className="lbl">Project role
           <select className="field select" value={projectRole} onChange={(e) => setProjectRole(e.target.value)}>
             {Object.entries(PROJECT_ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
       )}
       <ErrorNote>{error}</ErrorNote>
-      <button type="submit" className="pill" disabled={busy || !email.trim()}>{busy ? 'Creating…' : 'Create invitation'}</button>
+      <div className="row-gap">
+        <button type="submit" className="pill pill-sm" disabled={busy || !email.trim()}>{busy ? 'Creating…' : 'Create invitation'}</button>
+        {onCancel && <button type="button" className="textlink" onClick={onCancel}>Cancel</button>}
+      </div>
       {made && (
         <div role="status" className="note-box stack-sm">
-          <p><strong>Invitation created for {made.email} to join <OrgName>{org.name}</OrgName>{made.project && <>, project <ProjectName>{made.project}</ProjectName></>}. Nothing has been sent.</strong> It works once, for {INVITE_DAYS} days.</p>
-          <p>Copy this link and send it to them yourself. Tell them to sign in with {made.email} and confirm that address:</p>
+          <p><strong>Invitation created for {made.email} to join <OrgName>{org.name}</OrgName>{made.project && <>, project <ProjectName>{made.project}</ProjectName></>}. Nothing has been sent.</strong> Valid once, for {INVITE_DAYS} days.</p>
+          <p>Send this link yourself. The recipient signs in with {made.email} and confirms it:</p>
           <input className="field field-sm copy-field" readOnly value={appLink()} aria-label="Invitation link to copy" onFocus={(e) => e.target.select()} />
           <CopyButton text={appLink()} />
         </div>
@@ -156,7 +165,7 @@ function OrgSettings({ org }) {
   return (
     <details className="more-details">
       <summary className="textlink">Organization name and short label</summary>
-      <form className="stack-md more-details-body" aria-label="Organization name and short label" onSubmit={(e) => {
+      <form className="stack-sm more-details-body" aria-label="Organization name and short label" onSubmit={(e) => {
         e.preventDefault();
         if (bad) return;
         setSaved(false);
@@ -168,22 +177,22 @@ function OrgSettings({ org }) {
         <OrgFields name={name} setName={setName} label={label} setLabel={setLabel} idPrefix="org-settings" />
         <ErrorNote>{error}</ErrorNote>
         {saved && <div role="status" className="saved-note">Saved.</div>}
-        <button type="submit" className="pill" disabled={busy || !name.trim() || bad}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="submit" className="pill pill-sm" disabled={busy || !name.trim() || bad}>{busy ? 'Saving…' : 'Save'}</button>
       </form>
     </details>
   );
 }
 
-function Invites({ org }) {
+function PendingInvites({ org }) {
   const [rows, setRows] = useState(null);
   const { busy, error, run } = useAction();
   useEffect(() => watchOrgInvites(db, org.id, setRows, () => setRows([])), [org.id]);
-  if (!rows) return <p className="muted">Loading invitations…</p>;
-  const pending = rows.filter((i) => i.status === 'pending' && !isExpired(i));
-  const pastCount = rows.length - pending.length;
+  const pending = (rows || []).filter((i) => i.status === 'pending' && !isExpired(i));
+  const pastCount = (rows || []).length - pending.length;
   return (
-    <div className="stack-md">
-      {pending.length ? (
+    <section aria-labelledby="h-pending" className="today-section">
+      <h2 id="h-pending" className="section-title">Pending invitations{rows && <span className="count">{pending.length}</span>}</h2>
+      {!rows ? <p className="muted-sm">Loading invitations…</p> : pending.length ? (
         <ul className="plain-list">
           {pending.map((i) => (
             <li key={i.id} className="plain-row">
@@ -195,34 +204,33 @@ function Invites({ org }) {
             </li>
           ))}
         </ul>
-      ) : <p className="muted-sm">No pending invitations.</p>}
+      ) : <p className="muted-sm">None.</p>}
       {pastCount > 0 && <p className="muted-sm">{pastCount} accepted, cancelled or expired.</p>}
       <ErrorNote>{error}</ErrorNote>
-    </div>
+    </section>
   );
 }
 
 export default function Org() {
-  const { uid, currentOrg, directory, orgRole, can } = useData();
+  const { uid, currentOrg, directory, orgRole, can, orgs } = useData();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const leave = useAction();
   const { hash } = useLocation();
-  // "Invite people" on Projects lands here with #invite: bring the form into view.
+  // "Invite member" on Projects (#invite) or a project page (?invite=projectId) opens the form.
+  const [inviting, setInviting] = useState(hash === '#invite' || params.has('invite'));
   useEffect(() => {
-    if (hash === '#invite') document.getElementById('h-invite')?.scrollIntoView({ block: 'start' });
+    if (hash === '#invite') { setInviting(true); document.getElementById('h-org-members')?.scrollIntoView({ block: 'start' }); }
   }, [hash, currentOrg?.id]);
   const [leaving, setLeaving] = useState(false);
 
   if (!currentOrg || currentOrg.kind !== 'org') {
     return (
       <>
-        <TopBar>Organization</TopBar>
-        <PageHead title="No organization selected.">
-          <OrgSwitcher />
+        <PageBar title="Organization" back={{ to: '/projects', label: 'Projects' }}><OrgSwitcher /></PageBar>
+        <div className="page-body page-tight">
           <p className="muted">Your personal workspace has no members or invitations: it's only ever yours.</p>
-          <Link to="/projects" className="textlink">Back to projects<Icons.chevron /></Link>
-        </PageHead>
+        </div>
       </>
     );
   }
@@ -230,32 +238,31 @@ export default function Org() {
   const org = currentOrg;
   const role = orgRole(org.id);
   const members = directory(org.id);
+  const mayInvite = canInvite(can, org);
 
   return (
     <>
-      <TopBar><Link to="/projects" className="topbar-back">‹ Projects</Link><span className="topbar-title ent-org">{org.name}</span></TopBar>
-      <PageHead eyebrow={`You are: ${ORG_ROLE[role]}${org.shortLabel ? ` · Short label ${org.shortLabel}` : ''}`} title={org.name} titleClass="ent-org">
+      {/* The name appears once, in the bar. The switcher shows only the short label. */}
+      <PageBar title={org.name} titleClass="ent-org" back={{ to: '/projects', label: 'Projects' }}
+        sub={`You: ${ORG_ROLE[role]}${org.shortLabel && orgs.length < 2 ? ` · ${org.shortLabel}` : ''}`}>
         <OrgSwitcher />
-      </PageHead>
-      <div className="page-body">
+      </PageBar>
+      <div className="page-body page-tight">
         <section aria-labelledby="h-org-members" className="today-section">
-          <h2 id="h-org-members" className="section-title">Members<span className="count">{members.length}</span></h2>
-          <p className="muted-sm section-note">Members see each other's names and contact details, and every project and task in {org.name}. Adding, taking and changing tasks needs a place on the project.</p>
-          <ul className="plain-list">{members.map((m) => <MemberRow key={m.uid} org={org} member={m} />)}</ul>
+          <div className="sec-head">
+            <InfoTip label="Who sees what in this organization"
+              text={`Members see each other's names and contact details, and every project and task in ${org.name}. Adding, taking and changing tasks needs a place on the project.`}>
+              {(button) => <h2 id="h-org-members" className="section-title">Members<span className="count">{members.length}</span>{button}</h2>}
+            </InfoTip>
+            {mayInvite && !inviting && (
+              <button type="button" className="pill pill-sm pill-plain" onClick={() => setInviting(true)}><Icons.plus width="18" height="18" />Invite member</button>
+            )}
+          </div>
+          {mayInvite && inviting && <InviteForm org={org} presetProjectId={params.get('invite')} onCancel={() => setInviting(false)} />}
+          <ul className="row-list">{members.map((m) => <MemberRow key={m.uid} org={org} member={m} />)}</ul>
         </section>
 
-        {canInvite(can, org) && (
-          <section aria-labelledby="h-invite" className="today-section">
-            <h2 id="h-invite" className="section-title">Invite people</h2>
-            <p className="muted-sm section-note">
-              Creating an invitation gives you a link to copy and send yourself, by email or text. Many Hands does not send email.
-              The invitation only works for someone who signs in with that exact email address and has confirmed it.
-            </p>
-            <InviteForm org={org} presetProjectId={params.get('invite')} />
-            <h3 className="field-label">Invitations</h3>
-            <Invites org={org} />
-          </section>
-        )}
+        {mayInvite && <PendingInvites org={org} />}
 
         {canEditOrg(can, org) && <OrgSettings key={org.id} org={org} />}
 

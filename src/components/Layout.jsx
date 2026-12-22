@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.jsx';
 import { useData, useOnline } from '../lib/data.jsx';
 import { useTheme } from '../lib/theme.jsx';
-import { orgFullName } from '../lib/model.js';
+import { orgCompactName, orgFullName } from '../lib/model.js';
 import AssistantMount from '../assistant/index.jsx';
-import { Avatar, Icons, Loading, Logo } from './ui.jsx';
+import { Avatar, Icons, Loading, Logo, PopMenu } from './ui.jsx';
 import { StatusUndoBar } from './StatusUndo.jsx';
 import { badgeText, messagesLinkLabel } from '../lib/chat-contract.js';
 
@@ -97,32 +97,46 @@ function Updating() {
   );
 }
 
-// The small centered title bar at the top of each mobile screen.
-export function TopBar({ children }) {
-  return <header className="topbar">{children}</header>;
-}
-
-// A compact page heading: no oversized hero, so the work starts near the top of a phone screen.
-export function PageHead({ eyebrow, title, titleClass = '', className = '', children }) {
+/**
+ * The one bar at the top of every screen: back arrow (detail screens), the page's only <h1>, an optional
+ * short context line, and actions. Sticky on phones, where its right end is kept free for the assistant
+ * button; part of the page on desktop.
+ * @param {{ title, titleClass?, back?: { to, label }, sub?, wide?, children? }} props
+ */
+export function PageBar({ title, titleClass = '', back, sub, wide = false, children }) {
   return (
-    <section className={`page-head${className ? ` ${className}` : ''}`}>
-      {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-      <h1 className={`page-title${titleClass ? ` ${titleClass}` : ''}`}>{title}</h1>
-      {children}
-    </section>
+    <header className={`page-bar${wide ? ' page-bar-wide' : ''}`}>
+      {back && (
+        <Link to={back.to} className="bar-back" aria-label={`Back to ${back.label}`}>
+          <Icons.chevronLeft width="22" height="22" />
+          <span className="bar-back-label" aria-hidden="true">{back.label}</span>
+        </Link>
+      )}
+      <div className="bar-head">
+        <h1 className={`bar-title${titleClass ? ` ${titleClass}` : ''}`}>{title}</h1>
+        {sub && <span className="bar-sub">{sub}</span>}
+      </div>
+      {children && <div className="bar-actions">{children}</div>}
+    </header>
   );
 }
 
+// A compact organization switcher: the current organization's short label in blue, opening a list.
 // Shown only when there's a choice to make.
 export function OrgSwitcher() {
   const { orgs, currentOrg, setCurrentOrgId } = useData();
   if (orgs.length < 2 || !currentOrg) return null;
+  const compact = orgCompactName(currentOrg);
   return (
-    <label className="org-switch">
-      <span className="sr-only">Organization</span>
-      <select className="field select ent-org" value={currentOrg.id} onChange={(e) => setCurrentOrgId(e.target.value)} aria-label="Organization">
-        {orgs.map((o) => <option key={o.id} value={o.id}>{orgFullName(o)}</option>)}
-      </select>
-    </label>
+    <PopMenu className="org-switch" label="Switch organization" text={compact} textClass="ent-org trunc-inline" iconAfter
+      icon={<Icons.chevronDown />} buttonLabel={`${compact}: switch organization`}>
+      {(close) => orgs.map((o) => (
+        <button key={o.id} type="button" className="pop-item" aria-current={o.id === currentOrg.id ? 'true' : undefined}
+          onClick={() => { setCurrentOrgId(o.id); close(); }}>
+          <span className="ent-org pop-item-text">{orgFullName(o)}</span>
+          {o.id === currentOrg.id && <Icons.check width="18" height="18" />}
+        </button>
+      ))}
+    </PopMenu>
   );
 }

@@ -6,20 +6,20 @@ import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { ORG_ROLE, PROJECT_ROLE } from '../lib/model.js';
 import { acceptInvite, isExpired, watchMyInvites } from '../services/invites.js';
-import { PageHead, TopBar } from '../components/Layout.jsx';
-import { ErrorNote } from '../components/ui.jsx';
+import { PageBar } from '../components/Layout.jsx';
+import { ErrorNote, InfoTip } from '../components/ui.jsx';
 
 function VerifyEmail() {
   const { user, sendVerification, refreshVerification } = useAuth();
   const [note, setNote] = useState('');
   const { busy, error, run } = useAction();
   return (
-    <div className="choice">
-      <h2>Confirm your email first</h2>
-      <p className="muted">
-        Invitations are tied to an email address. To keep them safe, you can only see and accept them after
-        confirming you own <strong className="wrap">{user.email}</strong>.
-      </p>
+    <div className="choice choice-tight">
+      <InfoTip label="Why email confirmation is required"
+        text="Invitations are tied to an email address. To keep them safe, they can only be seen and accepted after that address is confirmed.">
+        {(button) => <h2 className="head-with-info">Confirm your email first {button}</h2>}
+      </InfoTip>
+      <p className="muted-sm">Email confirmation required for <strong className="wrap">{user.email}</strong>.</p>
       <div className="row-gap">
         <button type="button" className="pill" disabled={busy}
           onClick={() => run(async () => { await sendVerification(); setNote(`We sent a confirmation link to ${user.email}. Open it, then come back here.`); })}>
@@ -48,16 +48,16 @@ function InviteCard({ invite }) {
     navigate(invite.projectId ? `/projects/${invite.projectId}` : '/projects');
   });
   return (
-    <li className="choice">
+    <li className="choice choice-tight">
       <h2 className="ent-org">{invite.orgName}</h2>
-      <p className="muted">
+      <p className="muted-sm">
         {invite.invitedByName} invited you as {ORG_ROLE[invite.orgRole].toLowerCase()}
         {invite.projectName && <> and to the project <strong className="ent-project">{invite.projectName}</strong> as {PROJECT_ROLE[invite.projectRole].toLowerCase()}</>}.
       </p>
       {expired ? (
         <p className="muted-sm">This invitation has expired. Ask {invite.invitedByName} for a new one.</p>
       ) : (
-        <button type="button" className="pill pill-lg" onClick={accept} disabled={busy}>{busy ? 'Joining…' : 'Accept and join'}</button>
+        <button type="button" className="pill pill-sm" onClick={accept} disabled={busy}>{busy ? 'Joining…' : 'Accept and join'}</button>
       )}
       <ErrorNote>{error}</ErrorNote>
     </li>
@@ -75,13 +75,12 @@ export default function Invites() {
 
   return (
     <>
-      <TopBar>Invitations</TopBar>
-      <PageHead title="Invitations." />
-      <div className="page-body">
+      <PageBar title="Invitations" back={{ to: '/me', label: 'Me' }} />
+      <div className="page-body page-tight">
         {!emailVerified ? <VerifyEmail /> : rows === null ? <p className="muted">Loading…</p> : pending.length ? (
           <ul className="stack-md">{pending.map((i) => <InviteCard key={i.id} invite={i} />)}</ul>
         ) : (
-          <p className="empty">No invitations for {user.email}. If you're expecting one, ask the person to invite this exact address.</p>
+          <p className="empty">No invitations for <span className="wrap">{user.email}</span>. An invitation must be made out to this exact address.</p>
         )}
       </div>
     </>

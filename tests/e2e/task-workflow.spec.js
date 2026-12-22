@@ -26,12 +26,6 @@ async function boardAction(page, name) {
   await direct.first().click();
 }
 
-// Open the Projects "View options" menu (include done, expand/collapse, phone sorting).
-async function viewMenu(page) {
-  const button = page.getByRole('button', { name: 'View options' });
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-}
-
 async function startOrgAndProject(page, orgName, projectName) {
   await boardAction(page, 'New organization');
   await page.getByLabel('Organization name').fill(orgName);
@@ -179,8 +173,14 @@ test('an invited person joins after verifying their email, sees the whole organi
   await expect(guest.getByRole('link', { name: 'Board task' })).toHaveCount(0);
 
   // Messages: unread conversations. Reading clears them (no reply needed); Mark unread / Mark read.
+  // People: grouped under each shared organization (blue heading); never a Personal workspace.
   await guest.goto('./#/people');
+  await expect(guest.getByRole('link', { name: `Shared Club ${id}` })).toBeVisible();
+  await expect(guest.getByRole('button', { name: `Collapse Shared Club ${id}` })).toHaveAttribute('aria-expanded', 'true');
+  await expect(guest.getByText(/Personal/)).toHaveCount(0);
+  await expect(guest.getByRole('link', { name: /Olive Owner · Owner/ })).toBeVisible();
   await guest.getByRole('link', { name: /Olive Owner/ }).click();
+  await expect(guest).toHaveURL(/org=/); // the organization travels with the link
   await guest.getByRole('button', { name: 'Message' }).click();
   await guest.getByLabel('Message', { exact: true }).fill('Hi Olive, cookies are on me.');
   await guest.getByRole('button', { name: 'Send' }).click();
@@ -298,17 +298,20 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   expect(c.got).toBe(c.want);
 
   await page.goto('./#/projects');
-  // One "Projects" heading. The tree starts with organization rows only, with real counts.
+  // One "Projects" heading. Entering Projects shows organizations with their project rows; tasks stay closed.
   await expect(page.getByRole('heading', { name: /^Projects\.?$/ })).toHaveCount(1);
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
   const hoa = 'Meadow Lake Estates Homeowners Association';
   await expect(page.getByRole('link', { name: hoa })).toBeVisible();
   await expect(page.getByText('1 project · 2 tasks')).toBeVisible();
   await expect(page.getByText('1 project · 0 tasks')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Quarterly review' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeHidden();
 
-  // Opening an organization shows its projects only; opening a project shows its tasks.
+  // An organization's triangle hides and shows its projects only; a project's triangle shows its tasks.
+  await page.getByRole('button', { name: `Collapse ${hoa}` }).click();
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeHidden();
   const orgTri = page.getByRole('button', { name: `Expand ${hoa}` });
   await expect(orgTri).toHaveAttribute('aria-expanded', 'false');
   await orgTri.click();
@@ -323,7 +326,6 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(taskRow).not.toContainText('Pool opening');
   await expect(taskRow).not.toContainText('MLEHOA');
   // An empty project is still listed.
-  await page.getByRole('button', { name: 'Expand Corser Partners' }).click();
   await page.getByRole('button', { name: 'Expand Quarterly review' }).click();
   await expect(page.getByText('No active tasks')).toBeVisible();
 
@@ -335,10 +337,26 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   c = await entity('.nav-link.active', '--project-fg');
   expect(c.got).not.toBe(c.want);
 
-  // The choice survives a reload, for this account on this device.
-  await page.reload();
+  // Coming back from a task or a project restores this visit's tree.
+  await page.getByRole('link', { name: 'Hire a lifeguard' }).click();
+  await page.getByRole('dialog', { name: 'Hire a lifeguard' }).getByRole('button', { name: '‹ Back' }).click();
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
-  await expect(page.getByRole('button', { name: `Collapse ${hoa}` })).toBeVisible();
+  await page.getByRole('link', { name: 'Pool opening' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Pool opening' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Projects' }).click();
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
+  await expect(page.getByText('No active tasks')).toBeVisible();
+
+  // Entering from the navigation starts fresh: organization and project rows, tasks closed, even after Expand all.
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await nav.getByRole('link', { name: 'Today' }).click();
+  await nav.getByRole('link', { name: 'Projects' }).click();
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeHidden();
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await nav.getByRole('link', { name: 'Projects' }).click(); // tapping it again while here too
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
 
   // Expand all and Collapse all sit at the top, outside any menu.
   await page.getByRole('button', { name: 'Collapse all' }).click();
@@ -348,9 +366,9 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Clean the deck' })).toBeVisible();
   await page.getByRole('button', { name: 'Collapse all' }).click();
-  await page.getByRole('button', { name: `Expand ${hoa}` }).click(); // saved: MLEHOA open, its project closed
+  await page.getByRole('button', { name: `Expand ${hoa}` }).click(); // now: MLEHOA open, its project closed
 
-  // Search reveals the matches with their organization and project, then the saved state returns.
+  // Search reveals the matches with their organization and project; clearing it restores this visit's tree.
   await expect(page.getByRole('searchbox')).toHaveCount(0);
   await page.getByRole('button', { name: 'Search projects and tasks' }).click();
   const search = page.getByRole('searchbox', { name: /Search/ });
@@ -366,59 +384,52 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Expand Corser Partners' })).toHaveAttribute('aria-expanded', 'false');
 
-  // Sorting (View menu) orders tasks inside their project; a non-default sort shows as a chip that resets it.
+  // No Sort by menu or View menu any more. Desktop keeps sortable column headings.
+  await expect(page.getByRole('group', { name: 'Sort by' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'View options' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Expand all' }).click();
-  await viewMenu(page);
-  const sortTask = page.getByRole('group', { name: 'Sort by' }).getByRole('button', { name: /^Task\. / });
-  await sortTask.click();
-  await expect(sortTask).toHaveAttribute('aria-pressed', 'true');
-  await expect(sortTask).toHaveAccessibleName(/Sorted by task, ascending/);
-  await sortTask.click();
-  await expect(sortTask).toHaveAccessibleName(/Sorted by task, descending/);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Sorted by task. Reset sorting' })).toBeVisible();
-  const titles = await page.locator(phone ? '.tree-task-title' : '.board-task').allTextContents();
-  expect(titles.indexOf('Hire a lifeguard')).toBeLessThan(titles.indexOf('Clean the deck'));
   if (!phone) {
-    // Desktop: the same sorts as real column headings with aria-sort.
     for (const name of ['Task', 'Person', 'Status', 'Due']) {
       await expect(page.getByRole('columnheader', { name: new RegExp(`^${name}`) })).toBeVisible();
     }
     const taskHead = page.getByRole('columnheader', { name: /^Task/ });
-    await expect(taskHead).toHaveAttribute('aria-sort', 'descending');
+    await expect(taskHead).toHaveAttribute('aria-sort', 'none');
     await taskHead.getByRole('button').focus();
     await page.keyboard.press('Enter');
     await expect(taskHead).toHaveAttribute('aria-sort', 'ascending');
     expect(await page.locator('.board-task').allTextContents()).toEqual(['Clean the deck', 'Hire a lifeguard']);
+    await page.keyboard.press('Enter');
+    await expect(taskHead).toHaveAttribute('aria-sort', 'descending');
+    expect(await page.locator('.board-task').allTextContents()).toEqual(['Hire a lifeguard', 'Clean the deck']);
   }
-  await page.getByRole('button', { name: /Reset sorting/ }).click();
-  // Organization sort reorders organizations and keeps each one's projects with it.
-  await viewMenu(page);
-  const sortOrg = page.getByRole('group', { name: 'Sort by' }).getByRole('button', { name: /^Organization\. / });
-  await sortOrg.click();
-  await sortOrg.click();
-  await page.keyboard.press('Escape');
-  expect(await page.locator('.tree-org .tree-name').allTextContents()).toEqual([hoa, 'Corser Partners']);
-  await page.getByRole('button', { name: /Reset sorting/ }).click();
 
-  // Done tasks only when asked.
+  // Include done: a visible checkbox. Done tasks come and go; their project stays; the status is unchanged.
   await page.getByRole('link', { name: 'Clean the deck' }).click();
   await page.getByRole('dialog', { name: 'Clean the deck' }).getByRole('button', { name: "I'll do it" }).click();
   await page.getByRole('dialog', { name: 'Clean the deck' }).getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('dialog', { name: 'Clean the deck' }).getByRole('button', { name: '‹ Back' }).click();
   await expect(page.getByRole('link', { name: 'Clean the deck' })).toHaveCount(0);
-  await viewMenu(page);
-  await page.getByLabel('Include done tasks and archived projects').check();
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
+  const includeDone = page.getByRole('checkbox', { name: 'Include done' });
+  await includeDone.check();
   await expect(page.getByRole('link', { name: 'Clean the deck' })).toBeVisible();
-  // While done work is shown, a chip says so and turns it off.
-  await expect(page.getByRole('button', { name: 'Showing done and archived. Hide them' })).toBeVisible();
+  await includeDone.uncheck();
+  await expect(page.getByRole('link', { name: 'Clean the deck' })).toHaveCount(0);
 
-  // Tapping a task opens it.
-  await page.getByRole('link', { name: 'Hire a lifeguard' }).click();
-  await expect(page.getByRole('dialog', { name: 'Hire a lifeguard' })).toBeVisible();
-  await page.getByRole('dialog', { name: 'Hire a lifeguard' }).getByRole('button', { name: '‹ Back' }).click();
+  // Archived projects are a separate choice in the More menu, not part of Include done.
+  await page.getByRole('link', { name: 'Quarterly review' }).click();
+  await page.getByText('Project settings').click();
+  await page.getByRole('button', { name: 'Archive project' }).click();
+  await expect(page.locator('.row-badges').getByText('Archived', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Projects' }).click();
+  await expect(page.getByRole('link', { name: 'Quarterly review' })).toHaveCount(0);
+  await includeDone.check();
+  await expect(page.getByRole('link', { name: 'Quarterly review' })).toHaveCount(0);
+  await boardAction(page, 'Show archived projects');
+  await expect(page.getByRole('link', { name: 'Quarterly review' })).toBeVisible();
+  await page.getByRole('button', { name: 'Showing archived projects. Hide them' }).click();
+  await expect(page.getByRole('link', { name: 'Quarterly review' })).toHaveCount(0);
+  await expect(includeDone).toBeChecked();
 
   // The organization name opens its details (the triangle is a separate control). The short label is edited there.
   await page.getByRole('link', { name: 'Corser Partners' }).click();
@@ -477,11 +488,98 @@ test('every main screen has one title and no repeated heading', async ({ page })
   await expect(page.getByText(/Members see each other's names/)).toBeHidden();
 });
 
+test('Today and My tasks group by organization and project; the global Add task starts in Personal', async ({ page }) => {
+  const id = stamp();
+  const club = `Grouping Club ${id}`;
+  await signUp(page, { name: 'Gail Group', email: `gail${id}@example.com` });
+  await startOrgAndProject(page, club, 'Spring fair');
+  // Inside a project, Add task keeps that project and shows where the task goes.
+  await page.getByRole('button', { name: 'Add task' }).first().click();
+  let dialog = page.getByRole('dialog', { name: 'Add task' });
+  await expect(dialog.getByLabel('Organization', { exact: true })).toHaveText(club);
+  await expect(dialog.getByLabel('Project', { exact: true })).toHaveText('Spring fair');
+  await expect(dialog.getByRole('combobox', { name: 'Organization' })).toHaveCount(0); // shown, not changeable
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.goto('./#/projects');
+  await boardAction(page, 'New project');
+  await page.getByLabel('Project name').fill('Bake sale');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Bake sale' })).toBeVisible();
+
+  // My tasks → Add task: Personal and its default project, every time, before anything is saved.
+  await page.goto('./#/tasks');
+  const openAdd = async () => {
+    await page.getByRole('button', { name: 'Add task' }).click();
+    dialog = page.getByRole('dialog', { name: 'Add task' });
+    await expect(dialog.getByRole('combobox', { name: 'Organization' })).toBeVisible();
+  };
+  await openAdd();
+  const orgSelect = dialog.getByRole('combobox', { name: 'Organization' });
+  const projectSelect = dialog.getByRole('combobox', { name: 'Project' });
+  await expect(orgSelect.locator('option:checked')).toHaveText('Personal (only you)');
+  await expect(projectSelect.locator('option:checked')).toHaveText('Personal tasks (new)');
+  await dialog.getByLabel('What needs doing?').fill('Renew passport');
+  await dialog.getByRole('button', { name: 'Add task' }).click();
+  await expect(dialog).toBeHidden();
+  // The tree: Personal and its project, the task collapsed until opened.
+  await expect(page.getByText('Personal (only you)')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Personal tasks' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Renew passport' })).toBeHidden();
+  await page.getByRole('button', { name: 'Expand Personal tasks' }).click();
+  await expect(page.getByRole('link', { name: 'Renew passport' })).toBeVisible();
+
+  // Reopened: Personal again. Switching organization needs an explicit project when there are several.
+  await openAdd();
+  await expect(orgSelect.locator('option:checked')).toHaveText('Personal (only you)');
+  await expect(projectSelect.locator('option:checked')).toHaveText('Personal tasks');
+  await dialog.getByLabel('What needs doing?').fill('Buy flour');
+  await orgSelect.selectOption({ label: club });
+  await expect(projectSelect.locator('option:checked')).toHaveText('Choose a project');
+  await expect(dialog.getByText('Choose a project in this organization.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Add task' })).toBeDisabled();
+  await projectSelect.selectOption({ label: 'Bake sale' });
+  await dialog.getByText('More details (optional)').click();
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await dialog.getByLabel('Due date').fill(today);
+  await dialog.getByRole('button', { name: 'Add task' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('link', { name: club })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Bake sale' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Spring fair' })).toHaveCount(0); // groups without my tasks are hidden
+
+  // Today: the same tree, only what's due; one row with a short "Due today" badge.
+  await page.goto('./#/');
+  await expect(page.getByRole('link', { name: club })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Bake sale' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Personal tasks' })).toHaveCount(0); // nothing due there
+  await expect(page.getByRole('link', { name: 'Buy flour' })).toBeHidden();
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  const flour = page.locator('.tree-task').filter({ hasText: 'Buy flour' });
+  await expect(flour).toHaveCount(1);
+  await expect(flour.getByText('Due today')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Add task' })).toHaveCount(0);
+  // Mark done with Undo, from the tree.
+  await flour.getByRole('button', { name: 'Mark “Buy flour” done' }).click();
+  await expect(page.getByText('Nothing overdue or due today.')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('link', { name: 'Buy flour' })).toBeVisible();
+  // Collapse all leaves organization rows; the choice is kept for Today only, for this account.
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(page.getByRole('link', { name: 'Bake sale' })).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole('link', { name: club })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Bake sale' })).toBeHidden();
+  await page.goto('./#/tasks');
+  await expect(page.getByRole('link', { name: 'Bake sale' })).toBeVisible(); // My tasks keeps its own view
+  await expect(page.getByRole('button', { name: 'Expand all' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Collapse all' })).toBeVisible();
+});
+
 test('on a shared device, logging out wipes the offline copy before the next person signs in', async ({ page }) => {
   const id = stamp();
   await signUp(page, { name: 'Pat Private', email: `pat${id}@example.com` });
   await page.getByRole('button', { name: 'Start my private list' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'My list' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Personal tasks' })).toBeVisible();
   await addTask(page, `Pat's dentist ${id}`);
 
   const firestoreDbs = () => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).filter((n) => n.startsWith('firestore/')));

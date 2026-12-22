@@ -8,6 +8,7 @@ import AssistantMount from '../assistant/index.jsx';
 import { Avatar, Icons, Loading, Logo, PopMenu } from './ui.jsx';
 import { StatusUndoBar } from './StatusUndo.jsx';
 import { badgeText, messagesLinkLabel } from '../lib/chat-contract.js';
+import { startVisit } from '../lib/board.js';
 
 // Phones get six tabs. Calendar is one tap away from Today and My tasks; desktops list it too.
 const LINKS = [
@@ -20,6 +21,8 @@ const LINKS = [
   { to: '/me', label: 'Me', icon: Icons.me },
 ];
 const ADMIN_LINK = { to: '/admin', label: 'Admin', icon: Icons.admin, desktopOnly: true };
+// Screens whose view lasts one visit: choosing them in the navigation starts a fresh visit (see board.js).
+const VISIT_SCOPE = { '/projects': 'projects', '/people': 'people' };
 
 // One <nav>: a bottom bar under 900px, a left sidebar from 900px up.
 export default function Layout() {
@@ -52,7 +55,8 @@ export default function Layout() {
             const badge = to === '/messages' ? badgeText(unread) : null;
             return (
               <NavLink key={to} to={to} end={end} className={`nav-link${desktopOnly ? ' desktop-only' : ''}`}
-                aria-label={to === '/messages' ? messagesLinkLabel(unread) : undefined}>
+                aria-label={to === '/messages' ? messagesLinkLabel(unread) : undefined}
+                onClick={VISIT_SCOPE[to] ? () => startVisit(VISIT_SCOPE[to]) : undefined}>
                 <Icon />
                 {label}
                 {badge && <span className="nav-badge" aria-hidden="true">{badge}</span>}

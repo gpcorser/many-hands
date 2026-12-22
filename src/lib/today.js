@@ -39,10 +39,46 @@ export function todayBuckets(tasks, uid, { now = new Date() } = {}) {
   return { overdue, dueToday, followUps };
 }
 
+/**
+ * Today as one list: every task that needs me today, once, with all the reasons that apply
+ * ('overdue', 'due' = due today, 'followup' = a follow-up of mine that has come up). Same eligibility as
+ * todayBuckets: no backlog, nothing done, nothing unassigned unless it's a follow-up of mine.
+ * Ordered by urgency: overdue first, then due today, then follow-ups only; priority within each.
+ * @returns {Array<{ task, reasons: string[] }>}
+ */
+export function todayItems(tasks, uid, { now = new Date() } = {}) {
+  const today = todayISO(now);
+  const rank = (r) => (r.includes('overdue') ? 0 : r.includes('due') ? 1 : 2);
+  const out = [];
+  for (const t of tasks) {
+    if (!notDone(t)) continue;
+    const reasons = [];
+    if (t.assigneeId === uid && t.dueDate && t.dueDate < today) reasons.push('overdue');
+    if (t.assigneeId === uid && t.dueDate === today) reasons.push('due');
+    if (t.followUpDate && t.followUpDate <= today && isFollowUpFor(uid)(t)) reasons.push('followup');
+    if (reasons.length) out.push({ task: t, reasons });
+  }
+  return out.sort((a, b) => rank(a.reasons) - rank(b.reasons) || byPriorityThenDue(a.task, b.task));
+}
+
 // My Tasks: everything I'm responsible for, open first.
 export function myTasks(tasks, uid, { includeDone = false } = {}) {
   const mine = tasks.filter((t) => t.assigneeId === uid && (includeDone || notDone(t)));
   return mine.sort((a, b) => (a.status === 'done') - (b.status === 'done') || byPriorityThenDue(a, b));
+}
+
+/**
+ * The four My tasks tabs. Open: my unfinished tasks. Waiting: tasks with status Waiting that I hold or
+ * follow up on. Delegated: unfinished tasks I assigned to someone else. Done: my finished tasks, newest first.
+ */
+export function myTaskLists(tasks, uid) {
+  const all = myTasks(tasks, uid, { includeDone: true });
+  return {
+    open: all.filter((t) => t.status !== 'done'),
+    waiting: tasks.filter((t) => t.status === 'waiting' && isFollowUpFor(uid)(t)).sort(byPriorityThenDue),
+    delegated: tasks.filter((t) => t.assignedBy === uid && t.assigneeId && t.assigneeId !== uid && t.status !== 'done').sort(byPriorityThenDue),
+    done: all.filter((t) => t.status === 'done').reverse(),
+  };
 }
 
 /**

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/health.test.js tests/dates.test.js tests/filter.test.js tests/phone.test.js tests/forms.test.js tests/chat-contract.test.js tests/today.test.js tests/permissions.test.js tests/deploy-workflow.test.js tests/board.test.js tests/status.test.js tests/people.test.js",
+    "test": "node --test tests/health.test.js tests/dates.test.js tests/filter.test.js tests/phone.test.js tests/forms.test.js tests/chat-contract.test.js tests/today.test.js tests/permissions.test.js tests/deploy-workflow.test.js tests/board.test.js tests/status.test.js tests/people.test.js tests/addtask.test.js",
     "test:rules": "firebase emulators:exec --only firestore --project demo-many-hands \"node --test --test-concurrency=1 tests/firestore.rules.test.js tests/chat.rules.test.js tests/orgs.rules.test.js tests/migration.test.js tests/release-gap.test.js tests/starting-org.test.js tests/release-visibility.test.js tests/status.rules.test.js tests/release-unread.test.js\"",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-many-hands",
     "dev:emulator": "vite --mode emulator",

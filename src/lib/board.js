@@ -1,4 +1,4 @@
-// The Projects board: a three-level tree, Organization → Project → Task, over every organization I belong to.
+// The Organization → Project → Task tree shared by Projects, Today and My tasks.
 // Pure JavaScript (no React, no Firebase) so the grouping, search, sorting and expansion are unit-tested.
 // It only ever receives records the signed-in person may read, so it cannot widen access.
 import { TASK_STATUS, orgCompactName, orgFullName } from './model.js';
@@ -38,6 +38,8 @@ function taskCompare(key, dir) {
     case 'person': return (a, b) => dir * cmp(a.person, b.person) || byTitle(a, b);
     case 'status': return (a, b) => dir * ((STATUS_ORDER[a.statusKey] ?? 9) - (STATUS_ORDER[b.statusKey] ?? 9)) || byTitle(a, b);
     case 'due': return (a, b) => last(a.due, b.due) || dir * cmp(a.due, b.due) || byTitle(a, b);
+    // 'none': keep the order the tasks were given in (Today and My tasks sort by urgency first).
+    case 'none': return () => 0;
     default: return byTitle;
   }
 }
@@ -46,16 +48,21 @@ function taskCompare(key, dir) {
  * @param {object} p
  * @param {Array} p.orgs          organizations I belong to ({ id, name, kind, shortLabel? })
  * @param {Array} p.projects      projects I can read ({ id, orgId, name, status })
- * @param {Array} p.tasks         tasks I can read ({ id, projectId, title, status, assigneeId, dueDate? })
+ * @param {Array} p.tasks         tasks to place ({ id, projectId, title, status, assigneeId, dueDate? })
  * @param {Function} p.personName uid -> display name
- * @param {boolean} [p.includeDone]  also show done tasks and archived projects
+ * @param {boolean} [p.includeDone]      also show done tasks (their projects are listed either way)
+ * @param {boolean} [p.includeArchived]  also show archived projects (independent of includeDone)
+ * @param {boolean} [p.onlyWithTasks]    list only projects and organizations that contain a task
+ *                                       (Today and My tasks); Projects lists empty ones too
  * @param {string} [p.query]      search text
- * @param {{key, dir}} [p.sort]
+ * @param {{key, dir}} [p.sort]   key 'none' keeps the given task order
  * @returns {{ groups: Array<{ org, compact, full, projectCount, taskCount,
  *   projects: Array<{ project, name, archived, taskCount, tasks: Array<{ key, task, title, person, statusKey, statusLabel, due }> }> }>,
  *   projectCount, taskCount }}
  */
-export function buildBoard({ orgs, projects, tasks, personName, includeDone = false, query = '', sort = DEFAULT_SORT }) {
+export function buildBoard({
+  orgs, projects, tasks, personName, includeDone = false, includeArchived = false, onlyWithTasks = false, query = '', sort = DEFAULT_SORT,
+}) {
   const q = query.trim().toLowerCase();
   const has = (text) => Boolean(q) && String(text || '').toLowerCase().includes(q);
   const dir = sort.dir === 'desc' ? -1 : 1;
@@ -78,7 +85,7 @@ export function buildBoard({ orgs, projects, tasks, personName, includeDone = fa
     const children = [];
     for (const project of projects) {
       if (project.orgId !== org.id) continue;
-      if (!includeDone && project.status === 'archived') continue;
+      if (!includeArchived && project.status === 'archived') continue;
       const projectMatch = orgMatch || has(project.name);
       const all = tasksByProject.get(project.id) || [];
       const rows = all.map((task) => ({
@@ -93,11 +100,11 @@ export function buildBoard({ orgs, projects, tasks, personName, includeDone = fa
       // A matching organization or project shows everything in it; otherwise only matching tasks.
       const shown = projectMatch ? rows : rows.filter((r) => has(r.title) || has(r.person));
       // A project with nothing to show is kept when it matches, so it stays discoverable.
-      if (!shown.length && !projectMatch) continue;
+      if (!shown.length && (!projectMatch || onlyWithTasks)) continue;
       shown.sort(compareTasks);
       children.push({ project, name: project.name, archived: project.status === 'archived', taskCount: shown.length, tasks: shown });
     }
-    if (q && !orgMatch && !children.length) continue;
+    if (!children.length && ((q && !orgMatch) || onlyWithTasks)) continue;
     children.sort((a, b) => projectDir * cmp(a.name, b.name) || cmp(a.project.id, b.project.id));
     groups.push({
       org, compact, full, projects: children,
@@ -124,37 +131,40 @@ export function groupSummary(group) {
 export const projectSummary = (p) => (p.taskCount ? plural(p.taskCount, 'task') : 'No tasks');
 
 // ---- expansion ----------------------------------------------------------------------------------
-// Organizations and projects are remembered separately, so opening an organization shows its projects
-// (closed, unless that project was opened before) and never its tasks by itself.
+// One model for all three task screens: organizations are open unless closed, projects are closed
+// unless opened. So the starting view ("entry view") shows organization and project rows with tasks
+// hidden, and an organization that appears later starts open like the rest.
 
-/** @returns {{ orgs: Set<string>, projects: Set<string> }} */
-export const noneOpen = () => ({ orgs: new Set(), projects: new Set() });
+/** @returns {{ closedOrgs: Set<string>, openProjects: Set<string> }} organizations and projects rows, tasks hidden */
+export const entryView = () => ({ closedOrgs: new Set(), openProjects: new Set() });
 
-/** Everything in this board open: organizations, projects and therefore tasks. */
-export function allOpen(board) {
-  return {
-    orgs: new Set(board.groups.map((g) => g.org.id)),
-    projects: new Set(board.groups.flatMap((g) => g.projects.map((p) => p.project.id))),
-  };
+/** Expand all: every organization and project in this board open, so every task shows. */
+export function expandedView(board) {
+  return { closedOrgs: new Set(), openProjects: new Set(board.groups.flatMap((g) => g.projects.map((p) => p.project.id))) };
 }
 
-/** Toggle one organization or project in an expansion state, returning a new state. */
-export function toggled(expansion, kind, id) {
-  const field = kind === 'org' ? 'orgs' : 'projects';
-  const next = new Set(expansion[field]);
+/** Collapse all: only organization rows. */
+export function collapsedView(board) {
+  return { closedOrgs: new Set(board.groups.map((g) => g.org.id)), openProjects: new Set() };
+}
+
+/** Toggle one organization or project, returning a new state. */
+export function toggled(view, kind, id) {
+  const field = kind === 'org' ? 'closedOrgs' : 'openProjects';
+  const next = new Set(view[field]);
   if (next.has(id)) next.delete(id);
   else next.add(id);
-  return { ...expansion, [field]: next };
+  return { ...view, [field]: next };
 }
 
 /**
  * Is this organization or project open? While searching, every match is shown with its organization and
- * project open, except the ones closed during this search (searchClosed). The saved state is untouched,
+ * project open, except the ones closed during this search (searchClosed). The view itself is untouched,
  * so clearing the search brings it back.
  */
-export function openChecker({ expansion, searching = false, searchClosed = new Set() }) {
+export function openChecker({ view, searching = false, searchClosed = new Set() }) {
   if (searching) return (kind, id) => !searchClosed.has(`${kind}:${id}`);
-  return (kind, id) => (kind === 'org' ? expansion.orgs : expansion.projects).has(id);
+  return (kind, id) => (kind === 'org' ? !view.closedOrgs.has(id) : view.openProjects.has(id));
 }
 
 /** Keys for searchClosed: closing everything during a search. */
@@ -181,9 +191,11 @@ export function visibleRows(board, isOpen) {
   return out;
 }
 
-// ---- remembered expansion, per signed-in person, on this device ---------------------------------
-const ORGS_KEY = 'mh-tree-orgs';
-const PROJECTS_KEY = 'mh-tree-projects';
+// ---- remembered views, per screen and per signed-in account, on this device ----------------------
+// Today and My tasks keep their view between visits (localStorage). Each screen has its own keys, and
+// every key ends in the account's uid, so one account never reads another's.
+export const VIEW_SCOPES = ['today', 'mytasks'];
+const keysFor = (scope, uid) => [`mh-${scope}-closed-orgs:${uid}`, `mh-${scope}-open-projects:${uid}`];
 const readSet = (storage, key) => {
   try {
     const list = JSON.parse(storage?.getItem(key) || '[]');
@@ -192,16 +204,34 @@ const readSet = (storage, key) => {
     return new Set();
   }
 };
-export function loadExpansion(uid, storage = globalThis.localStorage) {
-  if (!uid) return noneOpen();
-  return { orgs: readSet(storage, `${ORGS_KEY}:${uid}`), projects: readSet(storage, `${PROJECTS_KEY}:${uid}`) };
+export function loadView(scope, uid, storage = globalThis.localStorage) {
+  if (!uid) return entryView();
+  const [orgsKey, projectsKey] = keysFor(scope, uid);
+  return { closedOrgs: readSet(storage, orgsKey), openProjects: readSet(storage, projectsKey) };
 }
-export function saveExpansion(uid, expansion, storage = globalThis.localStorage) {
+export function saveView(scope, uid, view, storage = globalThis.localStorage) {
   if (!uid) return;
+  const [orgsKey, projectsKey] = keysFor(scope, uid);
   try {
-    storage?.setItem(`${ORGS_KEY}:${uid}`, JSON.stringify([...expansion.orgs].sort()));
-    storage?.setItem(`${PROJECTS_KEY}:${uid}`, JSON.stringify([...expansion.projects].sort()));
+    storage?.setItem(orgsKey, JSON.stringify([...view.closedOrgs].sort()));
+    storage?.setItem(projectsKey, JSON.stringify([...view.openProjects].sort()));
   } catch {
     // Storage can be blocked; the choice still holds for this visit.
   }
+}
+
+// Projects and People keep their view only for the current visit: entering from the navigation starts
+// fresh, while coming back from a detail page (which unmounts the screen) restores it, scroll included.
+// In memory only, keyed by screen and uid.
+const visits = new Map();
+const visitKey = (scope, uid) => `${scope}:${uid}`;
+export const readVisit = (scope, uid) => visits.get(visitKey(scope, uid)) || null;
+export function writeVisit(scope, uid, patch) {
+  const key = visitKey(scope, uid);
+  visits.set(key, { ...(visits.get(key) || {}), ...patch });
+}
+/** Called by the navigation: the next time this screen mounts (or right now, if it's showing) it starts fresh. */
+export function startVisit(scope) {
+  for (const key of [...visits.keys()]) if (key.startsWith(`${scope}:`)) visits.delete(key);
+  globalThis.dispatchEvent?.(new CustomEvent('mh-visit', { detail: scope }));
 }

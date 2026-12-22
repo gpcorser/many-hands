@@ -125,6 +125,14 @@ service cloud.firestore {
     function projectDoc(projectId) {
       return get(path('projects', projectId)).data;
     }
+    // A Personal workspace ("personal-<uid>") belongs to that one account. Checked from the id alone (no
+    // document reads): ordinary organizations can never have such an id (see orgs create).
+    function isPersonalId(orgId) {
+      return orgId is string && orgId.matches('^personal-.*');
+    }
+    function personalOwnerIs(orgId, userId) {
+      return orgId == 'personal-' + userId;
+    }
     function validId(id) {
       // No underscores, so "<a>_<b>" membership ids are unambiguous.
       return id is string && id.matches('^[A-Za-z0-9-]{3,64}$');
@@ -263,8 +271,9 @@ service cloud.firestore {
             && incoming().addedBy == uid()
             && !exists(path('orgs', incoming().orgId))
             && getAfter(path('orgs', incoming().orgId)).data.ownerId == uid())
-          // 2. Accepting an invitation, with the role the invitation names.
+          // 2. Accepting an invitation, with the role the invitation names. Never into a Personal workspace.
           || (incoming().viaInvite != null
+            && !isPersonalId(incoming().orgId)
             && acceptingInvite(incoming().viaInvite, incoming().orgId)
             && inviteBefore(incoming().viaInvite).orgRole == incoming().role
             && inviteBefore(incoming().viaInvite).invitedBy == incoming().addedBy)
@@ -298,6 +307,7 @@ service cloud.firestore {
         || (signedIn() && resource.data.email == verifiedEmail());
 
       allow create: if isOrgAdmin(incoming().orgId)
+        && !isPersonalId(incoming().orgId)
         && hasExactly(['orgId', 'orgName', 'projectId', 'projectName', 'email', 'orgRole', 'projectRole',
                        'invitedBy', 'invitedByName', 'status', 'createdAt', 'expiresAt', 'acceptedBy', 'acceptedAt'])
         && get(path('orgs', incoming().orgId)).data.kind == 'org'
@@ -360,6 +370,10 @@ service cloud.firestore {
       // Any org member may start a project. They become its manager in the same batch.
       allow create: if isOrgMember(incoming().orgId)
         && validId(projectId)
+        // "personal-<uid>-tasks" is reserved for that account's default Personal project, so nobody can
+        // take the id first and block it.
+        && (!projectId.matches('^personal-.*')
+            || (incoming().orgId == 'personal-' + uid() && projectId == incoming().orgId + '-tasks'))
         && validProject()
         && incoming().createdBy == uid()
         && createdNow()
@@ -384,7 +398,10 @@ service cloud.firestore {
       allow read: if (signedIn() && resource.data.uid == uid())
         || canReadOrg(resource.data.orgId);
 
-      allow create: if active() && validProjectMember(memberId) && (
+      allow create: if active() && validProjectMember(memberId)
+        // A Personal workspace's projects only ever have its owner on them.
+        && (!isPersonalId(incoming().orgId) || personalOwnerIs(incoming().orgId, incoming().uid))
+        && (
         // 1. The project's creator, in the same batch that creates the project.
         (incoming().uid == uid()
           && incoming().role == 'manager'

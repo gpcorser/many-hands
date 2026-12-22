@@ -1118,3 +1118,18 @@ select.ent-org option, select.ent-project option { color: var(--ink); font-weigh
 }
 
 .nowrap { white-space: nowrap; }
+
+/* ---- Task trees on Today and My tasks; grouped People (2026-12-22) ---- */
+.tree-task { flex-direction: row; align-items: center; gap: var(--space-2); }
+.tree-task-body { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: min(100%, 9em); }
+.tree-task-action { position: relative; z-index: 1; flex-shrink: 0; }
+.tree-task-action .pill-sm { min-height: var(--tap); }
+.tool-check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-2); font-size: 15px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.tool-check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.people-list { margin: 0 0 var(--space-2) var(--space-6); }
+.people-list .person-row { min-height: var(--tap); background: transparent; border-radius: var(--radius-sm); }
+.people-list .person-row:hover { background: var(--hover-tint); }
+.person-row-text { min-width: 0; overflow-wrap: anywhere; }
+.where-fixed { display: grid; gap: var(--space-2); }
+@media (min-width: 420px) { .where-fixed { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 360px) { .tree-task { flex-wrap: wrap; } .tree-task-action { margin-left: auto; } }

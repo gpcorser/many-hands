@@ -1,10 +1,11 @@
-// The Projects board model (src/lib/board.js): Organization → Project → Task, and the organization short label.
+// The task tree model (src/lib/board.js) behind Projects, Today and My tasks: Organization → Project → Task,
+// and the organization short label.
 // Synthetic, illustrative data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_SORT, UNASSIGNED, allClosedDuringSearch, allOpen, ariaSort, buildBoard, groupSummary, loadExpansion, nextSort,
-  noneOpen, openChecker, projectSummary, saveExpansion, toggled, visibleRows,
+  DEFAULT_SORT, UNASSIGNED, allClosedDuringSearch, ariaSort, buildBoard, collapsedView, entryView, expandedView, groupSummary,
+  loadView, nextSort, openChecker, projectSummary, readVisit, saveView, startVisit, toggled, visibleRows, writeVisit,
 } from '../src/lib/board.js';
 import { orgCompactName, orgFullName, shortLabelProblem } from '../src/lib/model.js';
 
@@ -67,89 +68,117 @@ test('task rows carry their own data only: title, person, status, due date', () 
   assert.ok(!('projectName' in chairs) && !('org' in chairs), 'no repeated ancestor names on task rows');
 });
 
-test('including done shows done tasks and archived projects', () => {
-  const alano = group(board({ includeDone: true }), 'alano');
-  assert.ok(taskTitles(proj(alano, 'meet')).includes('Send minutes'));
-  assert.ok(proj(alano, 'old').archived);
-  assert.equal(groupSummary(alano), '3 projects · 4 tasks');
+test('Include done shows done tasks only; archived projects are a separate choice', () => {
+  const done = group(board({ includeDone: true }), 'alano');
+  assert.ok(taskTitles(proj(done, 'meet')).includes('Send minutes'));
+  assert.equal(proj(done, 'old'), undefined, 'Include done does not show archived projects');
+  assert.equal(groupSummary(done), '2 projects · 4 tasks');
+  const archived = group(board({ includeArchived: true }), 'alano');
+  assert.ok(proj(archived, 'old').archived);
+  assert.ok(!taskTitles(proj(archived, 'meet')).includes('Send minutes'), 'showing archived does not show done tasks');
+  // A project whose tasks are all done is still listed with Include done off.
+  const allDone = buildBoard({ orgs, projects, tasks: [t('x', 'fund', 'Count cash', 'done', 'me')], personName: (id) => names[id] });
+  assert.equal(projectSummary(proj(group(allDone, 'alano'), 'fund')), 'No tasks');
+});
+
+test('task screens list only organizations and projects that contain a task, keeping the given order', () => {
+  const mine = tasks.filter((x) => x.assigneeId === 'me').reverse(); // t6 (personal), t1 (meet)
+  const b = buildBoard({ orgs, projects, tasks: mine, personName: (id) => names[id], onlyWithTasks: true, sort: { key: 'none' } });
+  assert.deepEqual(b.groups.map((g) => g.org.id), ['alano', 'personal-me']);
+  assert.deepEqual(b.groups[0].projects.map((p) => p.project.id), ['meet'], 'the empty Fundraiser is hidden here');
+  assert.equal(b.taskCount, 2);
+  assert.equal(b.projectCount, 2);
+  const two = buildBoard({ orgs, projects, tasks: [tasks[2], tasks[0]], personName: (id) => names[id], onlyWithTasks: true, sort: { key: 'none' } });
+  assert.deepEqual(taskTitles(two.groups[0].projects[0]), ['Arrange chairs', 'Book the hall'], 'urgency order kept');
+  assert.equal(buildBoard({ orgs, projects, tasks: [], personName: () => '', onlyWithTasks: true }).groups.length, 0);
 });
 
 // ---- expansion ----
 
-test('initially only organization rows are shown', () => {
+test('the entry view shows organization and project rows, with tasks collapsed', () => {
   const b = board();
-  assert.deepEqual(shape(visibleRows(b, openChecker({ expansion: noneOpen() }))), [
-    'org:alano', 'org:cp', 'org:personal-me', 'org:hoa',
+  assert.deepEqual(shape(visibleRows(b, openChecker({ view: entryView() }))), [
+    'org:alano', '  project:fund', '  project:meet', 'org:cp', 'org:personal-me', '  project:list', 'org:hoa', '  project:pool',
   ]);
 });
 
-test('opening an organization shows only its projects, not their tasks', () => {
+test('closing an organization hides its projects; opening it shows only projects, not tasks', () => {
   const b = board();
-  const exp = toggled(noneOpen(), 'org', 'alano');
-  assert.deepEqual(shape(visibleRows(b, openChecker({ expansion: exp }))), [
-    'org:alano', '  project:fund', '  project:meet', 'org:cp', 'org:personal-me', 'org:hoa',
-  ]);
+  const closed = toggled(entryView(), 'org', 'alano');
+  assert.deepEqual(shape(visibleRows(b, openChecker({ view: closed }))).slice(0, 2), ['org:alano', 'org:cp']);
+  const reopened = toggled(closed, 'org', 'alano');
+  assert.deepEqual(shape(visibleRows(b, openChecker({ view: reopened }))).slice(0, 3), ['org:alano', '  project:fund', '  project:meet']);
 });
 
 test('opening a project shows its tasks; an empty project says so', () => {
   const b = board();
-  let exp = toggled(noneOpen(), 'org', 'alano');
-  exp = toggled(exp, 'project', 'meet');
-  exp = toggled(exp, 'project', 'fund');
-  assert.deepEqual(shape(visibleRows(b, openChecker({ expansion: exp }))).slice(0, 7), [
+  let view = toggled(entryView(), 'project', 'meet');
+  view = toggled(view, 'project', 'fund');
+  assert.deepEqual(shape(visibleRows(b, openChecker({ view }))).slice(0, 7), [
     'org:alano', '  project:fund', '    empty:fund:empty', '  project:meet', '    task:t3', '    task:t1', '    task:t2',
   ]);
   // Closing the organization hides its projects but remembers which were open.
-  const closed = toggled(exp, 'org', 'alano');
-  assert.equal(visibleRows(b, openChecker({ expansion: closed })).length, 4);
-  assert.ok(closed.projects.has('meet'));
-  // A project opened without its organization shows nothing until the organization opens.
-  assert.equal(visibleRows(b, openChecker({ expansion: toggled(noneOpen(), 'project', 'pool') })).length, 4);
+  const closed = toggled(view, 'org', 'alano');
+  assert.deepEqual(shape(visibleRows(b, openChecker({ view: closed }))).slice(0, 2), ['org:alano', 'org:cp']);
+  assert.ok(closed.openProjects.has('meet'));
 });
 
 test('Expand all reveals organizations, projects and tasks; Collapse all returns to organizations only', () => {
   const b = board();
-  const rows = visibleRows(b, openChecker({ expansion: allOpen(b) }));
+  const rows = visibleRows(b, openChecker({ view: expandedView(b) }));
   assert.equal(rows.filter((r) => r.kind === 'org').length, 4);
   assert.equal(rows.filter((r) => r.kind === 'project').length, 4);
   assert.equal(rows.filter((r) => r.kind === 'task').length, 5);
-  assert.deepEqual(shape(visibleRows(b, openChecker({ expansion: noneOpen() }))).length, 4);
+  assert.deepEqual(shape(visibleRows(b, openChecker({ view: collapsedView(b) }))), ['org:alano', 'org:cp', 'org:personal-me', 'org:hoa']);
 });
 
-test('search opens the ancestors of matches without changing the saved state; clearing restores it', () => {
-  const saved = toggled(noneOpen(), 'org', 'hoa'); // only MLEHOA open before searching
+test('search opens the ancestors of matches without changing the view; clearing restores it', () => {
+  const view = collapsedView(board()); // everything closed before searching
   const found = board({ query: 'coffee' });
-  const during = visibleRows(found, openChecker({ expansion: saved, searching: true }));
+  const during = visibleRows(found, openChecker({ view, searching: true }));
   assert.deepEqual(shape(during), ['org:alano', '  project:meet', '    task:t2']);
   // Closing something during the search is temporary.
   const searchClosed = new Set(['project:meet']);
-  assert.deepEqual(shape(visibleRows(found, openChecker({ expansion: saved, searching: true, searchClosed }))), ['org:alano', '  project:meet']);
+  assert.deepEqual(shape(visibleRows(found, openChecker({ view, searching: true, searchClosed }))), ['org:alano', '  project:meet']);
   assert.deepEqual([...allClosedDuringSearch(found)], ['org:alano']);
-  // After the search, the saved state is exactly what it was.
-  assert.deepEqual([...saved.orgs], ['hoa']);
-  assert.equal(saved.projects.size, 0);
-  assert.deepEqual(shape(visibleRows(board(), openChecker({ expansion: saved }))), [
-    'org:alano', 'org:cp', 'org:personal-me', 'org:hoa', '  project:pool',
-  ]);
+  // After the search, the view is exactly what it was.
+  assert.equal(view.closedOrgs.size, 4);
+  assert.equal(view.openProjects.size, 0);
+  assert.equal(visibleRows(board(), openChecker({ view })).length, 4);
 });
 
-test('expansion is remembered per signed-in person, organizations and projects separately', () => {
+test('Today and My tasks views are remembered per screen and per account', () => {
   const store = new Map();
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-  saveExpansion('me', { orgs: new Set(['hoa', 'alano']), projects: new Set(['meet']) }, storage);
-  saveExpansion('sam', { orgs: new Set(['cp']), projects: new Set() }, storage);
-  const mine = loadExpansion('me', storage);
-  assert.deepEqual([...mine.orgs].sort(), ['alano', 'hoa']);
-  assert.deepEqual([...mine.projects], ['meet']);
-  const sams = loadExpansion('sam', storage);
-  assert.deepEqual([...sams.orgs], ['cp'], "another account on the same device keeps its own choices");
-  assert.equal(sams.projects.size, 0);
-  assert.equal(loadExpansion('lee', storage).orgs.size, 0, 'a new account starts closed');
+  saveView('today', 'me', { closedOrgs: new Set(['hoa']), openProjects: new Set(['meet']) }, storage);
+  saveView('mytasks', 'me', { closedOrgs: new Set(), openProjects: new Set(['pool']) }, storage);
+  saveView('today', 'sam', { closedOrgs: new Set(['cp']), openProjects: new Set() }, storage);
+  const today = loadView('today', 'me', storage);
+  assert.deepEqual([...today.closedOrgs], ['hoa']);
+  assert.deepEqual([...today.openProjects], ['meet']);
+  assert.deepEqual([...loadView('mytasks', 'me', storage).openProjects], ['pool'], 'each screen keeps its own view');
+  assert.deepEqual([...loadView('today', 'sam', storage).closedOrgs], ['cp'], 'another account keeps its own choices');
+  assert.equal(loadView('today', 'sam', storage).openProjects.size, 0);
+  const fresh = loadView('today', 'lee', storage);
+  assert.equal(fresh.closedOrgs.size + fresh.openProjects.size, 0, 'a new account starts at the entry view');
   const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
-  assert.equal(loadExpansion('me', blocked).orgs.size, 0);
-  assert.doesNotThrow(() => saveExpansion('me', noneOpen(), blocked));
-  store.set('mh-tree-orgs:me', 'not json');
-  assert.equal(loadExpansion('me', storage).orgs.size, 0);
+  assert.equal(loadView('today', 'me', blocked).closedOrgs.size, 0);
+  assert.doesNotThrow(() => saveView('today', 'me', entryView(), blocked));
+  store.set('mh-today-closed-orgs:me', 'not json');
+  assert.equal(loadView('today', 'me', storage).closedOrgs.size, 0);
+});
+
+test('Projects and People remember a visit in memory per account; entering from the navigation starts fresh', () => {
+  writeVisit('projects', 'me', { view: expandedView(board()), scrollY: 420 });
+  writeVisit('projects', 'sam', { scrollY: 10 });
+  writeVisit('people', 'me', { closed: ['alano'] });
+  assert.equal(readVisit('projects', 'me').scrollY, 420, 'coming back from a detail page restores it');
+  assert.equal(readVisit('projects', 'sam').scrollY, 10, 'accounts are kept apart');
+  startVisit('projects');
+  assert.equal(readVisit('projects', 'me'), null);
+  assert.equal(readVisit('projects', 'sam'), null);
+  assert.deepEqual(readVisit('people', 'me').closed, ['alano'], 'other screens are not reset');
+  startVisit('people');
 });
 
 // ---- search ----

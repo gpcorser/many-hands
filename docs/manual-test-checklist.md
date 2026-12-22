@@ -74,6 +74,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] With a project member or assignee who isn't in the destination: a tick box for each kind appears and **Move to …** stays disabled until both are ticked.
 - [ ] Move: "Moving… n of m", then "Moved to …". The page stays on the same project, now under the destination. Tasks, comments, history, due dates and links are unchanged. Someone only in the source no longer sees it; someone in the destination now does.
 - [ ] Move into Personal: the preview says only you will see it; afterwards the project shows "Personal · only you".
+- [ ] While a move is stopped half way (airplane mode, below): a source-only member can't edit, comment on or delete the project's tasks; a destination member on the project can add tasks; a destination owner who isn't in the source sees no **Finish moving** button.
 - [ ] Turn on airplane mode right after tapping Move, then reopen online: the project page says "This project is still moving from …"; **Finish moving** completes it.
 - [ ] Phone at 320 px, dark mode, 150% text: no sideways scrolling, tick boxes and button reachable above the navigation, nothing hidden by the assistant button.
 

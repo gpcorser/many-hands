@@ -209,6 +209,8 @@ Rules that apply to everyone:
   - A project membership may only move for someone who is in the destination; anyone else's membership can be deleted.
   - History entries are never deleted.
   - A second move can't start until the first is finished.
+  - **Read-only while moving:** a record not yet moved (its `orgId` differs from its project's) can't be created, edited or deleted by anyone, in either organization; it can only follow the project. So nobody in the source can change what the mover previewed (for example, promoting someone who will arrive in the destination as a manager), and source-side edits can't race the batches. New work happens in the destination, where the project already is.
+  - Only an owner/admin of **both** organizations can clear the marker, so a destination admin can't declare a move finished while records are still in the source.
 - **Explicit choices:** the preview lists:
   - counts;
   - who gains and who loses access;
@@ -223,6 +225,12 @@ Rules that apply to everyone:
 - A Cloud Function or Admin SDK script: it needs a paid plan or administrator credentials, and doesn't meet "in the app".
 - Copying the records to new ids: this breaks links, comments and history.
 - Allowing `orgId` changes by any project manager: data could leave an organization without its administrators.
+
+**Limitations (accepted).**
+- Until a move finishes, source members can still **read** records not yet moved, as they could before the move started. Rules can't gate list queries on the project document, so this can't be closed without breaking queries. Nothing new is exposed, and the destination sees only what has moved.
+- Records not yet moved can't be edited until the move finishes. An interrupted move therefore freezes the rest of the project until someone uses Finish moving.
+- Only an owner/admin of both organizations can finish. If the mover loses a role and nobody else holds both, the move waits until one does, and nothing is lost in the meantime.
+- Each task, comment and history write now reads the project document in the rules (`settled`), which is one more billed read per write.
 
 **Consequences.**
 - Rules change: deploy before merging the app.

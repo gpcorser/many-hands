@@ -284,6 +284,28 @@ Projects started in the wrong place (a Personal list that grew into a club proje
 - `npm run test:e2e`: 14 passed (phone and desktop). New: moving with a preview, into Personal, and finishing an interrupted move from the banner.
 - Screenshots of the preview at 320 and 390 (light and dark), 1280, and 150% text. There is no sideways scrolling, and the move button stays disabled until both choices are ticked (with the keyboard too).
 
+### Intermediate states (added after review)
+- A test now stops the move before each commit in turn (batches of 2, then clearing the marker). At every stop it checks:
+  - reads by source-only, destination-only, both-organization and outside accounts;
+  - queries;
+  - edits, deletions and role changes on records not yet moved;
+  - comments whose organization doesn't match their task;
+  - task creation in each organization;
+  - who can clear the marker.
+
+  Each stop is then resumed and checked for completeness.
+- Other tests:
+  - removed admins (destination role lost, or removed from the source) and every other account can't continue; another owner/admin of both can;
+  - tasks created and edited in the destination between batches are kept.
+- The review found three gaps, now fixed in the rules:
+  - a source admin could change project roles on memberships about to move (for example, promoting someone who then arrives in the destination as a manager);
+  - source-side edits and deletions on records not yet moved were still allowed;
+  - a destination-only admin could clear the "still moving" marker while records were left in the source.
+
+  Records not yet moved are now read-only, and clearing the marker needs an admin of both organizations.
+- Each of the three fixes was checked by undoing it: the new tests then fail.
+- `npm run test:rules`: 145 passed.
+
 ### Release
 Rules first, then merge. The order is task trees (rules, merge), then this change (rules, merge). See `docs/deploying-rules.md`. No backend, no paid services and no data migration.
 

@@ -276,7 +276,7 @@ export default function TaskPanel() {
             </div>
           )}
           {mode === 'update' && (
-            <NoteForm task={task} label="What's the latest?" placeholder="e.g. Called them, waiting to hear back" submitLabel="Post update"
+            <NoteForm task={task} label="What's the latest?" placeholder="e.g. Called the caterer, waiting to hear back" submitLabel="Post update"
               onSubmit={(text) => postUpdate(db, uid, task, text)} onCancel={() => setMode(null)} />
           )}
           {mode === 'help' && (

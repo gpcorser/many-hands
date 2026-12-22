@@ -1,9 +1,9 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { isISODate, isMonthKey, isOverdue, monthDays, parseLocal, shiftMonth, todayISO } from '../lib/dates.js';
-import { PageHead, TopBar } from '../components/Layout.jsx';
+import { PageBar } from '../components/Layout.jsx';
 import { taskPath } from '../components/cards.jsx';
-import { Icons, StatusBadge } from '../components/ui.jsx';
+import { Icons, InfoTip, StatusBadge } from '../components/ui.jsx';
 
 // Jan 1 2023 was a Sunday, so these come out Sun to Sat in the viewer's language.
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i));
@@ -111,10 +111,9 @@ export default function CalendarPage() {
 
   return (
     <>
-      <TopBar>Calendar</TopBar>
-      <PageHead title="Calendar.">
-        <p className="muted">Due dates and follow-up dates from your projects. Select a day to see what's on it. This is not linked to any other calendar.</p>
-      </PageHead>
+      <PageBar title="Calendar">
+        <InfoTip label="About the calendar" text="Due dates and follow-up dates from your projects. Select a day to see what's on it. This is not linked to any other calendar." />
+      </PageBar>
 
       <section className="band band-alt" aria-label="Calendar">
         <div className="band-inner">

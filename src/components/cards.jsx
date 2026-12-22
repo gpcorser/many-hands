@@ -4,6 +4,8 @@ import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { issueHealth } from '../lib/health.js';
 import { canClaim } from '../lib/permissions.js';
+import { orgCompactName } from '../lib/model.js';
+import { todayISO } from '../lib/dates.js';
 import { claimTask } from '../services/tasks.js';
 import { DueBadge, ErrorNote, FollowUpBadge, OrgName, PriorityBadge, ProjectName, StatusBadge, firstName } from './ui.jsx';
 import { useStatusChange } from './StatusUndo.jsx';
@@ -50,15 +52,20 @@ function DoneButton({ task }) {
 
 /**
  * One task in a list. The whole row opens the task. My open tasks get a labeled Mark done button;
- * unassigned tasks get Take it.
+ * unassigned tasks get Take it. quiet.dueToday / quiet.followUpToday drop a badge the section
+ * heading already says ("Due today", "Follow-ups due").
  */
-export function TaskRow({ task, showProject = true, showAssignee = true }) {
+export function TaskRow({ task, showProject = true, showAssignee = true, quiet = {} }) {
   const { uid, projectById, orgById, nameOf, can } = useData();
   const project = projectById.get(task.projectId);
   const org = project && orgById.get(project.orgId);
   const mine = task.assigneeId === uid;
   const open = task.status !== 'done';
-  const orgShown = org && org.kind === 'org' && orgById.size > 1 ? org.name : null;
+  // The organization as its short label: enough context without repeating the full name on every row.
+  const orgShown = org && org.kind === 'org' && orgById.size > 1 ? orgCompactName(org) : null;
+  const today = todayISO();
+  const showDue = !(quiet.dueToday && task.dueDate === today);
+  const showFollowUp = !(quiet.followUpToday && task.followUpDate === today);
   const who = !task.assigneeId ? 'Needs someone' : mine ? 'You' : firstName(nameOf(task.assigneeId));
 
   return (
@@ -68,13 +75,13 @@ export function TaskRow({ task, showProject = true, showAssignee = true }) {
         {showProject && project && (
           <span className="muted-sm task-row-where">
             <ProjectName>{project.name}</ProjectName>
-            {orgShown && <> · <OrgName>{orgShown}</OrgName></>}
+            {orgShown && <> · <OrgName title={org.name}>{orgShown}</OrgName></>}
           </span>
         )}
         <span className="row-badges">
           {task.status !== 'todo' && <StatusBadge status={task.status} />}
-          <DueBadge item={task} />
-          <FollowUpBadge item={task} />
+          {showDue && <DueBadge item={task} />}
+          {showFollowUp && <FollowUpBadge item={task} />}
           <PriorityBadge priority={task.priority} />
           {showAssignee && <span className={`badge ${task.assigneeId ? 'tone-todo' : 'tone-open'}`}>{who}</span>}
         </span>

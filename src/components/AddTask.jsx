@@ -68,7 +68,7 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
   if (!active.length && !fixedProjectId) {
     return (
       <Modal title="Add task" onClose={onClose}>
-        <FormHead title="First, a project." subtitle="You add tasks to projects you're on. Start one (or your private personal list), or ask a project manager to add you to theirs." />
+        <FormHead title="First, a project." subtitle="You add tasks to projects you're on. Start one (or your private personal list), or ask a project manager to add you to a project." />
         <div className="form">
           <Link to="/projects" className="pill pill-lg" onClick={onClose}>Go to Projects</Link>
         </div>
@@ -147,14 +147,15 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
 }
 
 /** The prominent Add task button, with a short confirmation after adding. */
-export function AddTaskButton({ projectId, forMe }) {
+// compact: a small pill for a page bar instead of a full-width banner.
+export function AddTaskButton({ projectId, forMe, compact = false }) {
   const [open, setOpen] = useState(false);
   const [added, setAdded] = useState('');
   return (
-    <div className="add-task">
-      <button type="button" className="pill pill-lg add-task-btn" onClick={() => { setAdded(''); setOpen(true); }}>
+    <div className={compact ? 'add-task add-task-compact' : 'add-task'}>
+      <button type="button" className={`pill ${compact ? 'pill-sm' : 'pill-lg'} add-task-btn`} onClick={() => { setAdded(''); setOpen(true); }}>
         <Icons.plus />
-        Add task
+        <span className="add-label">Add task</span>
       </button>
       <p className="sr-live" role="status" aria-live="polite">{added && `Added “${added}”.`}</p>
       {open && <AddTaskForm projectId={projectId} forMe={forMe} onClose={() => setOpen(false)} onAdded={setAdded} />}

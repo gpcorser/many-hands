@@ -13,7 +13,7 @@ async function signUp(page, { name, email }) {
   await page.getByLabel('Phone').fill('5555550123');
   await page.getByLabel('Password', { exact: true }).fill('password123');
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Hi,/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 }
 
 // Secondary Projects actions live in the "More actions" menu once there's a board; on the
@@ -132,10 +132,10 @@ test('an invited person joins after verifying their email, sees the whole organi
   // Invite the second person to "Open house" only. Creating an invitation sends nothing by itself.
   const guestEmail = `guest${id}@example.com`;
   await owner.goto('./#/projects');
-  await boardAction(owner, 'Invite people');
+  await boardAction(owner, 'Invite member');
   await owner.getByRole('button', { name: 'Continue' }).click();
-  await owner.getByLabel('Their email').fill(guestEmail);
-  await owner.getByLabel('Add them to a project (optional)').selectOption({ label: 'Open house' });
+  await owner.getByLabel('Member email').fill(guestEmail);
+  await owner.getByLabel('Project (optional)').selectOption({ label: 'Open house' });
   await owner.getByRole('button', { name: 'Create invitation' }).click();
   // The summary names the organization (blue) and the project (orange).
   const made = owner.getByRole('status').filter({ hasText: `Invitation created for ${guestEmail}` });
@@ -160,6 +160,7 @@ test('an invited person joins after verifying their email, sees the whole organi
   await expect(guest.getByRole('link', { name: 'Bake cookies' })).toBeVisible();
   // Every member sees every project in the organization...
   await guest.goto('./#/projects');
+  await guest.getByRole('button', { name: 'Expand all' }).click();
   await expect(guest.getByRole('link', { name: 'Board plans' }).first()).toBeVisible();
   await expect(guest.getByRole('link', { name: 'Board task' })).toBeVisible();
   // ...but seeing is not editing: no Add task, no Take, no comments on a project they're not on.
@@ -234,19 +235,31 @@ test('an invited person joins after verifying their email, sees the whole organi
   await expect(guest.getByText('Board task')).toHaveCount(0);
 });
 
-test('Projects board: short labels, grouping, sorting, search, collapse and phone layout', async ({ page }, info) => {
+test('Projects tree: organization → project → task, expand/collapse, search, sorting, labels and colors', async ({ page }, info) => {
   const id = stamp();
   const phone = info.project.name === 'phone';
   await signUp(page, { name: 'Bea Board', email: `bea${id}@example.com` });
-  // "New organization" with an invalid, then a valid, short label.
+  // "New organization" with an invalid, then a valid, short label. The format help is behind an "i" button.
   await page.goto('./#/projects');
   await boardAction(page, 'New organization');
   await page.getByLabel('Organization name').fill('Meadow Lake Estates Homeowners Association');
-  await page.getByLabel(/Short label/).fill('MLE HOA');
-  await expect(page.getByText('Use one word, with no spaces.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Create organization' })).toBeDisabled();
+  const help = page.getByRole('button', { name: 'Short label format', exact: true });
+  await expect(page.getByText('Used in compact lists, for example ALNO or MLEHOA.')).toBeHidden();
+  await expect(help).toHaveAccessibleDescription(/Used in compact lists/); // read out even while closed
+  if (phone) await help.tap(); else await help.click();
+  await expect(help).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('Used in compact lists, for example ALNO or MLEHOA.')).toBeVisible();
-  await page.getByLabel(/Short label/).fill('MLEHOA');
+  await page.getByRole('button', { name: 'Close: Short label format' }).click();
+  await expect(page.getByText('Used in compact lists, for example ALNO or MLEHOA.')).toBeHidden();
+  await expect(help).toBeFocused();
+  await page.keyboard.press('Enter'); // keyboard opens it too
+  await expect(help).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('textbox', { name: /Short label/ }).fill('MLE HOA');
+  await expect(page.getByText('Use one word, with no spaces.')).toBeVisible(); // errors are never hidden
+  await expect(page.getByRole('button', { name: 'Create organization' })).toBeDisabled();
+  await page.getByRole('textbox', { name: /Short label/ }).fill('MLEHOA');
   await page.getByRole('button', { name: 'Create organization' }).click();
   await boardAction(page, 'New project');
   await page.getByLabel('Project name').fill('Pool opening');
@@ -281,78 +294,63 @@ test('Projects board: short labels, grouping, sorting, search, collapse and phon
   }, token);
   let c = await entity('.field-readonly', '--org-fg');
   expect(c.got).toBe(c.want);
-  c = await entity('h1.page-title', '--project-fg');
+  c = await entity('h1.bar-title', '--project-fg');
   expect(c.got).toBe(c.want);
 
   await page.goto('./#/projects');
-  // One "Projects" heading; organizations blue, projects orange, the nav item left alone.
+  // One "Projects" heading. The tree starts with organization rows only, with real counts.
   await expect(page.getByRole('heading', { name: /^Projects\.?$/ })).toHaveCount(1);
-  c = await entity('.board-org-name', '--org-fg');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+  const hoa = 'Meadow Lake Estates Homeowners Association';
+  await expect(page.getByRole('link', { name: hoa })).toBeVisible();
+  await expect(page.getByText('1 project · 2 tasks')).toBeVisible();
+  await expect(page.getByText('1 project · 0 tasks')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeHidden();
+
+  // Opening an organization shows its projects only; opening a project shows its tasks.
+  const orgTri = page.getByRole('button', { name: `Expand ${hoa}` });
+  await expect(orgTri).toHaveAttribute('aria-expanded', 'false');
+  await orgTri.click();
+  await expect(page.getByRole('button', { name: `Collapse ${hoa}` })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
+  await expect(page.getByText('2 tasks', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeHidden();
+  await page.getByRole('button', { name: 'Expand Pool opening' }).click();
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
+  // Task rows don't repeat their organization or project.
+  const taskRow = phone ? page.locator('.tree-task').filter({ hasText: 'Hire a lifeguard' }) : page.locator('tr.tr-task').filter({ hasText: 'Hire a lifeguard' });
+  await expect(taskRow).not.toContainText('Pool opening');
+  await expect(taskRow).not.toContainText('MLEHOA');
+  // An empty project is still listed.
+  await page.getByRole('button', { name: 'Expand Corser Partners' }).click();
+  await page.getByRole('button', { name: 'Expand Quarterly review' }).click();
+  await expect(page.getByText('No active tasks')).toBeVisible();
+
+  // Colors: organizations blue, projects orange; the Projects tab is left alone.
+  c = await entity('.tree-org .tree-name', '--org-fg');
   expect(c.got).toBe(c.want);
-  c = await entity(phone ? '.board-row-project' : '.board-link', '--project-fg');
+  c = await entity('.tree-project .tree-name', '--project-fg');
   expect(c.got).toBe(c.want);
   c = await entity('.nav-link.active', '--project-fg');
   expect(c.got).not.toBe(c.want);
 
-  // The menus work from the keyboard: Enter opens and focuses the first item, Escape closes and returns focus.
-  const more = page.getByRole('button', { name: 'More actions' });
-  await more.focus();
-  await page.keyboard.press('Enter');
-  await expect(more).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('button', { name: 'New project', exact: true })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await expect(more).toBeFocused();
-  // Group headings carry the full name and real counts; empty projects stay visible.
-  await expect(page.getByText('Meadow Lake Estates Homeowners Association')).toBeVisible();
-  await expect(page.getByText('1 project · 2 active tasks')).toBeVisible();
-  await expect(page.getByText('1 project · 0 active tasks')).toBeVisible();
-  await expect(page.getByText('No active tasks').first()).toBeVisible();
+  // The choice survives a reload, for this account on this device.
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Collapse ${hoa}` })).toBeVisible();
 
-  if (phone) {
-    // Two-line rows: task first, then project, person and status. Org isn't repeated per row.
-    await expect(page.getByRole('table')).toHaveCount(0);
-    // Sorting is in the View menu; a non-default sort shows as a chip that resets it.
-    await viewMenu(page);
-    await expect(page.getByRole('button', { name: /^Proj\b|^Project\./ })).toBeVisible();
-    const sortTask = page.getByRole('button', { name: /^Task\. / });
-    await sortTask.click();
-    await expect(sortTask).toHaveAttribute('aria-pressed', 'true');
-    await expect(sortTask).toHaveAccessibleName(/Sorted by task, ascending/);
-    await sortTask.click();
-    await expect(sortTask).toHaveAccessibleName(/Sorted by task, descending/);
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Sorted by task. Reset sorting' })).toBeVisible();
-    const titles = await page.locator('.board-row-title').allTextContents();
-    expect(titles.indexOf('Hire a lifeguard')).toBeLessThan(titles.indexOf('Clean the deck'));
-  } else {
-    // Five sortable columns; the short label (or the full name) in the Org cell.
-    for (const name of ['Org', 'Project', 'Task', 'Person', 'Status']) {
-      await expect(page.getByRole('columnheader', { name: new RegExp(`^${name}`) })).toBeVisible();
-    }
-    await expect(page.getByRole('cell', { name: 'MLEHOA' }).first()).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'Corser Partners' })).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'Unassigned' }).first()).toBeVisible();
-    const taskHead = page.getByRole('columnheader', { name: /^Task/ });
-    await expect(taskHead).toHaveAttribute('aria-sort', 'none');
-    // Keyboard: the sort control is a real button.
-    await taskHead.getByRole('button').focus();
-    await page.keyboard.press('Enter');
-    await expect(taskHead).toHaveAttribute('aria-sort', 'ascending');
-    await page.keyboard.press('Enter');
-    await expect(taskHead).toHaveAttribute('aria-sort', 'descending');
-    const tasks = await page.locator('.board-task').allTextContents();
-    expect(tasks).toEqual(['Hire a lifeguard', 'Clean the deck']);
-    // Org sorting reorders organizations.
-    const orgHead = page.getByRole('columnheader', { name: /^Org/ });
-    await orgHead.getByRole('button').click();
-    await orgHead.getByRole('button').click();
-    await expect(orgHead).toHaveAttribute('aria-sort', 'descending');
-    const groups = await page.locator('.board-org-name').allTextContents();
-    expect(groups).toEqual(['Meadow Lake Estates Homeowners Association', 'Corser Partners']);
-  }
+  // Expand all and Collapse all sit at the top, outside any menu.
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Quarterly review' })).toBeHidden();
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Clean the deck' })).toBeVisible();
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await page.getByRole('button', { name: `Expand ${hoa}` }).click(); // saved: MLEHOA open, its project closed
 
-  // Search (behind the search icon) across tasks; then clear.
+  // Search reveals the matches with their organization and project, then the saved state returns.
   await expect(page.getByRole('searchbox')).toHaveCount(0);
   await page.getByRole('button', { name: 'Search projects and tasks' }).click();
   const search = page.getByRole('searchbox', { name: /Search/ });
@@ -360,20 +358,48 @@ test('Projects board: short labels, grouping, sorting, search, collapse and phon
   await search.fill('lifeguard');
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Clean the deck' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Corser Partners' })).toHaveCount(0);
   await search.fill('zzz nothing');
   await expect(page.getByText('Nothing matches “zzz nothing”.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
-
-  // Collapse one organization; the choice survives a reload for this person.
-  const collapse = page.getByRole('button', { name: 'Collapse Meadow Lake Estates Homeowners Association' });
-  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
-  await collapse.click();
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeHidden();
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Expand Meadow Lake Estates Homeowners Association' })).toHaveAttribute('aria-expanded', 'false');
-  await viewMenu(page);
+  await expect(page.getByRole('button', { name: 'Expand Corser Partners' })).toHaveAttribute('aria-expanded', 'false');
+
+  // Sorting (View menu) orders tasks inside their project; a non-default sort shows as a chip that resets it.
   await page.getByRole('button', { name: 'Expand all' }).click();
-  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
+  await viewMenu(page);
+  const sortTask = page.getByRole('group', { name: 'Sort by' }).getByRole('button', { name: /^Task\. / });
+  await sortTask.click();
+  await expect(sortTask).toHaveAttribute('aria-pressed', 'true');
+  await expect(sortTask).toHaveAccessibleName(/Sorted by task, ascending/);
+  await sortTask.click();
+  await expect(sortTask).toHaveAccessibleName(/Sorted by task, descending/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Sorted by task. Reset sorting' })).toBeVisible();
+  const titles = await page.locator(phone ? '.tree-task-title' : '.board-task').allTextContents();
+  expect(titles.indexOf('Hire a lifeguard')).toBeLessThan(titles.indexOf('Clean the deck'));
+  if (!phone) {
+    // Desktop: the same sorts as real column headings with aria-sort.
+    for (const name of ['Task', 'Person', 'Status', 'Due']) {
+      await expect(page.getByRole('columnheader', { name: new RegExp(`^${name}`) })).toBeVisible();
+    }
+    const taskHead = page.getByRole('columnheader', { name: /^Task/ });
+    await expect(taskHead).toHaveAttribute('aria-sort', 'descending');
+    await taskHead.getByRole('button').focus();
+    await page.keyboard.press('Enter');
+    await expect(taskHead).toHaveAttribute('aria-sort', 'ascending');
+    expect(await page.locator('.board-task').allTextContents()).toEqual(['Clean the deck', 'Hire a lifeguard']);
+  }
+  await page.getByRole('button', { name: /Reset sorting/ }).click();
+  // Organization sort reorders organizations and keeps each one's projects with it.
+  await viewMenu(page);
+  const sortOrg = page.getByRole('group', { name: 'Sort by' }).getByRole('button', { name: /^Organization\. / });
+  await sortOrg.click();
+  await sortOrg.click();
+  await page.keyboard.press('Escape');
+  expect(await page.locator('.tree-org .tree-name').allTextContents()).toEqual([hoa, 'Corser Partners']);
+  await page.getByRole('button', { name: /Reset sorting/ }).click();
 
   // Done tasks only when asked.
   await page.getByRole('link', { name: 'Clean the deck' }).click();
@@ -384,33 +410,71 @@ test('Projects board: short labels, grouping, sorting, search, collapse and phon
   await viewMenu(page);
   await page.getByLabel('Include done tasks and archived projects').check();
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Expand all' }).click();
   await expect(page.getByRole('link', { name: 'Clean the deck' })).toBeVisible();
   // While done work is shown, a chip says so and turns it off.
   await expect(page.getByRole('button', { name: 'Showing done and archived. Hide them' })).toBeVisible();
 
-  // Tapping a row opens the task.
+  // Tapping a task opens it.
   await page.getByRole('link', { name: 'Hire a lifeguard' }).click();
   await expect(page.getByRole('dialog', { name: 'Hire a lifeguard' })).toBeVisible();
   await page.getByRole('dialog', { name: 'Hire a lifeguard' }).getByRole('button', { name: '‹ Back' }).click();
 
-  // The short label can be edited on the organization page; the full name stays in headings.
-  await page.getByRole('link', { name: 'Details and members of Corser Partners' }).click();
+  // The organization name opens its details (the triangle is a separate control). The short label is edited there.
+  await page.getByRole('link', { name: 'Corser Partners' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Corser Partners' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
   await page.getByText('Organization name and short label').click();
-  await page.getByLabel(/Short label/).fill('CORSER');
+  await page.getByRole('textbox', { name: /Short label/ }).fill('CORSER');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
-  await page.goto('./#/projects');
-  if (!phone) await expect(page.getByRole('cell', { name: 'CORSER' })).toBeVisible();
+  // The compact switcher shows the short label in blue; the name isn't repeated as another title.
+  await expect(page.getByRole('button', { name: 'CORSER: switch organization' })).toBeVisible();
 
-  // My tasks tabs.
+  // My tasks: the four views, no separate title, a compact Add task.
   await page.goto('./#/tasks');
   for (const name of ['Open', 'Waiting', 'Delegated', 'Done']) await expect(page.getByRole('radio', { name })).toBeAttached();
+  await expect(page.getByRole('heading', { level: 1, name: 'My tasks' })).toHaveCount(1);
+  await expect(page.getByText('Show', { exact: true })).toHaveCount(0);
 
-  // No horizontal scrolling, and nothing hides under the bottom bar or assistant button.
+  // No horizontal scrolling.
   await page.goto('./#/projects');
   const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
   expect(sw).toBeLessThanOrEqual(cw);
+});
+
+test('every main screen has one title and no repeated heading', async ({ page }) => {
+  const id = stamp();
+  await signUp(page, { name: 'Hedda Heading', email: `hedda${id}@example.com` });
+  await startOrgAndProject(page, `Heading Club ${id}`, 'Spring fair');
+  await addTask(page, 'Book tables');
+  for (const path of ['./#/', './#/tasks', './#/projects', './#/people', './#/messages', './#/me', './#/org', './#/invites', './#/calendar']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    const headings = await page.locator('main h1, main h2').allTextContents();
+    const seen = new Set();
+    for (const h of headings.map((t) => t.replace(/\d+$/, '').trim())) {
+      expect(seen.has(h), `"${h}" repeated on ${path}`).toBe(false);
+      seen.add(h);
+    }
+    const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    expect(sw, `no sideways scrolling on ${path}`).toBeLessThanOrEqual(cw);
+  }
+  // Today: compact date line, no greeting, no Add task.
+  await page.goto('./#/');
+  await expect(page.getByRole('heading', { name: /^Hi,/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add task' })).toHaveCount(0);
+  // The organization page: name once, Invite member opens the form, help opens and closes.
+  await page.goto('./#/org');
+  await expect(page.getByText(`Heading Club ${id}`, { exact: true })).toHaveCount(1);
+  await expect(page.getByLabel('Member email')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Invite member' }).click();
+  await expect(page.getByLabel('Member email')).toBeVisible();
+  const about = page.getByRole('button', { name: 'Who sees what in this organization', exact: true });
+  await about.click();
+  await expect(page.getByText(/Members see each other's names/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText(/Members see each other's names/)).toBeHidden();
 });
 
 test('on a shared device, logging out wipes the offline copy before the next person signs in', async ({ page }) => {

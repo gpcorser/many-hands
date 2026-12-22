@@ -729,8 +729,8 @@ html { scroll-padding-bottom: calc(var(--nav-h) + var(--space-6)); scroll-paddin
 
 .more-details summary { cursor: pointer; list-style: none; }
 .more-details summary::-webkit-details-marker { display: none; }
-.more-details summary::before { content: '+ '; }
-.more-details[open] summary::before { content: '− '; }
+.more-details summary::before { content: '+'; margin-right: 0.35em; }
+.more-details[open] summary::before { content: '−'; }
 .more-details-body { padding-top: var(--space-3); }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 @media (min-width: 420px) { .two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -939,3 +939,182 @@ select.ent-org option, select.ent-project option { color: var(--ink); font-weigh
   .proj-title { font-size: 34px; }
   .proj-body { padding-top: var(--space-2); }
 }
+
+/* =====================================================================================
+   Compact layout (2026-12-21): one bar per screen, tighter sections, optional help.
+   Text sizes are unchanged; only spacing, repetition and banner-sized controls go.
+   ===================================================================================== */
+@media (max-width: 599px) { :root { --gutter: var(--space-4); } }
+
+/* ---- The page bar: back arrow, the only <h1>, a short context line, actions ---- */
+.page-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: var(--space-1); min-height: var(--topbar-h); padding: var(--space-1) var(--space-2) var(--space-1) var(--gutter); background: var(--chrome); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid var(--separator); }
+.page-bar:has(.bar-back) { padding-left: var(--space-1); }
+.bar-back { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: var(--tap); height: var(--tap); border-radius: var(--radius-sm); color: var(--link); text-decoration: none; }
+.bar-back:hover { background: var(--hover-tint); }
+.bar-back:focus-visible { outline: 3px solid var(--link); outline-offset: 1px; }
+.bar-back-label { display: none; }
+.page-bar { flex-wrap: wrap; }
+/* The title takes the free room but never less than its longest word: when that doesn't fit beside the actions
+   (long names, large text) the actions wrap below instead of breaking words; the sub line wraps under the title. */
+.bar-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); flex: 1 1 0; min-width: min(min-content, 100%); padding: var(--space-1) 0; }
+.bar-title { min-width: 0; font-size: 20px; line-height: 1.2; font-weight: 700; letter-spacing: var(--tracking-head); overflow-wrap: break-word; hyphens: auto; }
+.bar-sub { min-width: 0; font-size: 14px; line-height: 1.3; color: var(--ink-2); overflow-wrap: anywhere; }
+.bar-actions { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
+.bar-actions .textlink { min-height: var(--tap); display: inline-flex; align-items: center; padding: 0 var(--space-2); }
+.is-scrolled .page-bar { background: var(--chrome-scrolled, var(--chrome)); }
+@media (min-width: 900px) {
+  .phone-only { display: none !important; }
+  .page-bar { position: static; max-width: 760px; margin: 0 auto; padding: var(--space-6) var(--space-8) var(--space-2); background: transparent; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .page-bar-wide { max-width: 1120px; }
+  .page-bar:has(.bar-back) { padding-left: var(--space-6); }
+  .bar-title { font-size: 28px; }
+  .bar-back-label { display: inline; margin-left: 2px; font-size: 15px; }
+  .bar-back { padding-right: var(--space-2); }
+}
+
+/* ---- Tighter page bodies and sections ---- */
+.page-tight { gap: var(--space-4); padding-top: var(--space-3); }
+.page-tight .today-section { gap: var(--space-2); }
+.page-tight .section-title { font-size: 18px; }
+.page-tight .task-list { gap: var(--space-1); }
+.page-tight .task-row { min-height: 56px; padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.page-tight .task-row-main { gap: 2px; }
+.page-tight .all-clear { padding: var(--space-3) var(--space-4); }
+.page-tight .empty { padding: var(--space-4); }
+.page-tight .seg-item { min-height: var(--tap); }
+.page-tight .choice { gap: var(--space-2); padding: var(--space-4); }
+.sec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.sec-head .pill { gap: var(--space-1); }
+.section-title .info-btn, .head-with-info .info-btn { margin-left: calc(var(--space-1) * -1); }
+.head-with-info { display: flex; align-items: center; gap: var(--space-1); }
+.choice-tight h2 { font-size: 18px; }
+.form-title { display: flex; align-items: center; gap: var(--space-1); font-size: 17px; font-weight: 700; color: var(--ink); }
+.lbl-row { display: flex; align-items: center; gap: var(--space-1); min-height: var(--tap); margin-bottom: calc(var(--space-2) * -1); }
+.page-tight .inline-create { gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.page-tight .lbl { gap: var(--space-1); }
+.page-tight .field:not(textarea) { min-height: 48px; }
+.field-compact { min-height: 48px; }
+.add-task-compact { width: auto; }
+.add-task-compact .add-task-btn { width: auto; gap: var(--space-1); padding: 0 var(--space-4); }
+.add-task-compact .sr-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Narrow phones: the bar's Add task is a round + button; its name stays "Add task" for screen readers. */
+@media (max-width: 419px) {
+  .add-task-compact .add-task-btn { width: var(--tap); padding: 0; }
+  .add-task-compact .add-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+/* Very narrow (large zoom): four tabs become two rows instead of overlapping. */
+@media (max-width: 299px) { .seg { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+
+/* ---- Optional help: a small "i" button; the text opens below it ---- */
+.info-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--link); cursor: pointer; vertical-align: middle; }
+.info-btn:hover, .info-btn.is-on { background: var(--accent-soft); }
+.info-btn:focus-visible { outline: 3px solid var(--link); outline-offset: -2px; }
+.info-panel { position: relative; display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-1) 0; padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--card-tint); color: var(--ink); font-size: 15px; font-weight: 400; line-height: 1.45; text-align: left; }
+.info-panel[hidden] { display: none; }
+.info-text { flex: 1; min-width: 0; padding-top: var(--space-1); }
+.info-close { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--tap); height: var(--tap); margin: calc(var(--space-2) * -1) 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; }
+.info-close:hover { background: var(--hover-tint); }
+.info-close:focus-visible { outline: 3px solid var(--link); outline-offset: -2px; }
+/* In a bar or a row of buttons the panel drops down over the content instead of pushing the bar open. */
+.page-bar .info-panel, .contact-actions .info-panel, .row-gap .info-panel, .logout-row .info-panel { position: absolute; z-index: 30; left: var(--gutter); right: var(--gutter); top: calc(100% + 4px); margin: 0; box-shadow: 0 10px 30px rgb(0 0 0 / .18), 0 0 0 1px var(--separator); background: var(--surface-raised); }
+.contact-actions, .row-gap, .logout-row { position: relative; }
+.contact-actions .info-panel, .row-gap .info-panel, .logout-row .info-panel { left: 0; right: 0; }
+.page-bar .info-panel { max-width: 560px; margin-left: auto; }
+
+/* ---- Compact rows: one line where it fits, wrapping (not clipping) with large text ---- */
+.row-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.list-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--tap); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-sm); background: var(--card-tint); color: var(--ink); font: inherit; font-size: 16px; text-align: left; text-decoration: none; cursor: pointer; }
+.list-row:hover { background: var(--hover-tint); color: var(--ink); }
+.list-row:focus-visible { outline: 3px solid var(--link); outline-offset: 1px; }
+.list-row-main { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.list-row-side { flex-shrink: 0; color: var(--ink-2); font-size: 14px; }
+.list-row > svg { flex-shrink: 0; color: var(--ink-2); }
+.row-list .person-row { min-height: 52px; padding: var(--space-1) var(--space-3); }
+.row-list .plain-row { min-height: 52px; padding-top: var(--space-1); padding-bottom: var(--space-1); }
+.member-row-text { min-width: 0; overflow-wrap: anywhere; }
+.member-row-main { flex: 1 1 180px; }
+
+/* ---- Me: one compact profile summary ---- */
+.profile-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--card-tint); }
+.profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.profile-name { flex: 1 1 auto; min-width: 0; font-size: 18px; overflow-wrap: anywhere; }
+.kv { display: grid; gap: 2px; margin: 0; }
+.kv > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); min-height: 32px; }
+.kv dt { flex: 0 0 4.5em; color: var(--ink-2); font-size: 15px; }
+.kv dd { flex: 1 1 12em; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.logout-row { display: flex; align-items: center; justify-content: center; gap: var(--space-1); }
+
+/* ---- Compact organization switcher ---- */
+.org-switch .icon-btn.has-text { gap: 2px; max-width: 46vw; padding: 0 var(--space-2); font-weight: 700; }
+.trunc-inline { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.pop-item { gap: var(--space-2); justify-content: space-between; }
+.pop-item[aria-current='true'] { font-weight: 700; }
+.pop-item-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- Messages: name first, then time · preview ---- */
+.page-tight .messages-list { max-width: none; gap: var(--space-1); }
+.conversation-row { flex-wrap: nowrap; border-radius: var(--radius-lg); }
+.conversation-link { gap: var(--space-3); min-height: 60px; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); }
+.conversation-name { overflow-wrap: anywhere; }
+.conversation-copy { gap: 2px; }
+.conversation-preview .conversation-time { color: inherit; font-size: inherit; font-weight: 400; }
+.conversation-mark { padding: 0 var(--space-3); }
+
+/* ---- Projects: Organization → Project → Task ---- */
+.proj-body { gap: var(--space-2); padding-top: var(--space-2); }
+.tree-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.tool-btn { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--tap); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--link); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.tool-btn:hover { background: var(--hover-tint); }
+.tool-btn:focus-visible { outline: 3px solid var(--link); outline-offset: 1px; }
+.tree-tools .flag-chip { font-size: 14px; }
+.tree, .tree-projects, .tree-tasks { margin: 0; padding: 0; list-style: none; }
+.tree-org-item { border-top: 1px solid var(--separator-strong); }
+.tree-org-item:first-child { border-top: 0; }
+.tree-row { display: flex; align-items: center; gap: var(--space-1); min-height: var(--tap); }
+.tree-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); flex: 1; min-width: 0; padding: var(--space-1) 0; }
+.tree-name { min-width: 0; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
+.tree-name:hover { text-decoration: underline; }
+.tree-org .tree-name { font-size: 17px; }
+.tree-project .tree-name { font-size: 16px; font-weight: 600; }
+.tree-count { color: var(--ink-2); font-size: 14px; white-space: nowrap; }
+.tree-projects { padding-left: var(--space-4); }
+/* Tasks hang off a thin orange guide under their project. */
+.tree-tasks { margin-left: 21px; padding-left: var(--space-4); border-left: 2px solid var(--project-bg, var(--separator-strong)); }
+.tree-task { position: relative; flex-direction: column; align-items: stretch; gap: 2px; min-height: 52px; padding: 6px var(--space-2) 6px 0; border-bottom: 1px solid var(--separator); }
+.tree-task:last-child { border-bottom: 0; }
+.tree-task-title { font-size: 16px; font-weight: 600; line-height: 1.3; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.tree-task.is-done .tree-task-title { color: var(--ink-2); text-decoration: line-through; }
+.tree-task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); font-size: 14px; color: var(--ink-2); }
+.tree-who { color: var(--ink); }
+.tree-who.muted { color: var(--ink-2); }
+.tree-task .badge, .tree-table .badge { font-size: 12px; padding: 1px var(--space-2); }
+.tree-due { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.tree-due.is-late { color: var(--risk-fg); font-weight: 600; }
+.tree-empty { padding: var(--space-2) 0; color: var(--ink-2); font-size: 15px; }
+@media (hover: hover) { .tree-task:hover { background: var(--accent-soft); } }
+.tree-task:has(.stretched:focus-visible) { outline: 3px solid var(--link); outline-offset: -3px; }
+/* Desktop table: same rows, aligned columns for person, status and due date. */
+.tree-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; line-height: 1.35; table-layout: fixed; }
+.tree-table col.c-person { width: 18%; }
+.tree-table col.c-status { width: 8.5em; }
+.tree-table col.c-due { width: 9.5em; }
+.tree-table thead th { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1.5px solid var(--separator-strong); text-align: left; font-weight: 600; }
+.tree-table th, .tree-table td { padding: 0 var(--space-2); vertical-align: middle; overflow-wrap: anywhere; text-align: left; font-weight: inherit; }
+.tree-table tr.tr-org th { border-top: 1px solid var(--separator-strong); padding: var(--space-1) 0; }
+.tree-table tr.tr-project td { padding: 0 0 0 var(--space-6); }
+.tree-table tr.tr-task td { height: 40px; border-bottom: 1px solid var(--separator); }
+.tree-table tr.tr-task td.c-name { padding-left: calc(var(--space-6) + 44px + var(--space-1)); }
+.tree-table tr.tr-task:hover td { background: var(--accent-soft); }
+.tree-table tr.is-done .board-task { color: var(--ink-2); text-decoration: line-through; }
+.tree-table .td-note { padding-left: 48px; }
+@media (min-width: 900px) {
+  .proj-body { padding-top: 0; }
+}
+/* A task's text never gets squeezed beside its Mark done / Take it button: the button wraps below instead. */
+.task-row-main { min-width: min(100%, 10em); }
+/* At very large zoom the six tabs keep readable labels and scroll sideways inside the bar (never the page). */
+@media (max-width: 299px) {
+  .nav-links { grid-template-columns: repeat(var(--nav-count, 6), minmax(64px, 1fr)); overflow-x: auto; overscroll-behavior-x: contain; }
+}
+
+.nowrap { white-space: nowrap; }

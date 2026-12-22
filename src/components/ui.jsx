@@ -42,6 +42,10 @@ export const Icons = {
   search: (p) => (<svg width="22" height="22" strokeWidth="2" {...svgProps} {...p}><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L20 20" /></svg>),
   more: (p) => (<svg width="22" height="22" strokeWidth="2.6" {...svgProps} {...p}><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>),
   sliders: (p) => (<svg width="22" height="22" strokeWidth="2" {...svgProps} {...p}><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>),
+  info: (p) => (<svg width="20" height="20" strokeWidth="2" {...svgProps} {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><path d="M12 7.5h.01" strokeWidth="2.8" /></svg>),
+  expandAll: (p) => (<svg width="20" height="20" strokeWidth="2" {...svgProps} {...p}><path d="M7 9l5 5 5-5" /><path d="M7 4.5l5 5 5-5" opacity="0.5" /><path d="M5 19.5h14" /></svg>),
+  collapseAll: (p) => (<svg width="20" height="20" strokeWidth="2" {...svgProps} {...p}><path d="M7 15l5-5 5 5" /><path d="M7 19.5l5-5 5 5" opacity="0.5" /><path d="M5 4.5h14" /></svg>),
+  chevronDown: (p) => (<svg width="14" height="14" strokeWidth="2.4" {...svgProps} {...p}><path d="M6 9l6 6 6-6" /></svg>),
   close: (p) => (<svg width="16" height="16" strokeWidth="2.2" {...svgProps} {...p}><path d="M6 6l12 12M18 6L6 18" /></svg>),
   chevron: (p) => (<svg width="16" height="16" strokeWidth="2.2" {...svgProps} {...p}><path d="M9 6l6 6-6 6" /></svg>),
   lock: (p) => (<svg width="14" height="14" strokeWidth="2" {...svgProps} {...p}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>),
@@ -209,11 +213,12 @@ export function PhoneInput({ value, onChange, label = 'Phone' }) {
 }
 
 // Real radio inputs, so arrow keys and focus work for free.
-export function Segmented({ label, name, options, value, onChange, disabled }) {
+// hideLabel keeps the group's name for screen readers when the tabs speak for themselves.
+export function Segmented({ label, name, options, value, onChange, disabled, hideLabel = false }) {
   const id = useId();
   return (
     <div className="seg-wrap">
-      <span id={id} className="field-label">{label}</span>
+      <span id={id} className={hideLabel ? 'sr-only' : 'field-label'}>{label}</span>
       <div role="radiogroup" aria-labelledby={id} className="seg" style={{ gridTemplateColumns: `repeat(${Object.keys(options).length}, minmax(0, 1fr))` }}>
         {Object.entries(options).map(([key, text]) => (
           <label key={key} className={`seg-item${value === key ? ' is-on' : ''}`}>
@@ -330,7 +335,9 @@ export function ProjectName({ children, className = '', ...rest }) {
  * A small pop-over menu behind one button (disclosure pattern: Tab moves through the items, Escape or
  * a tap outside closes it and returns focus to the button). `children(close)` renders the items.
  */
-export function PopMenu({ label, icon, text, align = 'end', className = '', children }) {
+// buttonLabel: the button's accessible name when it also shows text (it must contain that text).
+// textClass colors the visible text; iconAfter puts the icon after it (a ▾ for switchers).
+export function PopMenu({ label, icon, text, align = 'end', className = '', buttonLabel, textClass = '', iconAfter = false, children }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef(null);
   const button = useRef(null);
@@ -353,8 +360,8 @@ export function PopMenu({ label, icon, text, align = 'end', className = '', chil
     <div className={`pop${className ? ` ${className}` : ''}`} ref={wrap}
       onBlur={(e) => { if (open && e.relatedTarget && !wrap.current?.contains(e.relatedTarget)) setOpen(false); }}>
       <button ref={button} type="button" className={`icon-btn${text ? ' has-text' : ''}`} aria-expanded={open} aria-controls={panelId}
-        aria-label={text ? undefined : label} onClick={() => setOpen((o) => !o)}>
-        {icon}{text && <span>{text}</span>}
+        aria-label={text ? buttonLabel : label} onClick={() => setOpen((o) => !o)}>
+        {!iconAfter && icon}{text && <span className={textClass || undefined}>{text}</span>}{iconAfter && icon}
       </button>
       {open && (
         <div id={panelId} className={`pop-panel pop-${align}`} role="group" aria-label={label}>
@@ -362,5 +369,34 @@ export function PopMenu({ label, icon, text, align = 'end', className = '', chil
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Optional help behind a small "i" button, instead of a paragraph that's always on screen.
+ * Usage: <InfoTip label="About member visibility" text="…">{(button) => <h2>Members {button}</h2>}</InfoTip>
+ * Tap, click, Enter or Space opens it; tapping again, Escape or Close closes it and returns focus.
+ * The text is the button's accessible description even while closed, so screen readers always have it.
+ */
+export function InfoTip({ label, text, children }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const button = useRef(null);
+  const close = () => { setOpen(false); button.current?.focus(); };
+  const btn = (
+    <button ref={button} type="button" className={`info-btn${open ? ' is-on' : ''}`} aria-label={label} aria-expanded={open}
+      aria-controls={id} aria-describedby={`${id}-text`} onClick={() => setOpen((o) => !o)}
+      onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }}>
+      <Icons.info />
+    </button>
+  );
+  return (
+    <>
+      {children ? children(btn) : btn}
+      <div id={id} className="info-panel" hidden={!open} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>
+        <div id={`${id}-text`} className="info-text">{text}</div>
+        <button type="button" className="info-close" onClick={close} aria-label={`Close: ${label}`}><Icons.close /></button>
+      </div>
+    </>
   );
 }

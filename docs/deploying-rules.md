@@ -100,6 +100,28 @@ This release also carries the compact Projects header, entity colors, the trimme
 
 **Rollback.** Revert the merge (old app works with either rules). Restoring the previous rules is optional: the extra block only allows each person to manage their own read state.
 
+## Release: task trees, People by organization, Personal by default
+
+The rules only become stricter:
+- no invitations into a Personal workspace (creating or accepting one);
+- no project member other than its owner;
+- `personal-…` project ids are reserved for each owner's default "Personal tasks" project.
+
+| State | What happens | Safe? |
+| --- | --- | --- |
+| **New rules, old app** | The old app never invites into Personal, never adds others to a Personal project, and creates projects with random ids. Everything it does is accepted as before. | Yes |
+| **New app, old rules** (merged before the rules deploy) | Everything works; the old rules just don't yet refuse the forged cases above. | Yes, but Personal privacy relies on the app until the rules are live, so deploy them first |
+| **Cached PWAs** | Behave as "old app" until reopened. | Yes |
+
+**Order: rules first, then merge.**
+1. Check out this pull request's commit and run `npm.cmd run test:rules`.
+2. Deploy with a dry run first, as above.
+3. Merge only after "Deploy complete!".
+
+**No data changes.** "Personal tasks" is created by the app the first time someone adds a task there.
+
+**Rollback.** Revert the merge first. The old app works with either rules version.
+
 ## Automated deployment (not configured)
 
 `.github/workflows/deploy-firestore-rules.yml` can deploy the rules from GitHub, but it is **manual only** and needs credentials that don't exist yet:

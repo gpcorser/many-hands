@@ -64,6 +64,20 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 - [ ] Search filters members inside each organization and hides organizations with no match.
 - [ ] Opening a member from an organization shows "In <that organization>", "Also in" labels, Message and contact actions as before.
 
+## Move a project to another organization
+
+Use two organizations you own or administer, on the emulator or test accounts only. Never move a real project while testing.
+
+- [ ] Open a project you only manage, in an organization where you're a plain member: Project settings has no **Move to organization**.
+- [ ] As owner/admin of both: **Move to organization** lists only organizations you own or administer, plus **Personal (only you)** (with "(new)" if you've never used it). It never lists another member's Personal workspace, and never appears for "Personal tasks".
+- [ ] Choose a destination: the preview shows the project (orange), source → destination (blue), task/comment/history/membership counts, **Gains access** and **Loses access**, and any cancelled invitations.
+- [ ] With a project member or assignee who isn't in the destination: a tick box for each kind appears and **Move to …** stays disabled until both are ticked.
+- [ ] Move: "Moving… n of m", then "Moved to …". The page stays on the same project, now under the destination. Tasks, comments, history, due dates and links are unchanged. Someone only in the source no longer sees it; someone in the destination now does.
+- [ ] Move into Personal: the preview says only you will see it; afterwards the project shows "Personal · only you".
+- [ ] While a move is stopped half way (airplane mode, below): a source-only member can't edit, comment on or delete the project's tasks; a destination member on the project can add tasks; a destination owner who isn't in the source sees no **Finish moving** button.
+- [ ] Turn on airplane mode right after tapping Move, then reopen online: the project page says "This project is still moving from …"; **Finish moving** completes it.
+- [ ] Phone at 320 px, dark mode, 150% text: no sideways scrolling, tick boxes and button reachable above the navigation, nothing hidden by the assistant button.
+
 ## Compact screens and help buttons
 
 - [ ] Every screen shows its title once, in the top bar; no "Hi, …" greeting. Detail screens (project, organization, person, conversation, invitations) have a ‹ back button and don't repeat the name below.

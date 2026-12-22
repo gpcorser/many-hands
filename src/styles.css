@@ -1133,3 +1133,10 @@ select.ent-org option, select.ent-project option { color: var(--ink); font-weigh
 .where-fixed { display: grid; gap: var(--space-2); }
 @media (min-width: 420px) { .where-fixed { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 360px) { .tree-task { flex-wrap: wrap; } .tree-task-action { margin-left: auto; } }
+
+/* Moving a project to another organization (2026-12-22, ADR-014) */
+.move-preview { padding: var(--space-3) var(--space-4); border: 1px solid var(--separator); border-radius: var(--radius-lg); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.move-preview p { margin: 0; }
+.move-preview .check-row { align-items: flex-start; padding: var(--space-2) 0; }
+.move-preview .check-row input { flex: none; margin-top: 2px; }
+.lbl-inline { font-weight: 600; }

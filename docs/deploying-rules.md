@@ -122,6 +122,28 @@ The rules only become stricter:
 
 **Rollback.** Revert the merge first. The old app works with either rules version.
 
+## Release: moving a project between organizations
+
+This builds on the task-tree release, so release that one first (its rules, then its merge). Then:
+
+1. Check out this pull request's commit and run `npm.cmd run test:rules`.
+2. Deploy `firestore.rules` from that commit (dry run first, as above).
+3. Merge only after "Deploy complete!".
+
+| State | What happens | Safe? |
+| --- | --- | --- |
+| **New rules, old app** | The old app never writes `moveFrom`/`moveBy` or changes `orgId`. Its project edits keep both fields unchanged (they're absent), so they're accepted as before. | Yes |
+| **New app, old rules** (merged before the rules deploy) | Everything except moving works. The first step of a move changes the project's `orgId`, which the old rules refuse ("You don't have permission to do that."). That step is a single transaction, so nothing is written. | Yes, nothing exposed or half-moved |
+| **Rules rolled back mid-move** | Records not yet moved stay readable by the source organization; the moved project is readable in the destination. Its marker fields aren't in the old `validProject`, so it can't be edited until the new rules are restored and **Finish moving** is run. The old rules don't make unmoved records read-only, so source members could edit them again meanwhile. | Yes, nothing exposed or lost, but finish moves before rolling back |
+| **Old app during a move** | An old cached copy editing a record not yet moved is refused, like every other client. | Yes |
+| **Cached PWAs** | Behave as "old app" until reopened. | Yes |
+
+**No backend, no cost.** The move runs in the app as the signed-in owner/admin, under the rules. There are no Cloud Functions, service accounts or administrator credentials. Firestore usage is about one read and one write per moved record, plus a final re-read of what is left.
+
+**Schema.** No migration. Projects may carry two optional fields while a move is under way: `moveFrom` (source organization id) and `moveBy` (uid). They are removed when the move finishes.
+
+**Rollback.** Revert the merge first. Restoring the previous rules is optional, but finish any move that's under way before you do (see the table).
+
 ## Automated deployment (not configured)
 
 `.github/workflows/deploy-firestore-rules.yml` can deploy the rules from GitHub, but it is **manual only** and needs credentials that don't exist yet:

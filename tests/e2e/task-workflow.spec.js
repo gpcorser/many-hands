@@ -600,3 +600,76 @@ test('on a shared device, logging out wipes the offline copy before the next per
   await expect(page.getByText("You aren't in any projects yet")).toBeVisible();
   await expect(page.getByText(`Pat's dentist ${id}`)).toHaveCount(0);
 });
+
+test('an owner of both organizations moves a whole project in the app, with a preview first', async ({ page }, info) => {
+  const id = stamp();
+  const from = `Moving Club ${id}`;
+  const to = `Second Club ${id}`;
+  await signUp(page, { name: 'Moe Mover', email: `moe${id}@example.com` });
+  await startOrgAndProject(page, from, 'Food drive');
+  await addTask(page, 'Collect cans');
+  await page.goto('./#/projects');
+  await boardAction(page, 'New organization');
+  await page.getByLabel('Organization name').fill(to);
+  await page.getByRole('button', { name: 'Create organization' }).click();
+  await page.goto('./#/projects');
+  await page.getByRole('link', { name: 'Food drive' }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Food drive' })).toBeVisible();
+
+  await expect(page.getByRole('link', { name: 'Collect cans' })).toBeVisible();
+  const select = page.getByLabel('Move the whole project to');
+  const openMove = () => expect(async () => {
+    if (!(await select.isVisible())) await page.getByText('Move to organization', { exact: true }).click();
+    await expect(select).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await openMove();
+  await expect(select.locator('option')).toHaveText(['Choose an organization…', to, 'Personal (only you) (new)']);
+  await select.selectOption({ label: to });
+  const preview = page.getByLabel('What this move will do');
+  await expect(preview).toContainText(`Food drive moves from ${from} to ${to}`);
+  await expect(preview).toContainText('1 task · 0 comments');
+  await expect(preview).toContainText('No one is invited or added automatically.');
+  await expect(preview.getByRole('checkbox')).toHaveCount(0); // everyone on it is also in the destination
+  if (info.project.name === 'phone') await page.screenshot({ path: 'test-results/move-preview-phone.png', fullPage: true });
+  await page.getByRole('button', { name: `Move to ${to}` }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Moved to ${to}` })).toBeVisible();
+
+  // Same project page (ids kept), now in the destination, with its task.
+  await expect(page.locator('.page-bar')).toContainText(to);
+  await expect(page.getByRole('link', { name: 'Collect cans' })).toBeVisible();
+  await expect(page.getByRole('note', { name: 'Project move not finished' })).toHaveCount(0);
+  await page.getByText('Project settings', { exact: true }).click();
+  await expect(page.getByLabel('Organization', { exact: true })).toHaveText(to);
+
+  // Into my own Personal workspace: private.
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Collect cans' })).toBeVisible();
+  await openMove();
+  await select.selectOption({ label: 'Personal (only you) (new)' });
+  await expect(page.getByLabel('What this move will do')).toContainText('only you will see this project');
+  await page.getByRole('button', { name: /^Move to Personal/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Moved to Personal' })).toBeVisible();
+  await expect(page.locator('.page-bar')).toContainText('Personal · only you');
+  await expect(page.getByRole('link', { name: 'Collect cans' })).toBeVisible();
+
+  // A move interrupted after its first step (say, the phone went offline) is finished from the project page.
+  const projectId = page.url().split('/projects/')[1];
+  await page.evaluate(async ({ projectId: pid, to: dest }) => {
+    const { db, auth } = await import('/many-hands/src/firebase.js');
+    const { startMove } = await import('/many-hands/src/services/transfer.js');
+    // The very module instance the app loaded (same URL, including Vite's version query).
+    const firestoreUrl = performance.getEntriesByType('resource').map((r) => r.name).find((n) => n.includes('/deps/firebase_firestore.js'));
+    const { getDocs, query, collection, where } = await import(firestoreUrl);
+    const orgs = await getDocs(query(collection(db, 'orgMembers'), where('uid', '==', auth.currentUser.uid)));
+    const destId = orgs.docs.map((d) => d.data().orgId).find((id) => !id.startsWith('personal-'));
+    await startMove(db, auth.currentUser.uid, { projectId: pid, from: `personal-${auth.currentUser.uid}`, to: destId });
+    return dest;
+  }, { projectId, to });
+  const banner = page.getByRole('note', { name: 'Project move not finished' });
+  await expect(banner).toContainText('This project is still moving from Personal (only you) (started by you)');
+  await expect(page.locator('.page-bar')).not.toContainText('Personal'); // already in the destination
+  if (info.project.name === 'phone') await page.screenshot({ path: 'test-results/move-finish-phone.png', fullPage: true });
+  await banner.getByRole('button', { name: 'Finish moving' }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Collect cans' })).toBeVisible();
+});

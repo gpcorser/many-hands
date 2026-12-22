@@ -10,6 +10,7 @@ import { addProjectMember, removeProjectMember, setProjectRole, updateProject } 
 import { PageBar } from '../components/Layout.jsx';
 import { TaskList } from '../components/cards.jsx';
 import { AddTaskButton } from '../components/AddTask.jsx';
+import { FinishMove, MoveProject } from '../components/MoveProject.jsx';
 import { Avatar, ConfirmRow, DueBadge, ErrorNote, Icons, InfoTip, OrgName, StatusBadge, firstName } from '../components/ui.jsx';
 
 function Group({ id, title, tasks, empty }) {
@@ -145,7 +146,7 @@ function Settings({ project, org }) {
     <details className="more-details settings">
       <summary className="textlink">Project settings</summary>
       <form className="stack-sm more-details-body" onSubmit={save} aria-label="Project settings">
-        {/* Shown, never edited here: a project stays in its organization. */}
+        {/* Shown, not edited here: moving a project is its own action below ("Move to organization"). */}
         <div className="lbl">
           <span id={`org-of-${project.id}`}>Organization</span>
           <p className="field field-readonly ent-org" aria-labelledby={`org-of-${project.id}`}>{orgFullName(org)}</p>
@@ -216,6 +217,7 @@ export default function ProjectDetail() {
         {myRole && <AddTaskButton projectId={project.id} compact />}
       </PageBar>
       <div className="page-body page-tight">
+        <FinishMove project={project} />
         {project.description && <p className="muted preline">{project.description}</p>}
         <span className="row-badges">
           {project.status === 'archived' && <StatusBadge status="archived" />}
@@ -258,6 +260,7 @@ export default function ProjectDetail() {
         <Members project={project} manage={manage} />
 
         {manage && <Settings key={project.updatedAt?.toMillis?.() ?? 0} project={project} org={org} />}
+        <MoveProject project={project} />
 
         {org?.kind === 'org' && myRole && (
           <div className="stack-md">

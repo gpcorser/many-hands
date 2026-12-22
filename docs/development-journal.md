@@ -248,3 +248,64 @@ Rules first (`docs/deploying-rules.md`), then merge. The new rules only refuse t
 
 ### Not in this change
 Moving a project to another organization comes in a separate PR that builds on this one.
+
+## 2026-12-22: Move a project to another organization (builds on the task-tree change)
+
+### Why
+Projects started in the wrong place (a Personal list that grew into a club project, or the wrong organization) could only be recreated by hand, which loses comments, history and links. The rules refused every `orgId` change, so even an owner of both organizations couldn't move one.
+
+### Changes
+- **Project settings → Move to organization:**
+  - It is offered only to an owner/admin of both organizations (or the Personal owner), never into another account's Personal workspace, and never for "Personal tasks". Personal is always offered, marked "(new)" until it exists.
+  - The preview shows source → destination, counts (tasks, comments, history, memberships), who gains and who loses access, and project members and assignees outside the destination.
+  - Pending invitations are cancelled. No one is invited automatically.
+  - Each kind of person outside the destination needs an explicit tick. Progress ("Moving… n of m") is shown.
+- **Interrupted moves:** the project page says "This project is still moving from …" with **Finish moving**.
+- **Service:** `src/services/transfer.js` (two steps, batches of ≤200, retry in halves, re-reads each pass). **Pure logic:** `src/lib/transfer.js` (destinations and preview).
+- **Rules:**
+  - a start-move path on projects (both admins, marker, no second move);
+  - a "follows the project" path for project memberships, tasks, comments and history (`orgId` only, to the project's current organization, by an admin there; tasks may drop an assignee who isn't in the destination);
+  - an accepted invitation must match the project's current organization;
+  - history can't be deleted.
+- **Layout:** once the app has loaded, adding an organization (a new one, or Personal created on the fly) no longer swaps the whole screen for "Loading…". Before, that remounted the page and closed open panels. The "New organization" title is now a `div` (it held a help button, which can't sit inside a `p`).
+
+### Tests
+- `npm test`: 119 tests, 118 passed and 1 skipped (the Windows-only deploy-workflow check, as before). New in `transfer.test.js`: destinations (a project manager alone gets none; never another account's Personal; default project stays; Personal offered before it exists), the preview, required choices and batching.
+- `npm run test:rules`: 142 passed. New in `transfer.rules.test.js`:
+  - authorization;
+  - a full move, with consistency and visibility before and after;
+  - explicit choices;
+  - pending invitations;
+  - follow-only rules;
+  - two moves at once, and a comment written mid-move;
+  - an interrupted move and its recovery;
+  - Personal in and out;
+  - 260 tasks and 260 comments.
+- `npm run test:e2e`: 14 passed (phone and desktop). New: moving with a preview, into Personal, and finishing an interrupted move from the banner.
+- Screenshots of the preview at 320 and 390 (light and dark), 1280, and 150% text. There is no sideways scrolling, and the move button stays disabled until both choices are ticked (with the keyboard too).
+
+### Intermediate states (added after review)
+- A test now stops the move before each commit in turn (batches of 2, then clearing the marker). At every stop it checks:
+  - reads by source-only, destination-only, both-organization and outside accounts;
+  - queries;
+  - edits, deletions and role changes on records not yet moved;
+  - comments whose organization doesn't match their task;
+  - task creation in each organization;
+  - who can clear the marker.
+
+  Each stop is then resumed and checked for completeness.
+- Other tests:
+  - removed admins (destination role lost, or removed from the source) and every other account can't continue; another owner/admin of both can;
+  - tasks created and edited in the destination between batches are kept.
+- The review found three gaps, now fixed in the rules:
+  - a source admin could change project roles on memberships about to move (for example, promoting someone who then arrives in the destination as a manager);
+  - source-side edits and deletions on records not yet moved were still allowed;
+  - a destination-only admin could clear the "still moving" marker while records were left in the source.
+
+  Records not yet moved are now read-only, and clearing the marker needs an admin of both organizations.
+- Each of the three fixes was checked by undoing it: the new tests then fail.
+- `npm run test:rules`: 145 passed.
+
+### Release
+Rules first, then merge. The order is task trees (rules, merge), then this change (rules, merge). See `docs/deploying-rules.md`. No backend, no paid services and no data migration.
+

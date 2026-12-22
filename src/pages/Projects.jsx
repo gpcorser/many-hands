@@ -75,9 +75,9 @@ function NewOrgForm({ onDone, onCancel }) {
         onDone?.(orgId);
       });
     }}>
-      <p className="form-title">New organization
+      <div className="form-title">New organization
         <InfoTip label="About new organizations" text="For a club, association or team. You'll be its owner and can invite members. Every member sees all of its projects and tasks." />
-      </p>
+      </div>
       <OrgFields name={name} setName={setName} label={label} setLabel={setLabel} idPrefix="new-org" />
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">

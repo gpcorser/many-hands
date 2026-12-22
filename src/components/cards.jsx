@@ -36,7 +36,7 @@ export function TakeButton({ task, label = 'Take it' }) {
 }
 
 // A labeled "Mark done" button. The change can be undone from the bar that appears.
-function DoneButton({ task }) {
+export function DoneButton({ task }) {
   const { changeStatus } = useStatusChange();
   const { busy, error, run } = useAction();
   return (

@@ -1,34 +1,30 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useId, useState } from 'react';
 import { db } from '../firebase.js';
+import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { PRIORITY, TITLE_MAX, TEXT_MAX } from '../lib/model.js';
+import { PRIORITY, TITLE_MAX, TEXT_MAX, orgFullName, personalOrgId, personalTasksProjectId } from '../lib/model.js';
+import { addTaskTargets, projectForOrg, targetProblem } from '../lib/addTask.js';
 import { assignableMembers } from '../lib/permissions.js';
+import { ensurePersonalTasks } from '../services/projects.js';
 import { createTask } from '../services/tasks.js';
-import { ErrorNote, FormHead, Icons, Modal, OrgName, Segmented } from './ui.jsx';
-
-const LAST_PROJECT = 'mh-last-project';
-
-function rememberedProject(uid) {
-  try {
-    return localStorage.getItem(`${LAST_PROJECT}:${uid}`);
-  } catch {
-    return null;
-  }
-}
+import { ErrorNote, FormHead, Icons, InfoTip, Modal, Segmented } from './ui.jsx';
 
 /**
- * "Add task": only a title is required. The project comes from the page when there is one,
- * otherwise from the only project, otherwise from the last one used (and can be changed).
- * forMe: on personal screens (Today, My tasks) a new task is yours unless you choose otherwise.
+ * "Add task": only a title is required.
+ * - From a project (projectId): that project, shown with its organization, not changeable here.
+ * - Anywhere else: starts in the private Personal workspace and its default project every time it opens.
+ *   Another organization can be chosen, then a project in it; changing the organization clears a project
+ *   that belongs to the old one. Nothing is saved until Add task.
+ * forMe: on My tasks a new task is yours unless you choose otherwise.
  */
 export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose, onAdded }) {
-  const { uid, myProjects: projects, projectById, orgById, roster, can } = useData();
-  // Only projects I'm on: seeing a project in the organization doesn't let me add tasks to it.
-  const active = projects.filter((p) => p.status !== 'archived');
-  const fallback = active.find((p) => p.id === rememberedProject(uid)) || active[0];
-  const [projectId, setProjectId] = useState(fixedProjectId || fallback?.id || '');
+  const { card } = useAuth();
+  const { uid, orgs, myProjects, projectById, orgById, roster, can } = useData();
+  const ids = useId();
+  const targets = fixedProjectId ? [] : addTaskTargets({ uid, orgs, myProjects });
+  const [orgId, setOrgId] = useState(() => (fixedProjectId ? projectById.get(fixedProjectId)?.orgId || '' : personalOrgId(uid)));
+  const [projectId, setProjectId] = useState(() => fixedProjectId || projectForOrg(targets[0]));
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -37,17 +33,32 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
   const [assignee, setAssignee] = useState(forMe ? uid : '');
   const { busy, error, run } = useAction();
 
-  const project = projectById.get(projectId);
-  const people = project ? assignableMembers(can, project.id, roster(project.id)) : [];
+  const target = targets.find((t) => t.org.id === orgId);
+  const choice = fixedProjectId ? projectById.get(fixedProjectId) : target?.projects.find((p) => p.id === projectId);
+  const existing = choice && !choice.missing ? projectById.get(choice.id) : null;
+  // A project from another organization can't be used, even for a moment after switching.
+  const problem = fixedProjectId ? '' : targetProblem(targets, orgId, projectId);
+  const consistent = Boolean(choice) && choice.orgId === orgId && !problem;
+  const people = existing ? assignableMembers(can, existing.id, roster(existing.id)) : [{ uid, name: 'Me' }];
   const assigneeValid = !assignee || people.some((m) => m.uid === assignee);
+
+  const changeOrg = (next) => {
+    setOrgId(next);
+    setProjectId(projectForOrg(targets.find((t) => t.org.id === next)));
+    if (assignee && assignee !== uid) setAssignee(forMe ? uid : '');
+  };
 
   const submit = (e) => {
     e.preventDefault();
-    if (!project) return;
+    if (!consistent) return;
     run(async () => {
+      if (choice.missing || !orgById.has(choice.orgId)) {
+        // Only ever the signed-in account's own Personal workspace and its default project.
+        await ensurePersonalTasks(db, uid, card, { org: orgById.has(personalOrgId(uid)), project: projectById.has(personalTasksProjectId(uid)) });
+      }
       await createTask(db, uid, {
-        orgId: project.orgId,
-        projectId: project.id,
+        orgId: choice.orgId,
+        projectId: choice.id,
         title,
         description,
         priority,
@@ -55,59 +66,61 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
         followUpDate: followUpDate || null,
         assigneeId: assigneeValid ? assignee || null : null,
       });
-      try {
-        localStorage.setItem(`${LAST_PROJECT}:${uid}`, project.id);
-      } catch {
-        // Not remembering is fine.
-      }
       onAdded?.(title.trim());
       onClose();
     });
   };
 
-  if (!active.length && !fixedProjectId) {
+  if (fixedProjectId && !choice) {
     return (
       <Modal title="Add task" onClose={onClose}>
-        <FormHead title="First, a project." subtitle="You add tasks to projects you're on. Start one (or your private personal list), or ask a project manager to add you to a project." />
-        <div className="form">
-          <Link to="/projects" className="pill pill-lg" onClick={onClose}>Go to Projects</Link>
-        </div>
+        <FormHead title="Project not available." subtitle="It may have been archived or moved. Close this and open the project again." />
       </Modal>
     );
   }
 
-  const projectOrg = project && orgById.size > 1 ? orgById.get(project.orgId) : null;
-  const projectLabel = (p) => {
-    const org = orgById.get(p.orgId);
-    return org && orgById.size > 1 ? `${p.name} · ${org.name}` : p.name;
-  };
+  const fixedOrg = fixedProjectId ? orgById.get(choice.orgId) : null;
 
   return (
     <Modal title="Add task" onClose={onClose}>
       <form className="form form-compact" aria-label="Add task" onSubmit={submit}>
         <label className="lbl">What needs doing?
-          <input
-            className="field"
-            type="text"
-            required
-            autoFocus
-            maxLength={TITLE_MAX}
-            placeholder="e.g. Call the caterer"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
+          <input className="field" type="text" required autoFocus maxLength={TITLE_MAX} placeholder="e.g. Call the caterer"
+            value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
 
-        {fixedProjectId || active.length === 1 ? (
-          <p className="muted-sm">Adding to <strong className="ent-project">{project ? project.name : 'this project'}</strong>{projectOrg && <> in <OrgName>{projectOrg.name}</OrgName></>}.</p>
+        {fixedProjectId ? (
+          // From a project page: the destination is that project. Shown, not editable.
+          <div className="where-fixed">
+            <div className="lbl"><span id={`${ids}-o`}>Organization</span>
+              <p className="field field-readonly ent-org" aria-labelledby={`${ids}-o`}>{orgFullName(fixedOrg)}</p>
+            </div>
+            <div className="lbl"><span id={`${ids}-p`}>Project</span>
+              <p className="field field-readonly ent-project" aria-labelledby={`${ids}-p`}>{choice.name}</p>
+            </div>
+          </div>
         ) : (
-          <label className="lbl">Project
-            <select className="field select ent-project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-              {active.map((p) => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
-            </select>
-            {/* Native option lists can't be coloured reliably, so the choice is repeated here. */}
-            {project && projectOrg && <span className="hint">In <OrgName>{projectOrg.name}</OrgName></span>}
-          </label>
+          <div className="two-col">
+            <div className="lbl">
+              <span className="lbl-row">
+                <label htmlFor={`${ids}-org`}>Organization</label>
+                <InfoTip label="Where new tasks go" text="New tasks start in Personal, which only you can see. Choose an organization to add the task to one of its projects instead." />
+              </span>
+              <select id={`${ids}-org`} className="field select ent-org" value={orgId} onChange={(e) => changeOrg(e.target.value)}>
+                {targets.map((t) => <option key={t.org.id} value={t.org.id}>{orgFullName(t.org)}</option>)}
+              </select>
+            </div>
+            <label className="lbl" htmlFor={`${ids}-project`}>Project
+              <select id={`${ids}-project`} className="field select ent-project" required value={consistent ? projectId : ''}
+                onChange={(e) => setProjectId(e.target.value)} aria-invalid={!consistent ? 'true' : undefined}>
+                {!consistent && <option value="" disabled>Choose a project</option>}
+                {target?.projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.missing ? ' (new)' : ''}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
+        {!fixedProjectId && !consistent && (
+          <p className="field-error" role="alert">{problem}</p>
         )}
 
         <details className="more-details">
@@ -130,15 +143,15 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
                 <option value="">Nobody yet (anyone in the project can take it)</option>
                 {people.map((m) => <option key={m.uid} value={m.uid}>{m.uid === uid ? 'Me' : m.name}</option>)}
               </select>
-              {project && people.length <= 1 && (
-                <span className="hint">Only project managers can assign tasks to other people.</span>
+              {existing && people.length <= 1 && orgById.get(existing.orgId)?.kind === 'org' && (
+                <span className="hint">Only project managers can assign tasks to other members.</span>
               )}
             </label>
           </div>
         </details>
 
         <ErrorNote>{error}</ErrorNote>
-        <button type="submit" className="pill pill-lg" disabled={busy || !title.trim() || !project}>
+        <button type="submit" className="pill pill-lg" disabled={busy || !title.trim() || !consistent}>
           {busy ? 'Adding…' : 'Add task'}
         </button>
       </form>

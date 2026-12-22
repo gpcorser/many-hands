@@ -11,6 +11,7 @@
 //   xena    owner of hoa, manager of "pool"; not in alano
 //   newbie  signed up, belongs to nothing
 import test, { before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import {
@@ -20,7 +21,7 @@ import * as orgs from '../src/services/orgs.js';
 import * as projects from '../src/services/projects.js';
 import * as tasks from '../src/services/tasks.js';
 import * as invites from '../src/services/invites.js';
-import { orgMemberId, projectMemberId } from '../src/lib/model.js';
+import { orgMemberId, personalTasksProjectId, projectMemberId } from '../src/lib/model.js';
 
 let env;
 const when = Timestamp.fromDate(new Date('2026-01-01'));
@@ -498,6 +499,76 @@ test('a personal workspace is private to its owner, including from app admins an
   await assertFails(projects.addProjectMember(cal, 'cal', { projectId, orgId, uid: 'mia' }));
   // And nobody can create a personal workspace in someone else's name.
   await assertFails(orgs.createPersonalWorkspace(asUser('mia'), 'cal', card('cal')));
+});
+
+test('Personal default project: two devices creating it at once make one workspace and one project', async () => {
+  const phone = asUser('cal');
+  const laptop = asUser('cal');
+  const results = await Promise.all([
+    projects.ensurePersonalTasks(phone, 'cal', card('cal')),
+    projects.ensurePersonalTasks(laptop, 'cal', card('cal')),
+  ]);
+  assert.deepEqual(results[0], { orgId: 'personal-cal', projectId: personalTasksProjectId('cal') });
+  assert.deepEqual(results[1], results[0]);
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const org = await getDocs(query(collection(db, 'orgs'), where('ownerId', '==', 'cal')));
+    assert.equal(org.size, 1, 'one workspace');
+    const proj = await getDocs(query(collection(db, 'projects'), where('orgId', '==', 'personal-cal')));
+    assert.deepEqual(proj.docs.map((d) => d.id), ['personal-cal-tasks'], 'one default project');
+    assert.equal(proj.docs[0].data().name, 'Personal tasks');
+    const roster = await getDocs(query(collection(db, 'projectMembers'), where('orgId', '==', 'personal-cal')));
+    assert.deepEqual(roster.docs.map((d) => d.data().uid), ['cal'], 'only the owner is on it');
+    const members = await getDocs(query(collection(db, 'orgMembers'), where('orgId', '==', 'personal-cal')));
+    assert.deepEqual(members.docs.map((d) => d.data().uid), ['cal']);
+  });
+  // Running it again with everything in place changes nothing and still succeeds.
+  await assertSucceeds(projects.ensurePersonalTasks(phone, 'cal', card('cal'), { org: true, project: true }));
+  // A task can go straight into it.
+  await assertSucceeds(tasks.createTask(phone, 'cal', { orgId: 'personal-cal', projectId: 'personal-cal-tasks', title: 'Dentist', assigneeId: 'cal' }));
+});
+
+test('the reserved default-project id can only be created by its owner, in their own Personal workspace', async () => {
+  await orgs.createPersonalWorkspace(asUser('cal'), 'cal', card('cal'));
+  await orgs.createPersonalWorkspace(asUser('mia'), 'mia', card('mia'));
+  // Someone else can't take it first, in a shared organization or their own workspace.
+  await assertFails(projects.createProject(asUser('mia'), 'mia', 'alano', { name: 'Squat', projectId: 'personal-cal-tasks' }));
+  await assertFails(projects.createProject(asUser('mia'), 'mia', 'personal-mia', { name: 'Squat', projectId: 'personal-cal-tasks' }));
+  // The owner can't put it anywhere but their own workspace, or invent other "personal-" ids.
+  await assertFails(projects.createProject(asUser('cal'), 'cal', 'alano', { name: 'Mine', projectId: 'personal-cal-tasks' }));
+  await assertFails(projects.createProject(asUser('cal'), 'cal', 'personal-cal', { name: 'Other', projectId: 'personal-cal-extra' }));
+  await assertSucceeds(projects.createProject(asUser('cal'), 'cal', 'personal-cal', { name: 'Personal tasks', projectId: 'personal-cal-tasks' }));
+  // Ordinary projects in Personal still get ordinary ids.
+  await assertSucceeds(projects.createProject(asUser('cal'), 'cal', 'personal-cal', { name: 'Errands' }));
+});
+
+test('Personal can never gain another member, even with a forged invitation', async () => {
+  const cal = asUser('cal');
+  const orgId = await orgs.createPersonalWorkspace(cal, 'cal', card('cal'));
+  const projectId = await projects.createProject(cal, 'cal', orgId, { name: 'Errands' });
+  // An invitation to a Personal workspace can't be created by the app, so put one in place directly.
+  const forged = {
+    orgId, orgName: 'Personal', projectId, projectName: 'Errands', email: 'mia@example.com', orgRole: 'member', projectRole: 'contributor',
+    invitedBy: 'cal', invitedByName: 'cal', status: 'pending', createdAt: when, expiresAt: Timestamp.fromDate(new Date('2099-01-01')), acceptedBy: null, acceptedAt: null,
+  };
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'invites/forged'), forged); });
+  const mia = asUser('mia', { verified: true });
+  const invite = { id: 'forged', ...forged };
+  await assertFails(invites.acceptInvite(mia, 'mia', card('mia'), invite));
+  // Not even as a project member, by the owner, or as a founding owner.
+  await assertFails(projects.addProjectMember(cal, 'cal', { projectId, orgId, uid: 'mia' }));
+  await assertFails(setDoc(doc(mia, `projectMembers/${projectMemberId(projectId, 'mia')}`), {
+    projectId, orgId, uid: 'mia', role: 'manager', addedBy: 'mia', createdAt: serverTimestamp(), viaInvite: null,
+  }));
+  await assertFails(get(mia, `projects/${projectId}`));
+});
+
+test('an ordinary organization named "Personal" is not a Personal workspace: it invites members as usual', async () => {
+  const cal = asUser('cal');
+  const orgId = await orgs.createOrganization(cal, 'cal', card('cal'), 'Personal');
+  await assertSucceeds(invites.createInvite(cal, { uid: 'cal', name: 'cal' }, { org: { id: orgId, name: 'Personal', kind: 'org' }, email: 'mia@example.com' }));
+  // And it can't pretend to be one by its id.
+  await assertFails(setDoc(doc(cal, 'orgs/personal-fake'), { name: 'Personal', kind: 'org', ownerId: 'cal', createdAt: serverTimestamp() }));
 });
 
 test('anyone can start an organization, but not take over an existing one', async () => {

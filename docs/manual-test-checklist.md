@@ -35,20 +35,34 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 
 ## Projects tree (phone first)
 
-- [ ] Projects first shows only organization rows (blue), each with "N projects · M tasks". Counts match what opens underneath.
-- [ ] Tap an organization's ▸ triangle: only its projects (orange) appear, each with its task count. Tap a project's ▸: its tasks appear. A project with no tasks still opens to "No active tasks".
-- [ ] Tapping an organization **name** opens its details page; tapping a project name opens the project; tapping a task opens the task. The triangles are separate buttons (a screen reader says "Expand Alano Club, collapsed").
-- [ ] Task rows show the title, then person · status · due date. They never repeat the organization or project name.
-- [ ] **Expand all** and **Collapse all** are visible at the top (not in a menu) and work on the whole tree.
-- [ ] Open one organization and one project, close the app, reopen it: the same ones are open. Sign in as a second account on the same device: that account has its own open/closed state.
-- [ ] **Search** (magnifier): matches open their organization and project automatically. Clearing the search brings back exactly what was open before; searching never changes what is remembered.
-- [ ] **View → Include done tasks and archived projects** shows them; off by default. While on, "Showing done and archived. Hide them" appears above the tree.
-- [ ] **View → Sort by**: Organization reorders organizations, Project reorders projects inside each organization, Task / Person / Status / Due reorder tasks inside each project. Grouping is kept. "Sorted by … Reset sorting" undoes it.
-- [ ] **⋯ (More)** has New project, New organization, and Invite member only for owners/admins.
-- [ ] Desktop: a compact table (Task · Person · Status · Due) with organization and project rows; the column headings sort.
-- [ ] Org → **Organization name and short label**: "AL NO" or 11 characters is refused with a message; "ALNO" saves; clearing it saves too.
-- [ ] Dark mode: organizations light blue, projects light orange, controls green/mint.
-- [ ] Keyboard (desktop): Tab reaches triangles, names and sort headings in order; Enter/Space toggles; the focus ring is visible.
+- [ ] Tap **Projects** in the navigation: organizations (blue) are open, showing their project rows (orange); no task rows. This happens every time, even after Expand all or Collapse all on the last visit.
+- [ ] A project's ▸ shows its tasks; an organization's ▾ hides its projects. Names open details pages. Counts match.
+- [ ] Open a task, then ‹ Back: the same rows are open and the list is at the same scroll position. Same from a project page's ‹ back arrow.
+- [ ] Tap Projects in the navigation while already on Projects: back to the starting view.
+- [ ] **Expand all**, **Collapse all** and **Include done** are visible above the tree (no menu). Include done shows finished tasks; their projects never disappear when it's off.
+- [ ] **⋯ → Show archived projects** shows archived projects (with "· archived") and an "Archived ✕" chip; Include done does not show them.
+- [ ] There is no Sort by control. On desktop, the Task / Person / Status / Due headings still sort the tasks inside each project.
+- [ ] **Search**: matches open their organization and project; clearing the search restores what was open.
+- [ ] Task rows show title, then person · status · due date, never the organization or project name. Empty projects say "No active tasks".
+- [ ] Org → **Organization name and short label**: "AL NO" or 11 characters is refused with a message; "ALNO" saves.
+- [ ] Dark mode and keyboard: blue/orange names readable; Tab reaches triangles, names and headings; Enter/Space toggles.
+
+## Today and My tasks trees
+
+- [ ] Today groups overdue, due-today and follow-up tasks by organization → project. Each task appears once, with every badge that applies (e.g. "Overdue · Dec 18" and "Follow-up"). Only groups with such a task appear. Tasks start collapsed; Expand all shows them. "Nothing overdue or due today." when empty; no Add task.
+- [ ] My tasks: each tab (Open · Waiting · Delegated · Done) grouped the same way, empty groups hidden, Expand all / Collapse all. Mark done → Undo works from a row; Take it on unassigned tasks; tapping a task opens it.
+- [ ] Today and My tasks each remember their own open/closed rows after closing the app; a second account on the same device starts fresh.
+- [ ] **My tasks → +**: Organization shows **Personal (only you)** and Project **Personal tasks** (marked "(new)" the very first time). Save: the task appears under Personal → Personal tasks. Open + again: Personal again.
+- [ ] In the same form choose a shared organization with several projects: Project says "Choose a project", Add task is disabled until one is picked. With exactly one project it is picked for you.
+- [ ] Add task from inside a project shows that organization and project, read-only.
+- [ ] Two phones signed in to a brand-new account both add their first task at about the same time: Personal → Personal tasks exists once.
+
+## People by organization
+
+- [ ] People lists each of your organizations as a blue heading with its members ("Name · Role") open beneath; a triangle closes a list. Someone in two of your organizations appears under both.
+- [ ] Your Personal workspace never appears; neither does any organization you aren't in.
+- [ ] Search filters members inside each organization and hides organizations with no match.
+- [ ] Opening a member from an organization shows "In <that organization>", "Also in" labels, Message and contact actions as before.
 
 ## Compact screens and help buttons
 

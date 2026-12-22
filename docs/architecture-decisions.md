@@ -180,3 +180,17 @@ Rules that apply to everyone:
 - **Existing conversations** have no read document. That means "nothing read yet": unread if the latest message is incoming. It is the set the old badge showed (plus read-only ones), so counts barely move at release, and opening a conversation once settles it. No data migration.
 
 **Verified by** `tests/chat-contract.test.js`, the read/unread tests in `tests/chat.rules.test.js` (two users, two devices, concurrent arrivals, privacy, refused writes), `tests/release-unread.test.js`, and the two-browser UI test.
+
+## ADR-013: One task tree for Today, My tasks and Projects; Personal as the default destination (December 2026)
+
+**Context.** Projects already showed Organization → Project → Task. Today and My tasks were flat lists, so the same task looked different on each screen and long lists repeated "Project · ORG" on every row. The global Add task picked the last-used or first project, which could quietly put a private note into a shared organization.
+
+**Decision.**
+- `src/lib/board.js` builds the tree for all three screens (`onlyWithTasks` hides empty groups on Today and My tasks; `includeDone` and `includeArchived` are separate). `src/components/TaskTree.jsx` renders it. Expansion is one model everywhere: organizations open unless closed, projects closed unless opened, so every screen starts with organization and project rows and tasks hidden.
+- Today and My tasks remember their view per screen and per account in localStorage (`mh-today-*:<uid>`, `mh-mytasks-*:<uid>`). Projects and People remember theirs only for the current visit, in memory: the navigation calls `startVisit()` to start fresh; Back from a detail page finds the visit and restores it, scroll position included.
+- The Sort by menu is gone. The desktop table keeps its column headings, which sort tasks inside each project.
+- Each account's Personal workspace (`personal-<uid>`, kind `personal`) has a default project at the reserved id `personal-<uid>-tasks` ("Personal tasks"). The global Add task always starts there. `ensurePersonalTasks()` creates the workspace and project through the normal create paths when missing. Two devices doing it at once can't make two, because the ids are fixed and the rules refuse a second create; the loser confirms the winner's record on the server. The rules reserve `personal-…` project ids for that one case, so nobody can claim another account's default project id first.
+- Personal privacy no longer relies on invitations being impossible to create. The rules now refuse, from the id alone, invitations to a Personal workspace, accepting one, and any project member other than the owner.
+
+**Consequences.** Rules change (small, only stricter): deploy before merging the app. No data migration. Existing Personal projects ("My list") stay; "Personal tasks" is added the first time the global Add task saves into Personal.
+

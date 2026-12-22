@@ -213,3 +213,38 @@ Today 199 → 101 · My tasks 350 → 133 · People 225 → 65 · Messages 384 �
 
 ### Not changed
 Firestore rules, data, schema, IDs and the access model. No deploy, no merge. Still to do on real devices: OS-level large text, VoiceOver/TalkBack, the on-screen keyboard with the sticky bar, and the installed PWA.
+
+## 2026-12-22: Task trees on Today and My tasks, People by organization, Personal by default
+
+### Why
+- Projects showed Organization → Project → Task, but Today and My tasks were flat lists that repeated the project and organization on every row.
+- The global Add task used the last-used or first-listed project, so a private note could land in a shared organization.
+- Projects remembered its expansion forever, so after a Collapse all, the next visit started with nothing visible.
+
+### Changes
+- **Shared tree** (`board.js`, new `TaskTree.jsx`). Today, My tasks and Projects use one model: organizations open, projects closed, tasks hidden, then Expand all / Collapse all.
+- **Today:** one row per task, with badges for each reason (Overdue · date, Due today, Follow-up), Mark done with Undo, and only groups with a due task.
+- **My tasks:** each tab is grouped the same way, keeping Mark done, Undo and Take it.
+- **Remembered views:** Today and My tasks each keep their own view per account on the device.
+- **Projects:**
+  - It always starts from the navigation with organizations open and projects closed. Back from a project or task restores the tree and scroll position (in-memory visit, per account).
+  - "Include done" is a visible checkbox. Archived projects are a separate More-menu choice with their own chip.
+  - The Sort by menu is gone; desktop column headings still sort.
+- **People:** grouped under each shared organization (blue headings, "Name · Role" rows). Search works within groups, and Personal is never shown.
+- **Add task:** the global form starts in Personal → "Personal tasks" (reserved id `personal-<uid>-tasks`, created on first save, no duplicates). It has explicit Organization and Project fields, a stale project can't be saved, and inside a project the form shows that project read-only. "Start my private list" uses the same default project.
+- **Rules (stricter only):**
+  - no invitations to, acceptances into, or extra project members in a Personal workspace (checked from the id);
+  - the `personal-…` project ids are reserved for each owner's default project.
+
+### Tests
+- `npm test`: 110 passed (new: Today eligibility with no duplicates, My tasks tabs, tree filters and counts, per-screen and per-account views, visit memory, People grouping, Add task destinations).
+- `npm run test:rules`: 133 passed (new: concurrent Personal creation, reserved id, forged invitation into Personal, an ordinary organization named "Personal").
+- `npm run test:e2e`: 12 passed (new: Today/My tasks trees and the Personal default; Projects entry view, Back restore, Include done vs archived; People grouping).
+- `npm run build`.
+- Screenshots at 320/390/1280, light and dark, plus a 150% zoom reflow check.
+
+### Release
+Rules first (`docs/deploying-rules.md`), then merge. The new rules only refuse things the app never does, so the current app works under them. No data changes.
+
+### Not in this change
+Moving a project to another organization comes in a separate PR that builds on this one.

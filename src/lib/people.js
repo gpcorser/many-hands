@@ -29,3 +29,22 @@ export function otherSharedOrgs(person, orgById, contextOrgId) {
     .map((o) => ({ id: o.id, label: orgCompactName(o), name: orgFullName(o) }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/**
+ * People grouped by organization, for the People screen. Only shared organizations (kind 'org') the viewer
+ * belongs to appear; Personal workspaces never do. A person in several of them is listed under each, on
+ * purpose. matches(members) filters each group (search); groups left empty by a search are dropped.
+ * @param {Array} orgs        the viewer's organizations
+ * @param {Function} directoryOf orgId -> membership cards ({ uid, name, role, ... }) the viewer may read
+ * @returns {Array<{ org, members: Array, total: number }>}
+ */
+export function peopleByOrg(orgs, directoryOf, matches = (list) => list, { searching = false } = {}) {
+  return orgs
+    .filter((org) => org.kind === 'org')
+    .map((org) => {
+      const all = (directoryOf(org.id) || []).filter((m) => m.orgId === undefined || m.orgId === org.id);
+      return { org, members: matches(all), total: all.length };
+    })
+    .filter((g) => !searching || g.members.length > 0)
+    .sort((a, b) => orgCompactName(a.org).localeCompare(orgCompactName(b.org)) || a.org.name.localeCompare(b.org.name));
+}

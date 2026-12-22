@@ -1,12 +1,12 @@
 // Projects and project membership.
-import { collection, doc, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
-import { projectMemberId } from '../lib/model.js';
+import { collection, doc, getDocFromServer, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import { PERSONAL_TASKS_NAME, personalOrgId, personalTasksProjectId, projectMemberId } from '../lib/model.js';
+import { createPersonalWorkspace } from './orgs.js';
 import { newId, requireOnline, watch, watchDoc } from './common.js';
 
 /** Starts a project in an organization. The creator becomes its manager. Returns the project id. */
-export async function createProject(db, uid, orgId, { name, description = '', dueDate = null }) {
+export async function createProject(db, uid, orgId, { name, description = '', dueDate = null, projectId = newId(db, 'projects') }) {
   requireOnline();
-  const projectId = newId(db, 'projects');
   const batch = writeBatch(db);
   batch.set(doc(db, 'projects', projectId), {
     orgId,
@@ -71,3 +71,42 @@ export const watchProjectRoster = (db, orgId, projectId, onRows, onError) => wat
 export const watchOrgProjects = (db, orgId, onRows, onError) => watch(orgProjectsQuery(db, orgId), onRows, onError);
 export const watchOrgProjectMembers = (db, orgId, onRows, onError) => watch(orgProjectMembersQuery(db, orgId), onRows, onError);
 export const watchProject = (db, projectId, onRow, onError) => watchDoc(doc(db, 'projects', projectId), onRow, onError);
+
+// Did a create fail only because another device (or tab) created the same record first? Reads go to
+// the server: a cached "missing" answer would hide the other device's write.
+async function existsOnServer(ref) {
+  try {
+    return (await getDocFromServer(ref)).exists();
+  } catch {
+    return false; // Unreadable means it isn't ours to use.
+  }
+}
+
+/**
+ * Makes sure the signed-in account has its private Personal workspace and that workspace's default
+ * project, creating whichever is missing through the normal create flow. Safe to run on two devices at
+ * once: both records have fixed ids, the rules refuse a second create, and the loser checks the
+ * winner's record exists instead of making another. Never touches any shared organization.
+ * @param {{ org: boolean, project: boolean }} have what the data layer already shows
+ * @returns {Promise<{ orgId: string, projectId: string }>}
+ */
+export async function ensurePersonalTasks(db, uid, card, have = { org: false, project: false }) {
+  requireOnline();
+  const orgId = personalOrgId(uid);
+  const projectId = personalTasksProjectId(uid);
+  if (!have.org) {
+    try {
+      await createPersonalWorkspace(db, uid, card);
+    } catch (e) {
+      if (!(await existsOnServer(doc(db, 'orgs', orgId)))) throw e;
+    }
+  }
+  if (!have.project) {
+    try {
+      await createProject(db, uid, orgId, { name: PERSONAL_TASKS_NAME, projectId });
+    } catch (e) {
+      if (!(await existsOnServer(doc(db, 'projects', projectId)))) throw e;
+    }
+  }
+  return { orgId, projectId };
+}

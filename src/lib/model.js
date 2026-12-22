@@ -22,6 +22,13 @@ export const orgMemberId = (orgId, uid) => `${orgId}_${uid}`;
 export const projectMemberId = (projectId, uid) => `${projectId}_${uid}`;
 export const personalOrgId = (uid) => `personal-${uid}`;
 export const isPersonalOrgId = (orgId) => typeof orgId === 'string' && orgId.startsWith('personal-');
+// The private Personal workspace is recognized by its data, never by its name: kind 'personal', owned by
+// this account, at the id reserved for it. An ordinary organization called "Personal" is not one.
+export const isMyPersonalOrg = (org, uid) => Boolean(org && uid && org.kind === 'personal' && org.ownerId === uid && org.id === personalOrgId(uid));
+// Each Personal workspace has one default project, at a reserved id, where the global Add task puts
+// tasks unless another project is chosen. A fixed id means two devices creating it at once can't make two.
+export const personalTasksProjectId = (uid) => `${personalOrgId(uid)}-tasks`;
+export const PERSONAL_TASKS_NAME = 'Personal tasks';
 export const ORG_ID_PATTERN = /^[A-Za-z0-9-]{3,64}$/;
 
 // Organization short label ("ALNO"): optional, one word of 1-10 letters or digits. A display value

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { byPriorityThenDue, myTasks, personView, todayBuckets } from '../src/lib/today.js';
+import { byPriorityThenDue, myTaskLists, myTasks, personView, todayBuckets, todayItems } from '../src/lib/today.js';
 
 // Synthetic people: "me", "sam" and "lee". Today is 2026-03-10.
 const now = new Date(2026, 2, 10, 9, 0);
@@ -66,4 +66,43 @@ test('person view separates who assigned what to whom', () => {
   assert.deepEqual(ids(v.theyAssignedMe), ['sam gave me']);
   assert.deepEqual(ids(v.waiting), ['sam gave me']);
   assert.ok(!ids(v.recent).includes('lee gave me'));
+});
+
+test('today list: each eligible task once, with every reason that applies, most urgent first', () => {
+  const tasks = [
+    task({ title: 'check on sam', assigneeId: 'sam', assignedBy: 'me', followUpDate: '2026-03-09' }),
+    task({ title: 'today', assigneeId: 'me', dueDate: '2026-03-10' }),
+    task({ title: 'late + followup', assigneeId: 'me', dueDate: '2026-03-02', followUpDate: '2026-03-05' }),
+    task({ title: 'today + followup today', assigneeId: 'me', dueDate: '2026-03-10', followUpDate: '2026-03-10' }),
+    task({ title: 'later', assigneeId: 'me', dueDate: '2026-03-20' }),
+    task({ title: 'nodate', assigneeId: 'me' }),
+    task({ title: 'done late', assigneeId: 'me', dueDate: '2026-03-01', status: 'done' }),
+    task({ title: 'free today', assigneeId: null, createdBy: 'sam', dueDate: '2026-03-10' }),
+    task({ title: 'sam due today', assigneeId: 'sam', assignedBy: 'sam', createdBy: 'sam', dueDate: '2026-03-10' }),
+    task({ title: 'future followup', assigneeId: 'sam', assignedBy: 'me', followUpDate: '2026-03-11' }),
+  ];
+  const items = todayItems(tasks, 'me', { now });
+  assert.deepEqual(items.map((i) => i.task.title), ['late + followup', 'today', 'today + followup today', 'check on sam']);
+  assert.deepEqual(items.map((i) => i.reasons), [['overdue', 'followup'], ['due'], ['due', 'followup'], ['followup']]);
+  assert.equal(new Set(items.map((i) => i.task.id)).size, items.length, 'no task twice');
+  // Same eligibility as the bucketed version.
+  const b = todayBuckets(tasks, 'me', { now });
+  assert.deepEqual(new Set(items.map((i) => i.task.id)), new Set([...b.overdue, ...b.dueToday, ...b.followUps].map((t) => t.id)));
+});
+
+test('my tasks tabs keep their filters', () => {
+  const tasks = [
+    task({ title: 'mine', assigneeId: 'me' }),
+    task({ title: 'mine waiting', assigneeId: 'me', status: 'waiting' }),
+    task({ title: 'gave sam', assigneeId: 'sam', assignedBy: 'me' }),
+    task({ title: 'gave sam waiting', assigneeId: 'sam', assignedBy: 'me', status: 'waiting' }),
+    task({ title: 'gave sam done', assigneeId: 'sam', assignedBy: 'me', status: 'done' }),
+    task({ title: 'mine done', assigneeId: 'me', status: 'done' }),
+    task({ title: 'lee own', assigneeId: 'lee', assignedBy: 'lee', createdBy: 'lee', status: 'waiting' }),
+  ];
+  const l = myTaskLists(tasks, 'me');
+  assert.deepEqual(ids(l.open).sort(), ['mine', 'mine waiting']);
+  assert.deepEqual(ids(l.waiting).sort(), ['gave sam waiting', 'mine waiting']);
+  assert.deepEqual(ids(l.delegated).sort(), ['gave sam', 'gave sam waiting']);
+  assert.deepEqual(ids(l.done), ['mine done']);
 });

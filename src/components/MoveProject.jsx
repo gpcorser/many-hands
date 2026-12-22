@@ -187,7 +187,7 @@ export function FinishMove({ project }) {
     <div className="note-box stack-sm" role="note" aria-label="Project move not finished">
       <p>
         This project is still moving from <OrgName>{source ? orgFullName(source) : 'its old organization'}</OrgName>{' '}
-        (started by {nameOf(project.moveBy)}). Some tasks or comments may not show here yet.
+        (started by {project.moveBy === uid ? 'you' : nameOf(project.moveBy)}). Some tasks or comments may not show here yet.
       </p>
       {canFinish ? (
         <>

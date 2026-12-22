@@ -666,7 +666,7 @@ test('an owner of both organizations moves a whole project in the app, with a pr
     return dest;
   }, { projectId, to });
   const banner = page.getByRole('note', { name: 'Project move not finished' });
-  await expect(banner).toContainText('This project is still moving from Personal (only you) (started by You)');
+  await expect(banner).toContainText('This project is still moving from Personal (only you) (started by you)');
   await expect(page.locator('.page-bar')).not.toContainText('Personal'); // already in the destination
   if (info.project.name === 'phone') await page.screenshot({ path: 'test-results/move-finish-phone.png', fullPage: true });
   await banner.getByRole('button', { name: 'Finish moving' }).click();

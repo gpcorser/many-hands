@@ -393,7 +393,15 @@ service cloud.firestore {
         && !('moveFrom' in incoming()) && !('moveBy' in incoming())
         && changedOnly(['moveFrom', 'moveBy', 'updatedAt'])
         && incoming().updatedAt == request.time
-        && isOrgAdmin(existing().orgId);
+        && isOrgAdmin(existing().orgId)
+        && isOrgAdmin(existing().moveFrom);
+    }
+    // A record is "settled" when it is in the same organization as its project. While a project is moving,
+    // records not yet moved are not settled: they can't be created, edited or deleted (only moved), so
+    // nobody in the source can change what the mover previewed, and nothing reaches the destination
+    // except by following the project.
+    function settled(projectId, orgId) {
+      return projectDoc(projectId).orgId == orgId;
     }
     // A record that belongs to a project may change its orgId only to where that project now is,
     // and only by an owner/admin of that organization.
@@ -473,6 +481,7 @@ service cloud.firestore {
 
       // Role changes only by a manager or org owner/admin. A contributor can't promote themselves.
       allow update: if (canManageProject(existing().orgId, existing().projectId)
+          && settled(existing().projectId, existing().orgId)
           && changedOnly(['role'])
           && incoming().role in ['manager', 'contributor'])
         // A moved project's members come along only if they are in the destination organization
@@ -484,7 +493,7 @@ service cloud.firestore {
 
       allow delete: if active() && (
         existing().uid == uid()
-        || canManageProject(existing().orgId, existing().projectId)
+        || (canManageProject(existing().orgId, existing().projectId) && settled(existing().projectId, existing().orgId))
         // Left behind by a move: an owner/admin of the project's new organization removes it.
         || (projectDoc(existing().projectId).orgId != existing().orgId
           && isOrgAdmin(projectDoc(existing().projectId).orgId))
@@ -557,6 +566,7 @@ service cloud.firestore {
         && incoming().assignedBy == (incoming().assigneeId == null ? null : uid());
 
       allow update: if taskFollowsMove() || (isProjectMember(existing().orgId, existing().projectId)
+        && settled(existing().projectId, existing().orgId)
         && validTask()
         && taskIdentityUnchanged()
         && assignmentRecorded()
@@ -582,10 +592,11 @@ service cloud.firestore {
               && changedOnly(contentFields()))
         ));
 
-      allow delete: if isProjectManager(existing().orgId, existing().projectId)
+      allow delete: if settled(existing().projectId, existing().orgId) && (
+        isProjectManager(existing().orgId, existing().projectId)
         || (isProjectMember(existing().orgId, existing().projectId)
             && existing().createdBy == uid()
-            && (existing().assigneeId == null || existing().assigneeId == uid()));
+            && (existing().assigneeId == null || existing().assigneeId == uid())));
     }
 
     // ---- comments/{id} ---- Carry the task's project so they can be checked without extra reads.
@@ -599,24 +610,28 @@ service cloud.firestore {
     match /comments/{commentId} {
       allow read: if canReadOrg(resource.data.orgId);
       allow create: if isProjectMember(incoming().orgId, incoming().projectId)
+        && settled(incoming().projectId, incoming().orgId)
         && hasExactly(['taskId', 'projectId', 'orgId', 'authorId', 'text', 'createdAt'])
         && belongsToTask(incoming())
         && incoming().authorId == uid()
         && isText(incoming().text, 1, 2000)
         && createdNow();
       allow update: if (isProjectMember(existing().orgId, existing().projectId)
+          && settled(existing().projectId, existing().orgId)
           && existing().authorId == uid()
           && changedOnly(['text'])
           && isText(incoming().text, 1, 2000))
         || (changedOnly(['orgId']) && followsProject(existing().projectId));
-      allow delete: if (isProjectMember(existing().orgId, existing().projectId) && existing().authorId == uid())
-        || isProjectManager(existing().orgId, existing().projectId);
+      allow delete: if settled(existing().projectId, existing().orgId) && (
+        (isProjectMember(existing().orgId, existing().projectId) && existing().authorId == uid())
+        || isProjectManager(existing().orgId, existing().projectId));
     }
 
     // ---- activity/{id} ---- Timestamped history of a task. Append-only.
     match /activity/{activityId} {
       allow read: if canReadOrg(resource.data.orgId);
       allow create: if isProjectMember(incoming().orgId, incoming().projectId)
+        && settled(incoming().projectId, incoming().orgId)
         && hasExactly(['taskId', 'projectId', 'orgId', 'actorId', 'type', 'text', 'createdAt'])
         && belongsToTask(incoming())
         && incoming().actorId == uid()

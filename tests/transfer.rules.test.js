@@ -13,7 +13,7 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { Timestamp, collection, serverTimestamp, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { Timestamp, collection, deleteDoc, deleteField, serverTimestamp, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
 import * as transfer from '../src/services/transfer.js';
 import * as projects from '../src/services/projects.js';
 import * as tasks from '../src/services/tasks.js';
@@ -56,7 +56,7 @@ before(async () => {
   env = await initializeTestEnvironment({ projectId: 'demo-many-hands', firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
 });
 after(async () => env.cleanup());
-beforeEach(async () => {
+async function reset() {
   await env.clearFirestore();
   const docs = [
     ['orgs/alano', { name: 'Alano Club', kind: 'org', ownerId: 'george', createdAt: when }],
@@ -81,7 +81,8 @@ beforeEach(async () => {
   ];
   for (const uid of ['george', 'ann', 'mia', 'cal', 'sam', 'dee', 'xena', 'newbie']) docs.push([`members/${uid}`, { ...card(uid), createdAt: when }]);
   await seed(docs);
-});
+}
+beforeEach(reset);
 
 const MEET = { projectId: 'meet', from: 'alano', to: 'hoa' };
 const ALL = { unassign: true, removeMembers: true };
@@ -212,10 +213,13 @@ test('one move at a time, and work done while a move is under way is carried alo
   ]);
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1, 'exactly one move starts');
   const to = (await raw((db) => getDoc(doc(db, 'projects/meet')))).data().orgId;
-  // While it runs: a source member still on the project comments on a task that hasn't moved yet...
-  await assertSucceeds(tasks.addComment(asUser('cal'), 'cal', { id: 'calTask', orgId: 'alano', projectId: 'meet' }, 'On my way'));
+  // While it runs, records not yet moved are read-only: nobody in the source can change what was previewed...
+  await assertFails(tasks.addComment(asUser('cal'), 'cal', { id: 'calTask', orgId: 'alano', projectId: 'meet' }, 'On my way'));
   // ...and new tasks can only be created where the project now is.
   await assertFails(tasks.createTask(asUser('mia'), 'mia', { orgId: 'alano', projectId: 'meet', title: 'Late' }));
+  // A record that still lands in the source somehow (an old client, a write that raced the start) is
+  // picked up by the next pass.
+  await seed([['comments/late', { taskId: 'calTask', projectId: 'meet', orgId: 'alano', authorId: 'cal', text: 'Late note', createdAt: when }]]);
   await assert.rejects(transfer.startMove(asUser('george'), 'george', { ...MEET, from: to, to: 'alano' }), { code: 'app/move-in-progress' });
   // ...and the rules refuse a second move until the first finishes, whatever the client does.
   await assertFails(updateDoc(doc(asUser('george'), 'projects/meet'), { orgId: 'alano', moveFrom: to, moveBy: 'george', updatedAt: serverTimestamp() }));
@@ -287,4 +291,163 @@ test('a project larger than one batch moves completely', async () => {
     assert.equal((await rows(db, 'comments', 'orgId', 'hoa')).length, 261);
     assert.equal((await rows(db, 'comments', 'orgId', 'alano')).length, 0);
   });
+});
+
+// ------------------------------------------------------------------ every intermediate state
+// The move is stopped before each of its commits in turn (batches of 2, then clearing the marker), and
+// at each stop the access matrix below is checked against where every record actually is.
+
+const COLLECTIONS = ['projectMembers', 'tasks', 'comments', 'activity'];
+async function where_() {
+  return raw(async (db) => {
+    const out = {};
+    for (const name of COLLECTIONS) {
+      for (const r of await rows(db, name, 'projectId', 'meet')) out[`${name}/${r.id}`] = r.orgId;
+    }
+    out['projects/meet'] = (await getDoc(doc(db, 'projects/meet'))).data().orgId;
+    return out;
+  });
+}
+const stopAt = (k) => (step) => { if (step === k) throw Object.assign(new Error(`stopped before step ${k}`), { code: 'test/stop' }); };
+const touch = (patch = {}) => ({ status: 'doing', updatedAt: serverTimestamp(), ...patch });
+
+async function checkInterruptedState(label) {
+  const at = await where_();
+  const marker = await raw(async (db) => (await getDoc(doc(db, 'projects/meet'))).data());
+  assert.equal(marker.orgId, 'hoa', `${label}: the project is in the destination`);
+  assert.equal(marker.moveFrom, 'alano', `${label}: still marked as moving`);
+  for (const [p, orgId] of Object.entries(at)) assert.ok(orgId === 'alano' || orgId === 'hoa', `${label}: ${p} is in one of the two organizations`);
+
+  // Reads: each record is readable exactly by the members of the organization it is in right now.
+  for (const [p, orgId] of Object.entries(at)) {
+    if (p.startsWith('projectMembers/')) continue; // a member may always read their own entry; checked below
+    const check = (ok) => (ok ? assertSucceeds : assertFails);
+    await check(orgId === 'hoa')(getDoc(doc(asUser('xena'), p)));   // destination only
+    await check(orgId === 'alano')(getDoc(doc(asUser('dee'), p)));  // source only (not yet moved = as before)
+    await assertSucceeds(getDoc(doc(asUser('sam'), p)));           // in both
+    await assertFails(getDoc(doc(asUser('newbie'), p)));            // in neither
+  }
+  for (const who of ['dee', 'cal', 'mia', 'ann', 'newbie']) await assertFails(getDoc(doc(asUser(who), 'projects/meet')));
+  await assertSucceeds(getDoc(doc(asUser('xena'), 'projects/meet')));
+  // Queries only ever return what that organization may see.
+  const moved = Object.entries(at).filter(([p, o]) => p.startsWith('tasks/') && o === 'hoa').map(([p]) => p.slice(6)).sort();
+  const xenaSees = (await getDocs(tasks.projectTasksQuery(asUser('xena'), 'hoa', 'meet'))).docs.map((d) => d.id).sort();
+  assert.deepEqual(xenaSees, moved, `${label}: the destination sees exactly the moved tasks`);
+  await assertFails(getDocs(tasks.projectTasksQuery(asUser('xena'), 'alano', 'meet')));
+
+  // Writes on records not yet moved: nobody can change them (only the move can).
+  for (const [who, id] of [['cal', 'calTask'], ['mia', 'openTask'], ['george', 'openTask'], ['sam', 'samTask']]) {
+    if (at[`tasks/${id}`] === 'alano') await assertFails(updateDoc(doc(asUser(who), `tasks/${id}`), touch()));
+  }
+  for (const id of ['openTask', 'calTask']) {
+    if (at[`tasks/${id}`] === 'alano') await assertFails(deleteDoc(doc(asUser('mia'), `tasks/${id}`)));
+  }
+  const samEntry = `projectMembers/${projectMemberId('meet', 'sam')}`;
+  if (at[samEntry] === 'alano') {
+    await assertFails(updateDoc(doc(asUser('ann'), samEntry), { role: 'manager' })); // source admin can't promote on the way out
+    await assertFails(updateDoc(doc(asUser('george'), samEntry), { role: 'manager' }));
+  }
+  // Moved records: only destination members on the project work on them.
+  if (at['tasks/samTask'] === 'hoa') await assertSucceeds(updateDoc(doc(asUser('sam'), 'tasks/samTask'), touch()));
+  if (at['tasks/calTask'] === 'hoa') await assertFails(updateDoc(doc(asUser('cal'), 'tasks/calTask'), touch()));
+  // Comments must match where their task is now, and their author must be there too.
+  for (const orgId of ['alano', 'hoa']) {
+    await assertFails(tasks.addComment(asUser('cal'), 'cal', { id: 'calTask', orgId, projectId: 'meet' }, 'Hello'));
+    const fits = at['tasks/samTask'] === orgId && orgId === 'hoa';
+    await (fits ? assertSucceeds : assertFails)(tasks.addComment(asUser('sam'), 'sam', { id: 'samTask', orgId, projectId: 'meet' }, 'Hello'));
+  }
+  // New tasks: only in the destination, only by someone there and on the project.
+  await assertSucceeds(tasks.createTask(asUser('sam'), 'sam', { orgId: 'hoa', projectId: 'meet', title: `During ${label}` }));
+  await assertFails(tasks.createTask(asUser('sam'), 'sam', { orgId: 'alano', projectId: 'meet', title: 'Source' }));
+  await assertFails(tasks.createTask(asUser('mia'), 'mia', { orgId: 'alano', projectId: 'meet', title: 'Source' }));
+  await assertFails(tasks.createTask(asUser('mia'), 'mia', { orgId: 'gala', projectId: 'meet', title: 'Mismatched' }));
+  await assertFails(tasks.createTask(asUser('xena'), 'xena', { orgId: 'hoa', projectId: 'meet', title: 'Not on it' }));
+  // Nobody but an owner/admin of both can declare the move finished.
+  for (const who of ['xena', 'ann', 'sam']) {
+    await assertFails(updateDoc(doc(asUser(who), 'projects/meet'), { moveFrom: deleteField(), moveBy: deleteField(), updatedAt: serverTimestamp() }));
+  }
+}
+
+test('every intermediate state of a move: who can read and write what, then the move finishes', async () => {
+  // How many commits an uninterrupted move makes with batches of 2.
+  let steps = 0;
+  await transfer.startMove(asUser('george'), 'george', MEET);
+  await transfer.finishMove(asUser('george'), 'george', { ...MEET, ...ALL, batchSize: 2, beforeStep: () => { steps += 1; } });
+  assert.ok(steps >= 6, `several batches, then the marker (${steps})`);
+
+  for (let k = 0; k < steps; k += 1) {
+    await reset();
+    const before = await where_();
+    await transfer.startMove(asUser('george'), 'george', MEET);
+    await assert.rejects(
+      transfer.finishMove(asUser('george'), 'george', { ...MEET, ...ALL, batchSize: 2, beforeStep: stopAt(k) }),
+      { code: 'test/stop' },
+    );
+    await checkInterruptedState(`stopped before step ${k}`);
+    // Resume ("Finish moving"): everything that existed, plus what was added on the way, ends up in the destination.
+    await transfer.finishMove(asUser('george'), 'george', { ...MEET, ...ALL, batchSize: 2 });
+    const after = await where_();
+    const p = await raw(async (db) => (await getDoc(doc(db, 'projects/meet'))).data());
+    assert.ok(!('moveFrom' in p), `step ${k}: marker cleared`);
+    assert.ok(Object.values(after).every((o) => o === 'hoa'), `step ${k}: nothing left in the source`);
+    for (const key of Object.keys(before)) {
+      const removedByChoice = key === `projectMembers/${projectMemberId('meet', 'mia')}` || key === `projectMembers/${projectMemberId('meet', 'cal')}`;
+      assert.ok(removedByChoice ? !(key in after) : key in after, `step ${k}: ${key} ${removedByChoice ? 'removed as chosen' : 'kept'}`);
+    }
+    assert.ok(Object.keys(after).some((key) => key.startsWith('tasks/') && !(key in before)), `step ${k}: the task added on the way is there`);
+  }
+});
+
+test('removed admins and other accounts cannot continue a move; another owner/admin of both can', async () => {
+  await transfer.startMove(asUser('george'), 'george', MEET);
+  await assert.rejects(transfer.finishMove(asUser('george'), 'george', { ...MEET, ...ALL, batchSize: 2, beforeStep: stopAt(2) }), { code: 'test/stop' });
+  const frozen = await where_();
+  const unchanged = async (label) => assert.deepEqual(await where_(), frozen, `${label}: nothing changed`);
+
+  // Neither side alone, nor a member of both, nor a project manager, can push records across.
+  for (const who of ['ann', 'xena', 'sam', 'mia', 'cal', 'newbie']) {
+    await assert.rejects(transfer.finishMove(asUser(who), who, { ...MEET, ...ALL }));
+    await unchanged(who);
+  }
+  // George loses his admin role in the destination half way: he can't continue either.
+  await raw((db) => updateDoc(doc(db, `orgMembers/${orgMemberId('hoa', 'george')}`), { role: 'member' }));
+  await assert.rejects(transfer.finishMove(asUser('george'), 'george', { ...MEET, ...ALL }));
+  await unchanged('george, no longer an admin of the destination');
+  await assertFails(updateDoc(doc(asUser('george'), 'projects/meet'), { moveFrom: deleteField(), moveBy: deleteField(), updatedAt: serverTimestamp() }));
+  // ...or is removed from the source altogether.
+  await raw((db) => updateDoc(doc(db, `orgMembers/${orgMemberId('hoa', 'george')}`), { role: 'admin' }));
+  await raw((db) => deleteDoc(doc(db, `orgMembers/${orgMemberId('alano', 'george')}`)));
+  await assert.rejects(transfer.finishMove(asUser('george'), 'george', { ...MEET, ...ALL }));
+  await unchanged('george, no longer in the source');
+  // Records stay where they were in the meantime (readable by the source as before; nothing new exposed).
+  await checkInterruptedState('stuck with no admin of both');
+  // Recovery: someone who is an owner/admin of both organizations finishes it.
+  await raw((db) => setDoc(doc(db, `orgMembers/${orgMemberId('hoa', 'ann')}`), member('hoa', 'ann', 'admin')[1]));
+  await transfer.finishMove(asUser('ann'), 'ann', { ...MEET, ...ALL });
+  const after = await where_();
+  assert.ok(Object.values(after).every((o) => o === 'hoa'));
+  assert.ok(!('moveFrom' in (await raw(async (db) => (await getDoc(doc(db, 'projects/meet'))).data()))));
+});
+
+test('tasks created and edited in the destination while batches run are kept, and nothing is left behind', async () => {
+  await transfer.startMove(asUser('george'), 'george', MEET);
+  const sam = asUser('sam');
+  const creates = []; // run in parallel with the batches, not awaited between them
+  const edits = [];   // samTask edited between every two batches
+  await transfer.finishMove(asUser('george'), 'george', {
+    ...MEET, ...ALL, batchSize: 1,
+    beforeStep: async (step) => {
+      creates.push(tasks.createTask(sam, 'sam', { orgId: 'hoa', projectId: 'meet', title: `Concurrent ${step}` }));
+      const at = (await raw(async (db) => (await getDoc(doc(db, 'tasks/samTask'))).data())).orgId;
+      edits.push([at, await updateDoc(doc(sam, 'tasks/samTask'), touch()).then(() => 'edited', () => 'refused')]);
+    },
+  });
+  const created = await Promise.allSettled(creates);
+  assert.ok(created.every((r) => r.status === 'fulfilled'), 'every create in the destination succeeded');
+  assert.ok(edits.every(([at, outcome]) => (at === 'hoa' ? outcome === 'edited' : outcome === 'refused')),
+    `samTask was read-only until it moved, then editable: ${JSON.stringify(edits)}`);
+  assert.ok(edits.some(([at]) => at === 'alano') && edits.some(([at]) => at === 'hoa'));
+  const after = await where_();
+  assert.ok(Object.values(after).every((o) => o === 'hoa'), 'nothing left in the source');
+  assert.equal(Object.keys(after).filter((k) => k.startsWith('tasks/')).length, 3 + created.length, 'every task kept');
 });

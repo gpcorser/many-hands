@@ -61,7 +61,7 @@ export async function startMove(db, uid, { projectId, from, to }) {
  * read, or a request over the rules' per-request lookup limit) is retried in halves; single writes that
  * are still refused are left for the next pass, which re-reads them.
  */
-async function commitAll(db, ops, onDone) {
+async function commitAll(db, ops, onDone, { batchSize, beforeStep }) {
   let refused = 0;
   const run = async (list) => {
     const batch = writeBatch(db);
@@ -77,7 +77,10 @@ async function commitAll(db, ops, onDone) {
       await run(list.slice(half));
     }
   };
-  for (const part of chunk(ops, 200)) await run(part);
+  for (const part of chunk(ops, batchSize)) {
+    await beforeStep();
+    await run(part);
+  }
   return refused;
 }
 
@@ -85,10 +88,16 @@ async function commitAll(db, ops, onDone) {
  * Step 2, and the recovery for an interrupted move. unassign / removeMembers are the person's explicit
  * choices for assignees and project members who aren't in the destination; without them nothing that
  * would need them is written. onProgress({ done, total }).
+ * batchSize and beforeStep(step) exist for tests: beforeStep runs before every commit (each batch, then
+ * clearing the marker), and throwing from it stops the move there, like an app closed half way.
  */
-export async function finishMove(db, uid, { projectId, from, to, unassign = false, removeMembers = false, onProgress = () => {} }) {
+export async function finishMove(db, uid, {
+  projectId, from, to, unassign = false, removeMembers = false, onProgress = () => {}, batchSize = 200, beforeStep: hook = () => {},
+}) {
   requireOnline();
   let done = 0;
+  let step = 0;
+  const beforeStep = async () => { await hook(step); step += 1; };
   for (let pass = 0; pass < 6; pass += 1) {
     const destIds = new Set((await getDocs(query(collection(db, 'orgMembers'), where('orgId', '==', to)))).docs.map((d) => d.data().uid));
     // Into a Personal workspace, only its owner comes along.
@@ -115,6 +124,7 @@ export async function finishMove(db, uid, { projectId, from, to, unassign = fals
     for (const d of [...comments.docs, ...history.docs]) ops.push((b) => b.update(d.ref, { orgId: to }));
     for (const d of invites) ops.push((b) => b.update(d.ref, { status: 'revoked' }));
     if (!ops.length) {
+      await beforeStep();
       const batch = writeBatch(db);
       batch.update(doc(db, 'projects', projectId), { moveFrom: deleteField(), moveBy: deleteField(), updatedAt: serverTimestamp() });
       await batch.commit();
@@ -122,7 +132,7 @@ export async function finishMove(db, uid, { projectId, from, to, unassign = fals
     }
     const total = done + ops.length;
     onProgress({ done, total });
-    await commitAll(db, ops, (n) => { done += n; onProgress({ done, total }); });
+    await commitAll(db, ops, (n) => { done += n; onProgress({ done, total }); }, { batchSize, beforeStep });
   }
   throw fail('app/move-incomplete', 'Some records could not be moved. The project is marked as still moving; try "Finish moving" again.');
 }

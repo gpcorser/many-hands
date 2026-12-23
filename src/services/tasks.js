@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { ACTIVITY_MAX, TASK_STATUS } from '../lib/model.js';
 import { plainInstant, statusChangeText, statusUndoText, undoProblem } from '../lib/status.js';
+import { assertValidEdit, assertValidTask } from '../lib/taskInput.js';
 import { newId, requireOnline, watch } from './common.js';
 
 const clip = (text = '', max = ACTIVITY_MAX) => String(text).trim().slice(0, max);
@@ -32,6 +33,8 @@ function addActivity(db, batch, uid, task, type, text = '') {
 /**
  * Creates a task. Only the title is required; the project decides who can see it.
  * Contributors may leave it unassigned or take it themselves; managers may assign any project member.
+ * Bad content (a title over 120 characters, a date not written YYYY-MM-DD, ...) fails with app/invalid-task
+ * naming the problem, before anything is written; who may create or assign is still decided by the rules.
  */
 export async function createTask(db, uid, {
   orgId, projectId, title, description = '', priority = 'normal',
@@ -42,8 +45,8 @@ export async function createTask(db, uid, {
   const task = {
     orgId,
     projectId,
-    title: title.trim(),
-    description: description.trim(),
+    title: String(title ?? '').trim(),
+    description: String(description ?? '').trim(),
     status,
     priority,
     assigneeId: assigneeId || null,
@@ -54,6 +57,7 @@ export async function createTask(db, uid, {
     dueDate: dueDate || null,
     followUpDate: followUpDate || null,
   };
+  assertValidTask(task);
   const batch = writeBatch(db);
   batch.set(doc(db, 'tasks', id), task);
   addActivity(db, batch, uid, { id, orgId, projectId }, 'created', task.title);
@@ -70,10 +74,15 @@ async function update(db, uid, task, patch, activity) {
   await batch.commit();
 }
 
-/** Edits title, description, priority and dates. Status has its own control (setStatus). */
-export function editTask(db, uid, task, patch) {
+/**
+ * Edits title, description, priority and dates (any subset). Status has its own control (setStatus).
+ * Checked like the rules check it: the task with the patch applied, so bad content fails with
+ * app/invalid-task before anything is written.
+ */
+export async function editTask(db, uid, task, patch) {
   const allowed = ['title', 'description', 'priority', 'dueDate', 'followUpDate'];
   const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
+  assertValidEdit(task, clean);
   return update(db, uid, task, clean, { type: 'edited', text: 'Edited the details' });
 }
 

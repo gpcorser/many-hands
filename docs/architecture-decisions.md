@@ -250,3 +250,18 @@ Rules that apply to everyone:
 
 **Consequences.** No schema, rules or data change. Scaling is unchanged: every organization's tasks are still loaded by one listener each (as before), so a very large organization costs the same reads in either display. Tight display only reduces what is drawn.
 
+## ADR-016: Project short labels; profile photos in Cloud Storage, one copy per organization (December 2026)
+
+**Context.** Tight display's Proj column needed something shorter than a project name. People asked for profile photos. Who may see a person (their directory card) is decided per organization in Firestore rules, and the Firebase project had no Storage bucket. New buckets now need the Blaze plan.
+
+**Decision.**
+- `projects.shortLabel` is optional and uses the organization label's format and validator (`validShortLabel()`). It is a display value only: not unique, not an identifier, no backfill. Empty input removes the field rather than storing `""`.
+- Photos go in **Cloud Storage**, never in Firestore or Git. Firestore holds only a `photo` version number (milliseconds) on the private profile and on each of the person's directory cards. That tells screens a photo exists and busts caches when it changes. Only the person can set it (rules), and only as a positive integer.
+- **One copy per organization** (`avatars/orgs/{orgId}/{uid}/photo.jpg`) plus the owner's own copy (`avatars/users/{uid}/photo.jpg`). Storage rules can check membership of one named organization with `firestore.exists()`, but can't ask "do these two people share any organization". A per-organization copy makes the read rule exactly "both of us are in this organization", which matches who can read the directory card. The cost is one ~30 KB file per organization per person.
+- Images are cropped, resized to 256×256 and re-encoded as JPEG **on the device**. This drops location and other metadata, keeps uploads small, and lets the rules enforce `image/jpeg` at 300 KB or less.
+- The app copies the photo into organizations joined later (read the own copy, write the organization's copy, then mark the card). This needs bucket CORS for `GET` from the app's origin in production.
+- Every failure falls back to initials: a missing bucket, refused rules, a broken link or an offline device. Saving uploads first and records the version only after every upload succeeds, so a failed save leaves the previous photo in place.
+
+**Alternatives considered.** Base64 in Firestore was rejected: it bloats every directory listener and the user asked for no blobs in Firestore. A single public copy with an unguessable name was rejected because it is visible to anyone with the link and doesn't follow organization membership. A Cloud Function to fan out copies was rejected because it needs a backend and billing beyond Storage, and the client can do it under the rules.
+
+**Consequences.** Production needs Blaze, a bucket in a free-tier US region, the Storage service agent's permission to read Firestore, `storage.rules`, and CORS (`docs/avatar-storage.md`). None of this is done. Download links are bearer links: a copied link keeps working until the photo is replaced or removed, and a former organization's copy stays until the person next saves or removes their photo. Seeing a photo costs one metadata read and two Firestore reads in the rules, once per version per visit.

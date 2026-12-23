@@ -1144,15 +1144,17 @@ select.ent-org option, select.ent-project option { color: var(--ink); font-weigh
 /* ===================== Interface revision: navigation, dates, filters, Tight display ===================== */
 /* Screens with their own address (task details, Edit profile) open as non-modal "page panels": the bottom
    navigation stays visible and usable above them, so Back and the tabs always work. */
-.modal-page { position: fixed; inset: 0 0 auto 0; z-index: 15; height: calc(100dvh - var(--nav-h) - env(safe-area-inset-bottom)); box-shadow: none; }
+/* Full height under the (translucent) navigation, like a normal page, so nothing behind shows through the
+   gap when the bar is shorter than --nav-h; the bottom padding keeps the last control above the bar. */
+.modal-page { position: fixed; inset: 0; z-index: 15; height: 100dvh; padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); box-shadow: none; }
 html.has-page-panel { overflow: hidden; }
 @media (max-width: 899px) {
   /* While the keyboard is up the navigation steps aside (see above); the panel takes the room. */
-  body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .modal-page { height: 100dvh; }
+  body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .modal-page { padding-bottom: 0; }
 }
 @media (min-width: 900px) {
-  .modal-page.modal-panel { inset: 0 0 0 auto; height: 100dvh; box-shadow: var(--shadow-side); }
-  .modal-page.modal-form { inset: 0; margin: auto; height: auto; max-height: calc(100dvh - 48px); box-shadow: var(--shadow-lg), 0 0 0 1px var(--separator); }
+  .modal-page.modal-panel { inset: 0 0 0 auto; height: 100dvh; padding-bottom: 0; box-shadow: var(--shadow-side); }
+  .modal-page.modal-form { inset: 0; margin: auto; height: auto; padding-bottom: 0; max-height: calc(100dvh - 48px); box-shadow: var(--shadow-lg), 0 0 0 1px var(--separator); }
 }
 
 /* A date with an explicit Clear button. */
@@ -1213,3 +1215,9 @@ html.has-page-panel { overflow: hidden; }
 [data-display='tight'] .row-list { gap: 2px; }
 /* The hidden attribute always hides, even on lists styled as flex or grid (People groups used to stay open). */
 [hidden] { display: none !important; }
+/* Profile photos replace the initials in the same circle. */
+.avatar.has-photo { overflow: hidden; background: var(--bg-alt); }
+.avatar.has-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Edit profile: photo picker. */
+.photo-picker { display: grid; justify-items: center; gap: var(--space-2); text-align: center; }
+.photo-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-2); }

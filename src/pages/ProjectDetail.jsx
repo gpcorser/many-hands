@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../firebase.js';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { PROJECT_ROLE, TITLE_MAX, TEXT_MAX, orgFullName } from '../lib/model.js';
+import { PROJECT_LABEL_HELP, PROJECT_ROLE, TITLE_MAX, TEXT_MAX, orgFullName, shortLabelProblem } from '../lib/model.js';
+import { ShortLabelField } from './Projects.jsx';
 import { canJoinProject, canManageProject, isOrgAdminRole } from '../lib/permissions.js';
 import { byPriorityThenDue } from '../lib/today.js';
 import { addProjectMember, removeProjectMember, setProjectRole, updateProject } from '../services/projects.js';
@@ -12,6 +13,7 @@ import { TaskList } from '../components/cards.jsx';
 import { AddTaskButton } from '../components/AddTask.jsx';
 import { FinishMove, MoveProject } from '../components/MoveProject.jsx';
 import { Avatar, ConfirmRow, DateField, DueBadge, ErrorNote, Icons, InfoTip, OrgName, StatusBadge, firstName } from '../components/ui.jsx';
+import PersonAvatar from '../components/PersonAvatar.jsx';
 
 function Group({ id, title, tasks, empty }) {
   return (
@@ -28,7 +30,7 @@ function MemberRow({ project, member, manage, isMe }) {
   return (
     <li className="plain-row member-row">
       <Link to={isMe ? '/me' : `/people/${member.uid}?org=${encodeURIComponent(project.orgId)}`} className="member-row-main">
-        <Avatar id={member.uid} name={member.name} size={32} />
+        <PersonAvatar uid={member.uid} name={member.name} orgId={project.orgId} size={32} />
         <span className="member-row-text">
           <strong>{member.name}{isMe && ' (you)'}</strong>
           {!manage && <span className="muted-sm"> · {PROJECT_ROLE[member.role]}</span>}
@@ -131,13 +133,26 @@ function Settings({ project, org }) {
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description || '');
   const [dueDate, setDueDate] = useState(project.dueDate || '');
+  const [label, setLabel] = useState(project.shortLabel || '');
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useAction();
+  // Pick up saved changes (mine or another manager's) without remounting, so the panel stays open and
+  // "Saved." stays visible after Save.
+  const version = project.updatedAt?.toMillis?.() ?? 0;
+  useEffect(() => {
+    setName(project.name);
+    setDescription(project.description || '');
+    setDueDate(project.dueDate || '');
+    setLabel(project.shortLabel || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
+  const bad = Boolean(shortLabelProblem(label));
   const save = (e) => {
     e.preventDefault();
+    if (bad) return;
     setSaved(false);
     run(async () => {
-      await updateProject(db, project.id, { name: name.trim(), description: description.trim(), dueDate: dueDate || null });
+      await updateProject(db, project.id, { name: name.trim(), description: description.trim(), dueDate: dueDate || null, shortLabel: label });
       setSaved(true);
     });
   };
@@ -157,11 +172,12 @@ function Settings({ project, org }) {
         <label className="lbl">Description
           <textarea className="field" rows={2} maxLength={TEXT_MAX} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
+        <ShortLabelField value={label} onChange={setLabel} idPrefix={`proj-${project.id}`} example="SPRING" help={PROJECT_LABEL_HELP} />
         <DateField label="Due date" optional value={dueDate} onChange={setDueDate} />
         <ErrorNote>{error}</ErrorNote>
         {saved && <div role="status" className="saved-note">Saved.</div>}
         <div className="row-gap">
-          <button type="submit" className="pill pill-sm" disabled={busy}>Save</button>
+          <button type="submit" className="pill pill-sm" disabled={busy || bad}>Save</button>
           <button type="button" className="textlink" disabled={busy}
             onClick={() => run(() => updateProject(db, project.id, { status: archived ? 'active' : 'archived' }))}>
             {archived ? 'Make active again' : 'Archive project'}
@@ -257,7 +273,7 @@ export default function ProjectDetail() {
 
         <Members project={project} manage={manage} />
 
-        {manage && <Settings key={project.updatedAt?.toMillis?.() ?? 0} project={project} org={org} />}
+        {manage && <Settings key={project.id} project={project} org={org} />}
         <MoveProject project={project} />
 
         {org?.kind === 'org' && myRole && (

@@ -133,6 +133,17 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Me → **Tight display**: Today, My tasks, Projects and People become one-line rows, with no triangles and no Expand/Collapse. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
 - [ ] With Tight display at the largest text size: no sideways scrolling, and task names are readable.
 
+## Project short labels and profile photos
+
+- [ ] New project: Short label is optional. "two words" or "fair-2" shows an error, and Create stays possible after you clear it.
+- [ ] Project settings: set the label to FAIR and Save. "Saved." appears and the panel stays open. Tight display shows FAIR in Proj. Searching "fair" finds the project. Clear the label and Save: the full name is back.
+- [ ] As a contributor (not a manager), Project settings isn't offered.
+- [ ] Edit profile → Choose photo: pick a large phone photo. A square preview appears. Cancel discards it. Choose it again → Save photo → "Photo saved."
+- [ ] The photo shows in the sidebar or Me, and for another member of the same organization on People. Someone in no shared organization never sees it.
+- [ ] Remove photo → Keep it does nothing. Remove → Remove brings initials back everywhere.
+- [ ] Pick a PDF or other non-image: "Choose a JPEG, PNG, WebP or GIF image." Pick a HEIC photo on Samsung: it is used, or you see "This phone couldn’t open that image…"
+- [ ] **Before Storage is set up (production today):** Save photo says "Photos aren’t available on this Many Hands yet." and nothing else changes.
+
 ## After the production release
 
 - [ ] (Organization-wide visibility release) Rules were deployed **before** merging (`docs/deploying-rules.md`). Nobody saw "Many Hands is being updated".

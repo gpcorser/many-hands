@@ -12,6 +12,7 @@ import {
   Avatar, ConfirmRow, DateField, DueBadge, ErrorNote, FollowUpBadge, LockNote, Modal, PriorityBadge, Segmented, StatusBadge, firstName, formatWhen,
   useUnsaved,
 } from '../components/ui.jsx';
+import PersonAvatar from '../components/PersonAvatar.jsx';
 import { hasUnsavedChanges } from '../lib/forms.js';
 import { confirmLeave } from '../lib/unsaved.js';
 import { canGoBack } from '../components/Layout.jsx';
@@ -31,7 +32,7 @@ function Comment({ comment }) {
   return (
     <li className="comment">
       <div className="comment-head">
-        <Avatar id={comment.authorId} name={name} size={32} />
+        <PersonAvatar uid={comment.authorId} name={name} orgId={comment.orgId} size={32} />
         <span className="comment-who">
           <strong>{name}</strong>
           <span>{formatWhen(comment.createdAt)}</span>
@@ -264,7 +265,7 @@ export default function TaskPanel() {
 
           {task.assigneeId ? (
             <Link to={mine ? '/me' : `/people/${task.assigneeId}?org=${encodeURIComponent(task.orgId)}`} className="assignee-chip">
-              <Avatar id={task.assigneeId} name={assigneeName} size={36} />
+              <PersonAvatar uid={task.assigneeId} name={assigneeName} orgId={task.orgId} size={36} />
               {mine ? 'You are responsible' : `${assigneeName} is responsible`}
             </Link>
           ) : (

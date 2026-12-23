@@ -144,6 +144,32 @@ This builds on the task-tree release, so release that one first (its rules, then
 
 **Rollback.** Revert the merge first. Restoring the previous rules is optional, but finish any move that's under way before you do (see the table).
 
+## Release: project short labels and profile photos
+
+This builds on the interface release (Include done, Tight display), which has **no rules change**: release that one by merging alone. This release has two independent halves.
+
+**Firestore rules** (`firestore.rules`) become slightly more permissive, and only for these fields:
+- projects may carry an optional `shortLabel` (same format and same editors as other project settings);
+- `members/{uid}` and a person's own `orgMembers` cards may carry an optional `photo` version number, set only by that person.
+
+| State | What happens | Safe? |
+| --- | --- | --- |
+| **New rules, old app** | The old app never writes either field. Everything it does is accepted as before. | Yes |
+| **New app, old rules** (merged before the rules deploy) | Setting a project's short label is refused ("You don't have permission to do that."), and nothing is written. Without a Storage bucket, Save photo fails before Firestore is touched. With a bucket, the files upload, but recording the photo is refused, so nobody sees it. | Yes, but deploy the rules first |
+| **Cached PWAs** | Behave as "old app" until reopened. | Yes |
+
+**Cloud Storage** (`storage.rules`, the bucket and CORS) is **optional and separate**. It needs the Blaze plan. See `docs/avatar-storage.md` for setup, CORS and the cost basis. Until it exists, the app shows initials and Save photo says photos aren't available yet. Do it after the Firestore rules, whenever (or if ever) you decide to enable billing. `firebase deploy --only firestore:rules` doesn't touch Storage, and `--only storage` doesn't touch Firestore.
+
+**Order:**
+1. Check out this pull request's commit and run `npm.cmd run test:rules` (now starts the Storage emulator as well).
+2. Deploy `firestore.rules` (dry run first, as above).
+3. Merge only after "Deploy complete!".
+4. Optional, later: Storage setup in `docs/avatar-storage.md`.
+
+**No data changes.** There is no backfill: existing projects have no label and everyone starts with initials.
+
+**Rollback.** Revert the merge first. Restoring the previous Firestore rules is optional, but do it only after the revert: under the old rules, a project with a short label, and a profile or directory card with a `photo` number, can't be edited until that field is removed. To switch photos off, deploy a deny-all `storage.rules`.
+
 ## Automated deployment (not configured)
 
 `.github/workflows/deploy-firestore-rules.yml` can deploy the rules from GitHub, but it is **manual only** and needs credentials that don't exist yet:

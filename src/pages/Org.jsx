@@ -11,6 +11,7 @@ import { isExpired, revokeInvite, watchOrgInvites } from '../services/invites.js
 import { InviteForm } from '../components/Invite.jsx';
 import { OrgSwitcher, PageBar } from '../components/Layout.jsx';
 import { Avatar, ConfirmRow, ErrorNote, Icons, InfoTip, OrgName, ProjectName, firstName } from '../components/ui.jsx';
+import PersonAvatar from '../components/PersonAvatar.jsx';
 import { OrgFields } from './Projects.jsx';
 
 const whenText = (ts) => ts?.toDate?.().toLocaleDateString([], { month: 'short', day: 'numeric' }) ?? '';
@@ -25,7 +26,7 @@ function MemberRow({ org, member }) {
   return (
     <li className="plain-row member-row">
       <Link to={isMe ? '/me' : `/people/${member.uid}?org=${encodeURIComponent(org.id)}`} className="member-row-main">
-        <Avatar id={member.uid} name={member.name} size={32} />
+        <PersonAvatar uid={member.uid} name={member.name} orgId={org.id} size={32} />
         <span className="member-row-text">
           <strong>{member.name}{isMe && ' (you)'}</strong>
           {/* The role sits beside the name; a role picker replaces it for those who may change it. */}

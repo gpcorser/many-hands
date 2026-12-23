@@ -36,6 +36,8 @@ export const ORG_ID_PATTERN = /^[A-Za-z0-9-]{3,64}$/;
 export const SHORT_LABEL_MAX = 10;
 export const SHORT_LABEL_PATTERN = /^[A-Za-z0-9]{1,10}$/;
 export const SHORT_LABEL_HELP = 'Used in compact lists, for example ALNO or MLEHOA.';
+// Projects may have one too, in the same format, shown in Tight display's Proj column instead of the name.
+export const PROJECT_LABEL_HELP = 'Shown in Tight display instead of the full project name, for example SPRING. The full name stays everywhere else.';
 /** '' means "no label". Returns an error message, or '' when the value is acceptable. */
 export function shortLabelProblem(value) {
   const v = String(value ?? '').trim();

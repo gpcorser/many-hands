@@ -42,7 +42,7 @@ Check with:  java -version
     process.exit(1);
   }
   console.log(`Java ${major} found. Starting the emulators (project ${PROJECT})…`);
-  await run('npx', ['firebase', 'emulators:exec', '--only', 'auth,firestore', '--project', PROJECT, `"node scripts/local-preview.mjs --inner"`])
+  await run('npx', ['firebase', 'emulators:exec', '--only', 'auth,firestore,storage', '--project', PROJECT, `"node scripts/local-preview.mjs --inner"`])
     .catch(() => process.exit(1));
 } else {
   // ---- inner: runs inside emulators:exec, which sets FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST ----

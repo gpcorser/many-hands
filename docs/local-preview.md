@@ -30,7 +30,7 @@ Everything here runs on your computer against the **Firebase emulators**. It nev
 npm run preview:local
 ```
 
-This checks Java, starts the emulators, and sets up the organization "George Corser" (plus a few illustrative sample organizations) the same way it is done on the live app (the clean-initialization path in `docs/migration.md`): each step is made through the app's own code, signed in as each person, under the real security rules. Then it starts the app. When it prints **Ready**, open <http://localhost:5173/many-hands/>.
+This checks Java, starts the emulators (Auth, Firestore and Storage, so profile photos work locally), and sets up the organization "George Corser" (plus a few illustrative sample organizations) the same way it is done on the live app (the clean-initialization path in `docs/migration.md`): each step is made through the app's own code, signed in as each person, under the real security rules. Then it starts the app. When it prints **Ready**, open <http://localhost:5173/many-hands/>.
 
 | Sign in as | Role | Sees on Projects |
 | --- | --- | --- |
@@ -63,6 +63,6 @@ The migration script refuses a `demo-` project without the emulator, refuses a r
 
 ```powershell
 npm test             # unit tests, no Java needed
-npm run test:rules   # rules, chat, migration, release-gap and starting-organization tests (emulator)
+npm run test:rules   # Firestore and Storage rules, chat, migration, release-gap and starting-organization tests (emulators)
 npm run test:e2e     # browser tests; first run once: npx playwright install chromium
 ```

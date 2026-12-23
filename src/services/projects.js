@@ -1,12 +1,16 @@
 // Projects and project membership.
-import { collection, doc, getDocFromServer, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteField, doc, getDocFromServer, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { PERSONAL_TASKS_NAME, personalOrgId, personalTasksProjectId, projectMemberId } from '../lib/model.js';
 import { createPersonalWorkspace } from './orgs.js';
 import { newId, requireOnline, watch, watchDoc } from './common.js';
 
-/** Starts a project in an organization. The creator becomes its manager. Returns the project id. */
-export async function createProject(db, uid, orgId, { name, description = '', dueDate = null, projectId = newId(db, 'projects') }) {
+/**
+ * Starts a project in an organization. The creator becomes its manager. Returns the project id.
+ * shortLabel is optional (one word, 1-10 letters or digits); leave it empty to store none.
+ */
+export async function createProject(db, uid, orgId, { name, description = '', dueDate = null, shortLabel = '', projectId = newId(db, 'projects') }) {
   requireOnline();
+  const label = String(shortLabel || '').trim();
   const batch = writeBatch(db);
   batch.set(doc(db, 'projects', projectId), {
     orgId,
@@ -14,6 +18,7 @@ export async function createProject(db, uid, orgId, { name, description = '', du
     description: description.trim(),
     status: 'active',
     dueDate: dueDate || null,
+    ...(label ? { shortLabel: label } : {}),
     createdBy: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -25,10 +30,16 @@ export async function createProject(db, uid, orgId, { name, description = '', du
   return projectId;
 }
 
+/** A patch with shortLabel '' removes the label (older projects simply have none). */
 export async function updateProject(db, projectId, patch) {
   requireOnline();
+  const clean = { ...patch };
+  if ('shortLabel' in clean) {
+    const label = String(clean.shortLabel || '').trim();
+    clean.shortLabel = label || deleteField();
+  }
   const batch = writeBatch(db);
-  batch.update(doc(db, 'projects', projectId), { ...patch, updatedAt: serverTimestamp() });
+  batch.update(doc(db, 'projects', projectId), { ...clean, updatedAt: serverTimestamp() });
   await batch.commit();
 }
 

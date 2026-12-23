@@ -125,10 +125,10 @@ npm run preview
 
 | Collection | Fields |
 | --- | --- |
-| `members/{uid}` | `name`, `email`, `phone`, `createdAt`. Private: only the owner can read it. |
+| `members/{uid}` | `name`, `email`, `phone`, `createdAt`, optional `photo` (a version number when a profile photo is saved; the image itself is in Cloud Storage, see `docs/avatar-storage.md`). Private: only the owner can read it. |
 | `orgs/{orgId}` | `name`, `kind` (`org` or `personal`), `ownerId`, `createdAt`, and optional `shortLabel` (1–10 letters or digits, a display value only). A personal workspace's id is `personal-{uid}`. |
-| `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `member`), directory card `name`/`email`/`phone`, `addedBy`, `createdAt`, `viaInvite` |
-| `projects/{id}` | `orgId`, `name`, `description`, `status` (`active`, `archived`), `dueDate`, `createdBy`, `createdAt`, `updatedAt` |
+| `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `member`), directory card `name`/`email`/`phone`/optional `photo` (version number, set only by that person), `addedBy`, `createdAt`, `viaInvite` |
+| `projects/{id}` | `orgId`, `name`, `description`, `status` (`active`, `archived`), `dueDate`, `createdBy`, `createdAt`, `updatedAt`, optional `shortLabel` (same format as an organization's; shown in Tight display; not unique) |
 | `projectMembers/{projectId}_{uid}` | `projectId`, `orgId`, `uid`, `role` (`manager`, `contributor`), `addedBy`, `createdAt`, `viaInvite` |
 | `tasks/{id}` | `orgId`, `projectId`, `title`, `description`, `status` (`todo`, `doing` = In progress, `waiting`, `done`), `priority` (`low`, `normal`, `high`), `assigneeId`, `assignedBy`, `createdBy`, `createdAt`, `updatedAt`, `dueDate`, `followUpDate`, and `issueId` on migrated tasks |
 | `comments/{id}` | `taskId`, `projectId`, `orgId`, `authorId`, `text`, `createdAt` |
@@ -136,6 +136,8 @@ npm run preview
 | `invites/{id}` | `orgId`, `orgName`, `projectId`, `projectName`, `email`, `orgRole`, `projectRole`, `invitedBy`, `invitedByName`, `status` (`pending`, `accepted`, `revoked`), `createdAt`, `expiresAt`, `acceptedBy`, `acceptedAt` |
 | `issues/{id}` | Legacy only. Closed to all access and kept for rollback. |
 | `admins/{uid}`, `bans/{uid}` | App-wide moderation, as before |
+
+Profile photos live in Cloud Storage under `avatars/users/{uid}/photo.jpg` and `avatars/orgs/{orgId}/{uid}/photo.jpg` (`storage.rules`). The live project has no bucket yet; setup, Blaze plan and cost basis are in `docs/avatar-storage.md`.
 
 All task reads and writes go through `src/services/` (no React), so future agents can reuse them under the same rules.
 

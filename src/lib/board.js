@@ -86,7 +86,7 @@ export function buildBoard({
     for (const project of projects) {
       if (project.orgId !== org.id) continue;
       if (!includeArchived && project.status === 'archived') continue;
-      const projectMatch = orgMatch || has(project.name);
+      const projectMatch = orgMatch || has(project.name) || has(project.shortLabel);
       const all = tasksByProject.get(project.id) || [];
       const rows = all.map((task) => ({
         key: `t:${task.id}`,

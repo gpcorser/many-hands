@@ -10,6 +10,7 @@ import { TreeOrgName, TreeTools, TriButton } from '../components/TaskTree.jsx';
 import { InvitePanel } from '../components/Invite.jsx';
 import { useDisplay } from '../lib/display.jsx';
 import { Avatar, Icons } from '../components/ui.jsx';
+import PersonAvatar from '../components/PersonAvatar.jsx';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -124,7 +125,7 @@ export default function People() {
                       <li key={m.uid}>
                         {/* The organization travels with the link, so the person page opens "In <this organization>". */}
                         <Link to={personLink(m, org)} className="person-row">
-                          <Avatar id={m.uid} name={m.name} size={32} />
+                          <PersonAvatar uid={m.uid} name={m.name} orgId={org.id} size={32} />
                           <span className="person-row-text">
                             <strong>{m.name}{m.uid === uid && ' (you)'}</strong>
                             <span className="muted-sm nowrap"> · {ORG_ROLE[m.role]}</span>

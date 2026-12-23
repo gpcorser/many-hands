@@ -195,9 +195,18 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Optional profile photo marker: the version (milliseconds) of the photo in Storage, or null for none.
+    // The image itself is never in Firestore (see storage.rules).
+    function validPhotoField() {
+      return !('photo' in incoming()) || incoming().photo == null
+        || (incoming().photo is int && incoming().photo > 0);
+    }
+
     // ---- members/{uid} ---- The private account profile. Others see the copy on orgMembers.
     function validMember() {
-      return hasExactly(['name', 'email', 'phone', 'createdAt'])
+      return incoming().keys().hasAll(['name', 'email', 'phone', 'createdAt'])
+        && incoming().keys().hasOnly(['name', 'email', 'phone', 'createdAt', 'photo'])
+        && validPhotoField()
         && isText(incoming().name, 1, 80)
         && isText(incoming().email, 3, 254)
         && incoming().phone is string
@@ -210,6 +219,9 @@ service cloud.firestore {
         && incoming().email == request.auth.token.email;
       allow update: if active() && memberId == uid() && validMember() && unchanged('createdAt')
         && (unchanged('email') || incoming().email == request.auth.token.email);
+      // The photo marker alone, even on an older profile that doesn't pass validMember() (for example one
+      // saved with an empty phone number before phone became required).
+      allow update: if active() && memberId == uid() && changedOnly(['photo']) && validPhotoField();
       // An admin lifting a ban restores the saved profile in the same batch that deletes the ban.
       allow create: if isAdmin() && memberId != uid() && bannedId(memberId)
         && !existsAfter(path('bans', memberId))
@@ -286,10 +298,11 @@ service cloud.firestore {
         );
 
       allow update: if active() && (
-        // Members keep their own directory card current. Nothing else about the membership.
+        // Members keep their own directory card current (including their photo marker). Nothing else.
         (existing().uid == uid()
-          && changedOnly(['name', 'email', 'phone'])
+          && changedOnly(['name', 'email', 'phone', 'photo'])
           && validCard(incoming())
+          && validPhotoField()
           && incoming().email == request.auth.token.email)
         // Only the owner changes roles, never their own, and never to or from owner.
         || (isOrgOwner(existing().orgId)
@@ -359,10 +372,13 @@ service cloud.firestore {
     }
 
     // ================================================================ projects
+    // shortLabel: optional display label, same format as an organization's (validShortLabel). Not an
+    // identifier and not unique; absent on older projects.
     function validProject() {
       return incoming().keys().hasAll(['orgId', 'name', 'description', 'status', 'createdBy', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['orgId', 'name', 'description', 'status', 'createdBy', 'createdAt', 'updatedAt', 'dueDate',
-                                      'moveFrom', 'moveBy'])
+                                      'moveFrom', 'moveBy', 'shortLabel'])
+        && validShortLabel()
         && isText(incoming().name, 1, 120)
         && isText(incoming().description, 0, 2000)
         && incoming().status in ['active', 'archived']

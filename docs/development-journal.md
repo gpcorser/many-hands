@@ -360,3 +360,33 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
 - Browser Back with unsaved edits is not intercepted.
 - Large text was checked with browser zoom, not the phone's own text-size setting. At 150% the Today row's Mark done button is clipped, the same as before this change.
 
+## 2026-12-23: Project short labels and profile photos (PR B, builds on PR A)
+
+### Why
+- Tight display's Proj column clipped long project names.
+- People wanted to recognize each other by photo.
+
+### Changes
+- **Project short label**: optional field in New project and Project settings, with the same format as organization labels. Tight display shows it, search matches it, and the rules validate it (`validProject`).
+- **Profile photo** in Edit profile: Choose photo → preview → Save photo / Cancel, and Remove photo (confirmed). Resized on the device to a 256-pixel JPEG. Shown in the sidebar, Me, People, organization and project member lists, task assignee, comments and Messages, with initials as the fallback.
+- **Storage**: `storage.rules` (owner-only writes, organization-scoped reads, JPEG of 300 KB or less, banned accounts can't upload, everything else denied); the Storage emulator in `firebase.json`, the test scripts and `preview:local`; `storage-cors.json`; `docs/avatar-storage.md`.
+- **Firestore rules**: optional `photo` on profiles and on a person's own directory cards; optional `shortLabel` on projects.
+- **Fixed on the way**: Project settings remounted after every save (keyed on `updatedAt`), which closed the panel and hid "Saved.". It is now keyed on the project and refreshes its fields when the project changes.
+- **Fixed on the way**: profiles saved before phone numbers became required (empty phone) failed every profile update, so saving a photo said "You don't have permission". The rules now allow a photo-only change on such a profile (tested). Found with the seeded emulator account, which mirrors the live one.
+- **Fixed on the way**: page panels (task details, Edit profile) stopped 9px above the bottom navigation on phones (the bar is shorter than `--nav-h`), so a strip of the page behind showed through. They now run full height under the translucent bar, like a normal page.
+
+### Tests
+- `npm test`: `tests/labels-avatars.test.js` covers the label in Tight rows and in search, the label format, photo paths, file checks and the square crop.
+- `npm run test:rules`: `tests/labels-avatars.rules.test.js` covers:
+  - labels: format, not unique, who may edit and remove them;
+  - photo numbers: own only, integers only;
+  - Storage: owner-only writes, members-only reads, a former member's copy, type and size limits, banned accounts, Personal, unknown paths.
+- `npm run test:e2e`: `tests/e2e/labels-avatars.spec.js` covers:
+  - a label set and validated, then shown in Tight display and found by search;
+  - a photo refused when it isn't an image, previewed at 256×256, saved, seen live by a fellow member, and removed back to initials.
+
+### Not verified
+- Production Storage: no bucket exists and billing isn't enabled.
+- CORS on a real bucket.
+- HEIC decoding on a real Samsung phone.
+- Photo upload over a slow mobile connection.

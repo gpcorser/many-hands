@@ -7,6 +7,7 @@ import { useTheme } from '../lib/theme.jsx';
 import { orgCompactName, orgFullName } from '../lib/model.js';
 import AssistantMount from '../assistant/index.jsx';
 import { Avatar, Icons, Loading, Logo, PopMenu } from './ui.jsx';
+import PersonAvatar from './PersonAvatar.jsx';
 import { StatusUndoBar } from './StatusUndo.jsx';
 import { badgeText, messagesLinkLabel } from '../lib/chat-contract.js';
 import { startVisit } from '../lib/board.js';
@@ -80,7 +81,7 @@ export default function Layout() {
         </button>
         {member && (
           <NavLink to="/me" className="sidebar-me" onClick={(e) => { if (!confirmLeave()) e.preventDefault(); }}>
-            <Avatar id={member.id} name={member.name} size={32} />
+            <PersonAvatar uid={member.id} name={member.name} size={32} />
             <span>{member.name}</span>
           </NavLink>
         )}

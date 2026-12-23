@@ -1,15 +1,82 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { auth, db } from '../firebase.js';
+import { auth, db, storage } from '../firebase.js';
+import { preparePhoto } from '../lib/photo.js';
+import { removePhoto, savePhoto } from '../services/photos.js';
+import PersonAvatar from '../components/PersonAvatar.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { friendlyError, useAction } from '../lib/errors.js';
 import { updateProfile } from '../services/profile.js';
 import { formatPhone } from '../lib/phone.js';
-import { Avatar, ErrorNote, FormHead, Modal, PhoneInput, useUnsaved } from '../components/ui.jsx';
+import { ConfirmRow, ErrorNote, FormHead, Modal, PhoneInput, useUnsaved } from '../components/ui.jsx';
 import { hasUnsavedChanges } from '../lib/forms.js';
 import { confirmLeave } from '../lib/unsaved.js';
 import { canGoBack } from '../components/Layout.jsx';
+
+/**
+ * Profile photo: Choose photo → preview → Save photo, or Remove photo. The image is resized and compressed on
+ * the device (256px JPEG) and stored in Cloud Storage; initials stay the fallback everywhere.
+ */
+function PhotoPicker({ uid, name, hasPhoto, orgIds }) {
+  const [file, setFile] = useState(null); // the prepared JPEG, not yet saved
+  const [preview, setPreview] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState('');
+  const input = useRef(null);
+  const { busy, error, setError, run } = useAction();
+  useUnsaved(Boolean(file) && !busy);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const choose = async (e) => {
+    const picked = e.target.files?.[0];
+    e.target.value = '';
+    setNotice('');
+    setError('');
+    if (!picked) return;
+    try {
+      const blob = await preparePhoto(picked);
+      setFile(blob);
+      setPreview(URL.createObjectURL(blob));
+    } catch (err) {
+      setError(err.friendly || 'That image couldn’t be used.');
+    }
+  };
+  const cancel = () => { setFile(null); setPreview(''); };
+
+  return (
+    <section className="photo-picker" aria-label="Profile photo">
+      {preview
+        ? <span className="avatar has-photo photo-preview" style={{ width: 72, height: 72 }}><img src={preview} alt="Preview of your new photo" width={72} height={72} /></span>
+        : <PersonAvatar uid={uid} name={name} size={72} />}
+      <div className="photo-actions">
+        <input ref={input} id="photo-file" className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif" onChange={choose} tabIndex={-1} />
+        {file ? (
+          <>
+            <button type="button" className="pill pill-sm" disabled={busy}
+              onClick={() => run(async () => { await savePhoto(db, storage, uid, file, orgIds); cancel(); setNotice('Photo saved.'); })}>
+              {busy ? 'Saving…' : 'Save photo'}
+            </button>
+            <button type="button" className="textlink" disabled={busy} onClick={cancel}>Cancel</button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="pill pill-sm pill-plain" onClick={() => input.current?.click()}>{hasPhoto ? 'Choose another photo' : 'Choose photo'}</button>
+            {hasPhoto && !confirming && <button type="button" className="textlink danger" onClick={() => setConfirming(true)}>Remove photo</button>}
+          </>
+        )}
+      </div>
+      {confirming && (
+        <ConfirmRow question="Remove your photo? Your initials are shown instead." confirmLabel="Remove" cancelLabel="Keep it" busy={busy}
+          onConfirm={() => run(async () => { await removePhoto(db, storage, uid, orgIds); setConfirming(false); setNotice('Photo removed.'); })}
+          onCancel={() => setConfirming(false)} />
+      )}
+      <ErrorNote>{error}</ErrorNote>
+      {notice && <div role="status" className="saved-note">{notice}</div>}
+      <p className="muted-sm">Only people in your organizations see it. Resized on this device before upload.</p>
+    </section>
+  );
+}
 
 export default function EditProfile() {
   const { user, member, changeEmail } = useAuth();
@@ -75,7 +142,7 @@ export default function EditProfile() {
   return (
     <Modal title="Edit profile" onClose={() => close()} page>
       <div className="form-head">
-        <Avatar id={user.uid} name={member.name} size={72} />
+        <PhotoPicker uid={user.uid} name={member.name} hasPhoto={Boolean(member.photo)} orgIds={orgs.map((o) => o.id)} />
       </div>
       <FormHead title="Your details." subtitle="Only you can change these. People in your organizations see them." />
       <form className="form" aria-label="Edit profile" onSubmit={submit}>

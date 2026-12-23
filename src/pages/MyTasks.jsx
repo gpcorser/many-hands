@@ -62,7 +62,7 @@ export default function MyTasks() {
       </PageBar>
       <div className="page-body page-tight">
         <Segmented label="Which tasks" hideLabel name="my-view" options={VIEWS} value={tab} onChange={setTab} />
-        <TreeTools hideExpand={tight || !n} onExpand={() => setView(expandedView(board))} onCollapse={() => setView(collapsedView(board))}>
+        <TreeTools expand={tight || !n ? null : { board, isOpen, onExpand: () => setView(expandedView(board)), onCollapse: () => setView(collapsedView(board)) }}>
           <IncludeDone checked={includeDone} onChange={setIncludeDone} disabled={!applies} note={DONE_NOTE[tab]} />
         </TreeTools>
         {!n ? <p className="empty">{(withDone && EMPTY_WITH_DONE[tab]) || EMPTY[tab]}</p> : tight ? (

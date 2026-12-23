@@ -140,7 +140,7 @@ test('search opens the ancestors of matches without changing the view; clearing 
   // Closing something during the search is temporary.
   const searchClosed = new Set(['project:meet']);
   assert.deepEqual(shape(visibleRows(found, openChecker({ view, searching: true, searchClosed }))), ['org:alano', '  project:meet']);
-  assert.deepEqual([...allClosedDuringSearch(found)], ['org:alano']);
+  assert.deepEqual([...allClosedDuringSearch(found)], ['org:alano', 'project:meet']);
   // After the search, the view is exactly what it was.
   assert.equal(view.closedOrgs.size, 4);
   assert.equal(view.openProjects.size, 0);

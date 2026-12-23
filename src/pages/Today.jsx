@@ -68,7 +68,7 @@ export default function Today() {
         <CalendarLink />
       </PageBar>
       <div className="page-body page-tight">
-        <TreeTools hideExpand={tight || !items.length} onExpand={() => setView(expandedView(board))} onCollapse={() => setView(collapsedView(board))}>
+        <TreeTools expand={tight || !items.length ? null : { board, isOpen, onExpand: () => setView(expandedView(board)), onCollapse: () => setView(collapsedView(board)) }}>
           <IncludeDone checked={includeDone} onChange={setIncludeDone} />
         </TreeTools>
         {!items.length ? (

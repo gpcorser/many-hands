@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { confirmLeave } from '../lib/unsaved.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData, useOnline } from '../lib/data.jsx';
 import { useTheme } from '../lib/theme.jsx';
@@ -51,7 +52,7 @@ export default function Layout() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <NavLink to="/" className="brand">
+        <NavLink to="/" className="brand" onClick={(e) => { if (!confirmLeave()) e.preventDefault(); }}>
           <Logo size={30} />
           Many Hands
         </NavLink>
@@ -61,7 +62,11 @@ export default function Layout() {
             return (
               <NavLink key={to} to={to} end={end} className={`nav-link${desktopOnly ? ' desktop-only' : ''}`}
                 aria-label={to === '/messages' ? messagesLinkLabel(unread) : undefined}
-                onClick={VISIT_SCOPE[to] ? () => startVisit(VISIT_SCOPE[to]) : undefined}>
+                onClick={(e) => {
+                  // A form with unsaved changes (task details, Edit profile) asks first.
+                  if (!confirmLeave()) { e.preventDefault(); return; }
+                  if (VISIT_SCOPE[to]) startVisit(VISIT_SCOPE[to]);
+                }}>
                 <Icon />
                 {label}
                 {badge && <span className="nav-badge" aria-hidden="true">{badge}</span>}
@@ -74,7 +79,7 @@ export default function Layout() {
           {dark ? 'Light mode' : 'Dark mode'}
         </button>
         {member && (
-          <NavLink to="/me" className="sidebar-me">
+          <NavLink to="/me" className="sidebar-me" onClick={(e) => { if (!confirmLeave()) e.preventDefault(); }}>
             <Avatar id={member.id} name={member.name} size={32} />
             <span>{member.name}</span>
           </NavLink>
@@ -106,6 +111,27 @@ function Updating() {
   );
 }
 
+/** Is there an earlier entry in this app's own history? (React Router keeps an index in history.state.) */
+export const canGoBack = () => (globalThis.history?.state?.idx ?? 0) > 0;
+
+/**
+ * A Back link. With app history it goes back one step (so scroll and state come back, like the
+ * browser's Back); entered directly, it goes to `to`, a sensible screen in the app, never another site.
+ * Unsaved changes are confirmed first. The bottom navigation stays: this only changes the route.
+ */
+export function BackLink({ to, label, className = 'bar-back' }) {
+  const navigate = useNavigate();
+  return (
+    <Link to={to} className={className} aria-label={`Back to ${label}`} onClick={(e) => {
+      if (!confirmLeave()) { e.preventDefault(); return; }
+      if (canGoBack()) { e.preventDefault(); navigate(-1); }
+    }}>
+      <Icons.chevronLeft width="22" height="22" />
+      <span className="bar-back-label" aria-hidden="true">{label}</span>
+    </Link>
+  );
+}
+
 /**
  * The one bar at the top of every screen: back arrow (detail screens), the page's only <h1>, an optional
  * short context line, and actions. Sticky on phones, where its right end is kept free for the assistant
@@ -115,12 +141,7 @@ function Updating() {
 export function PageBar({ title, titleClass = '', back, sub, wide = false, children }) {
   return (
     <header className={`page-bar${wide ? ' page-bar-wide' : ''}`}>
-      {back && (
-        <Link to={back.to} className="bar-back" aria-label={`Back to ${back.label}`}>
-          <Icons.chevronLeft width="22" height="22" />
-          <span className="bar-back-label" aria-hidden="true">{back.label}</span>
-        </Link>
-      )}
+      {back && <BackLink to={back.to} label={back.label} />}
       <div className="bar-head">
         <h1 className={`bar-title${titleClass ? ` ${titleClass}` : ''}`}>{title}</h1>
         {sub && <span className="bar-sub">{sub}</span>}

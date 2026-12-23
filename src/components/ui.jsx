@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { formatDue, isOverdue, todayISO } from '../lib/dates.js';
 import { PHONE_PATTERN, PHONE_PLACEHOLDER, formatPhone } from '../lib/phone.js';
 import { PRIORITY, PROJECT_STATUS, TASK_STATUS } from '../lib/model.js';
+import { setDirty } from '../lib/unsaved.js';
 
 export { TASK_STATUS };
 
@@ -251,28 +252,52 @@ export function ConfirmRow({ question, onConfirm, onCancel, busy, confirmLabel =
   );
 }
 
-// Native <dialog>: focus trap, Esc, and backdrop come from the browser. CSS makes it a
-// full-screen page under 900px, and a centered card or a side panel at 900px and up.
-export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose, children }) {
+// Native <dialog>. Two kinds:
+// - A transient dialog (Add task, confirmations): modal, with focus trap, Esc and backdrop from the browser.
+//   CSS makes it a full-screen page under 900px, and a centered card at 900px and up.
+// - page: a screen that has its own address (task details, Edit profile). It opens non-modally and leaves
+//   the bottom navigation (sidebar on desktop) visible and usable; Esc and Back still close it.
+export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose, page = false, children }) {
   const ref = useRef(null);
   const unmounting = useRef(false);
   const titleId = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   useEffect(() => {
     const dialog = ref.current;
     unmounting.current = false;
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      if (page) dialog.show();
+      else dialog.showModal();
+    }
+    // The page underneath doesn't scroll behind a page panel, and is inert (one title, nothing hidden to tab
+    // into). The navigation stays live: it's outside <main>.
+    const under = page ? [...(document.querySelector('main.content')?.children || [])].filter((el) => !el.contains(dialog)) : [];
+    if (page) {
+      document.documentElement.classList.add('has-page-panel');
+      under.forEach((el) => el.setAttribute('inert', ''));
+      dialog.querySelector('.modal-close')?.focus({ preventScroll: true });
+    }
     return () => {
       unmounting.current = true;
+      if (page) {
+        document.documentElement.classList.remove('has-page-panel');
+        under.forEach((el) => el.removeAttribute('inert'));
+      }
       dialog.close();
     };
-  }, []);
+  }, [page]);
 
   return (
     <dialog
       ref={ref}
-      className={`modal modal-${variant}`}
+      className={`modal modal-${variant}${page ? ' modal-page' : ''}`}
       aria-labelledby={titleId}
+      onKeyDown={page ? (e) => {
+        // A non-modal dialog gets no cancel event: Esc is handled here (but not when a menu or tip took it).
+        if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeRef.current(); }
+      } : undefined}
       onCancel={(e) => {
         e.preventDefault();
         if (e.target === ref.current) onClose();
@@ -283,7 +308,8 @@ export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose,
         // "Discard changes?" check can't be skipped by pressing Esc twice.
         const dialog = ref.current;
         if (unmounting.current || e.target !== dialog || dialog.open) return;
-        dialog.showModal();
+        if (page) dialog.show();
+        else dialog.showModal();
         onClose();
       }}
       onClick={(e) => {
@@ -302,6 +328,36 @@ export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose,
   );
 }
 
+/** Marks this screen as having unsaved changes while `isDirty` is true (see src/lib/unsaved.js). */
+export function useUnsaved(isDirty) {
+  const key = useId();
+  useEffect(() => {
+    setDirty(key, isDirty);
+    return () => setDirty(key, false);
+  }, [key, isDirty]);
+}
+
+/**
+ * A date that may be left empty, with an explicit Clear button (the native picker's own clear control
+ * isn't offered on every phone). Clearing sets '' here; the form saves that as null.
+ */
+export function DateField({ label, value, onChange, name, optional = false }) {
+  const id = useId();
+  return (
+    <div className="lbl">
+      <label htmlFor={id}>{label}{optional && <span className="muted-sm"> (optional)</span>}</label>
+      <span className="date-wrap">
+        <input id={id} name={name} className="field" type="date" value={value} onChange={(e) => onChange(e.target.value)} />
+        {value && (
+          <button type="button" className="date-clear" onClick={() => onChange('')} aria-label={`Clear ${label.toLowerCase()}`}>
+            Clear
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
 export function FormHead({ title, subtitle }) {
   return (
     <div className="form-head">
@@ -311,15 +367,16 @@ export function FormHead({ title, subtitle }) {
   );
 }
 
-// An on/off switch for dark mode. role="switch" so screen readers announce it as on or off.
-export function ThemeSwitch({ dark, onToggle }) {
+// An on/off switch. role="switch" so screen readers announce it as on or off.
+export function Switch({ label, on, onToggle }) {
   return (
-    <button type="button" role="switch" aria-checked={dark} className="theme-toggle" onClick={onToggle}>
-      <span>Dark mode</span>
+    <button type="button" role="switch" aria-checked={on} className="theme-toggle" onClick={onToggle}>
+      <span>{label}</span>
       <span className="switch" aria-hidden="true" />
     </button>
   );
 }
+export const ThemeSwitch = ({ dark, onToggle }) => <Switch label="Dark mode" on={dark} onToggle={onToggle} />;
 
 // Entity names: organizations are blue, projects orange (tokens --org-fg / --project-fg in theme.css),
 // wherever they are named. The words around them ("In", "Project:") keep saying what they are, so

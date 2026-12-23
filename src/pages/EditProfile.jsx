@@ -6,7 +6,10 @@ import { useData } from '../lib/data.jsx';
 import { friendlyError, useAction } from '../lib/errors.js';
 import { updateProfile } from '../services/profile.js';
 import { formatPhone } from '../lib/phone.js';
-import { Avatar, ErrorNote, FormHead, Modal, PhoneInput } from '../components/ui.jsx';
+import { Avatar, ErrorNote, FormHead, Modal, PhoneInput, useUnsaved } from '../components/ui.jsx';
+import { hasUnsavedChanges } from '../lib/forms.js';
+import { confirmLeave } from '../lib/unsaved.js';
+import { canGoBack } from '../components/Layout.jsx';
 
 export default function EditProfile() {
   const { user, member, changeEmail } = useAuth();
@@ -20,7 +23,17 @@ export default function EditProfile() {
   const [notice, setNotice] = useState('');
   const { busy, error, setError, run } = useAction();
 
-  const close = () => navigate('/me');
+  const dirty = hasUnsavedChanges(
+    { name: member.name, email: member.email, phone: formatPhone(member.phone) },
+    { name, email, phone },
+  );
+  useUnsaved(dirty && !busy);
+  // Back to where Edit profile was opened from (Me), asking first if something is unsaved.
+  const close = (ask = true) => {
+    if (ask && !confirmLeave()) return;
+    if (canGoBack()) navigate(-1);
+    else navigate('/me');
+  };
 
   const submit = (e) => {
     e.preventDefault();
@@ -55,12 +68,12 @@ export default function EditProfile() {
         setNotice(`Saved. We sent a link to ${newEmail}. Your email changes after you click it and log in again.`);
         return;
       }
-      close();
+      close(false);
     });
   };
 
   return (
-    <Modal title="Edit profile" onClose={close}>
+    <Modal title="Edit profile" onClose={() => close()} page>
       <div className="form-head">
         <Avatar id={user.uid} name={member.name} size={72} />
       </div>

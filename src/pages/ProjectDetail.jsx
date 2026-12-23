@@ -11,7 +11,7 @@ import { PageBar } from '../components/Layout.jsx';
 import { TaskList } from '../components/cards.jsx';
 import { AddTaskButton } from '../components/AddTask.jsx';
 import { FinishMove, MoveProject } from '../components/MoveProject.jsx';
-import { Avatar, ConfirmRow, DueBadge, ErrorNote, Icons, InfoTip, OrgName, StatusBadge, firstName } from '../components/ui.jsx';
+import { Avatar, ConfirmRow, DateField, DueBadge, ErrorNote, Icons, InfoTip, OrgName, StatusBadge, firstName } from '../components/ui.jsx';
 
 function Group({ id, title, tasks, empty }) {
   return (
@@ -157,9 +157,7 @@ function Settings({ project, org }) {
         <label className="lbl">Description
           <textarea className="field" rows={2} maxLength={TEXT_MAX} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <label className="lbl">Due date <span className="muted-sm">(optional)</span>
-          <input className="field" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-        </label>
+        <DateField label="Due date" optional value={dueDate} onChange={setDueDate} />
         <ErrorNote>{error}</ErrorNote>
         {saved && <div role="status" className="saved-note">Saved.</div>}
         <div className="row-gap">

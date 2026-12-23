@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { filterMembers } from '../lib/filter.js';
 import { readVisit, writeVisit } from '../lib/board.js';
-import { ORG_ROLE, orgFullName } from '../lib/model.js';
+import { ORG_ROLE, orgCompactName, orgFullName } from '../lib/model.js';
 import { peopleByOrg } from '../lib/people.js';
 import { PageBar } from '../components/Layout.jsx';
-import { TreeOrgName, TriButton } from '../components/TaskTree.jsx';
+import { TreeOrgName, TreeTools, TriButton } from '../components/TaskTree.jsx';
+import { InvitePanel } from '../components/Invite.jsx';
+import { useDisplay } from '../lib/display.jsx';
 import { Avatar, Icons } from '../components/ui.jsx';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -17,14 +19,16 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
  * belong to are ever loaded, and Personal workspaces are never listed (src/lib/people.js).
  */
 export default function People() {
-  const { uid, orgs, directory, personById } = useData();
+  const { uid, orgs, directory, personById, currentOrg } = useData();
+  const { tight } = useDisplay();
   const [search, setSearch] = useState('');
+  const [inviting, setInviting] = useState(false);
   const searchRef = useRef(null);
   // Lists start open. Closed organizations are remembered for this visit only (see board.js).
   const [closed, setClosed] = useState(() => new Set(readVisit('people', uid)?.closed || []));
   useEffect(() => { writeVisit('people', uid, { closed: [...closed] }); }, [uid, closed]);
   useEffect(() => {
-    const onVisit = (e) => { if (e.detail === 'people') { setClosed(new Set()); setSearch(''); } };
+    const onVisit = (e) => { if (e.detail === 'people') { setClosed(new Set()); setSearch(''); setInviting(false); } };
     window.addEventListener('mh-visit', onVisit);
     return () => window.removeEventListener('mh-visit', onVisit);
   }, []);
@@ -52,10 +56,18 @@ export default function People() {
     return next;
   });
 
+  const personLink = (m, org) => (m.uid === uid ? '/me' : `/people/${m.uid}?org=${encodeURIComponent(org.id)}`);
+
   return (
     <>
-      <PageBar title="People" />
+      <PageBar title="People">
+        <button type="button" className={`icon-btn${inviting ? ' is-on' : ''}`} aria-expanded={inviting} aria-controls="people-invite"
+          aria-label="Invite member" onClick={() => setInviting((v) => !v)}>
+          <Icons.plus />
+        </button>
+      </PageBar>
       <div className="page-body page-tight">
+        {inviting && <div id="people-invite"><InvitePanel defaultOrgId={currentOrg?.id} onCancel={() => setInviting(false)} /></div>}
         {everyoneCount > 4 && (
           <div className="list-tools member-tools" role="search">
             <label className="sr-only" htmlFor="member-search">Search people by name, email or phone</label>
@@ -63,8 +75,35 @@ export default function People() {
               autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
         )}
+        {!tight && groups.length > 0 && (
+          <TreeTools onExpand={() => setClosed(new Set())} onCollapse={() => setClosed(new Set(groups.map((g) => g.org.id)))} />
+        )}
         {query && !groups.length ? (
           <p className="empty">Nobody matches "{query}". <button type="button" className="textlink" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>Clear search</button></p>
+        ) : tight ? (
+          // Tight display: one row per membership, Org | Member | Role. Someone in two organizations has two rows.
+          <div role="table" className="flat flat-people" aria-label="People by organization">
+            <div role="rowgroup">
+              <div role="row" className="flat-row flat-head">
+                <span role="columnheader" className="flat-th c-org">Org</span>
+                <span role="columnheader" className="flat-th c-member">Member</span>
+                <span role="columnheader" className="flat-th c-role">Role</span>
+              </div>
+            </div>
+            <div role="rowgroup">
+              {groups.flatMap(({ org, members }) => members.map((m) => (
+                <div role="row" key={`${org.id}:${m.uid}`} className="flat-row">
+                  <span role="cell" className="flat-td c-org ent-org">
+                    <span aria-hidden="true" className="flat-clip">{orgCompactName(org)}</span><span className="sr-only">{orgFullName(org)}</span>
+                  </span>
+                  <span role="cell" className="flat-td c-member">
+                    <Link to={personLink(m, org)} className="stretched flat-title">{m.name}{m.uid === uid && ' (you)'}</Link>
+                  </span>
+                  <span role="cell" className="flat-td c-role muted-sm">{ORG_ROLE[m.role]}</span>
+                </div>
+              )))}
+            </div>
+          </div>
         ) : (
           <ul className="tree people-tree" aria-label="People by organization">
             {groups.map(({ org, members, total }) => {
@@ -84,7 +123,7 @@ export default function People() {
                     {members.map((m) => (
                       <li key={m.uid}>
                         {/* The organization travels with the link, so the person page opens "In <this organization>". */}
-                        <Link to={m.uid === uid ? '/me' : `/people/${m.uid}?org=${encodeURIComponent(org.id)}`} className="person-row">
+                        <Link to={personLink(m, org)} className="person-row">
                           <Avatar id={m.uid} name={m.name} size={32} />
                           <span className="person-row-text">
                             <strong>{m.name}{m.uid === uid && ' (you)'}</strong>

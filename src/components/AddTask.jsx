@@ -8,7 +8,7 @@ import { addTaskTargets, projectForOrg, targetProblem } from '../lib/addTask.js'
 import { assignableMembers } from '../lib/permissions.js';
 import { ensurePersonalTasks } from '../services/projects.js';
 import { createTask } from '../services/tasks.js';
-import { ErrorNote, FormHead, Icons, InfoTip, Modal, Segmented } from './ui.jsx';
+import { DateField, ErrorNote, FormHead, Icons, InfoTip, Modal, Segmented } from './ui.jsx';
 
 /**
  * "Add task": only a title is required.
@@ -130,12 +130,8 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
               <textarea className="field" rows={3} maxLength={TEXT_MAX} value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
             <div className="two-col">
-              <label className="lbl">Due date
-                <input className="field" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-              </label>
-              <label className="lbl">Follow up on
-                <input className="field" type="date" value={followUpDate} onChange={(e) => setFollowUpDate(e.target.value)} />
-              </label>
+              <DateField label="Due date" value={dueDate} onChange={setDueDate} />
+              <DateField label="Follow up on" value={followUpDate} onChange={setFollowUpDate} />
             </div>
             <Segmented label="Priority" name="add-priority" options={PRIORITY} value={priority} onChange={setPriority} />
             <label className="lbl">Who is responsible?

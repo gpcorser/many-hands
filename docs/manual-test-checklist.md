@@ -10,7 +10,7 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 
 1. **A:** Projects → New organization "Test Club" → New project "Spring clean-up".
 2. **A:** Add task. Type only "Buy trash bags". It appears under *Needs someone*.
-3. **A:** Projects → **Invite people** → invite B's email to "Spring clean-up" as Contributor. The confirmation says **nothing has been sent**. Tap **Copy link** and send it to B yourself.
+3. **A:** People → **+** (Invite member) → invite B's email to "Spring clean-up" as Contributor. The confirmation says **nothing has been sent**. Tap **Copy link** and send it to B yourself.
 4. **B:** Sign up with that email. Today shows "You aren't in any projects yet". **Signing up granted nothing.**
 5. **B:** Me → Invitations shows "Confirm your email first". Open the Firebase email, tap the link, return, and tap **I've confirmed it**. Then **Accept and join**.
 6. **B:** The project opens. Tap **Take it** on "Buy trash bags". The row shows a ✓ button.
@@ -40,7 +40,7 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 - [ ] Open a task, then ‹ Back: the same rows are open and the list is at the same scroll position. Same from a project page's ‹ back arrow.
 - [ ] Tap Projects in the navigation while already on Projects: back to the starting view.
 - [ ] **Expand all**, **Collapse all** and **Include done** are visible above the tree (no menu). Include done shows finished tasks; their projects never disappear when it's off.
-- [ ] **⋯ → Show archived projects** shows archived projects (with "· archived") and an "Archived ✕" chip; Include done does not show them.
+- [ ] **Include archived** shows archived projects (with "· archived"); Include done does not show them, and either works without the other.
 - [ ] There is no Sort by control. On desktop, the Task / Person / Status / Due headings still sort the tasks inside each project.
 - [ ] **Search**: matches open their organization and project; clearing the search restores what was open.
 - [ ] Task rows show title, then person · status · due date, never the organization or project name. Empty projects say "No active tasks".
@@ -120,6 +120,18 @@ Use two organizations you own or administer, on the emulator or test accounts on
 
 - [ ] From People (organization X), open someone who is also in Y and Z with you: the page says "In X" and "Also in" with Y and Z's short labels in blue. Tapping a label shows its full name; tapping again hides it (on desktop, hover too).
 - [ ] Someone only in X with you: no "Also in" row. Your personal list never appears.
+
+## Include done, dates, navigation and Tight display (phone first)
+
+- [ ] Today and My tasks: **Include done** is off when you arrive. Turning it on adds only tasks finished today or due today, each once. On My tasks it is greyed out on Waiting and Done.
+- [ ] Edit a task: **Clear** next to Due date and Follow up on empties the field. Save, close and reopen: still empty. The task leaves Today and Calendar, and its status is unchanged.
+- [ ] Open a task and Edit profile: the bottom tabs are still there and work. Change a field, then tap a tab: "Discard your unsaved changes?" appears. **Cancel** keeps the text.
+- [ ] Calendar: ‹ Back returns to the screen you came from. Opened from a saved link, it goes to Today. The tabs stay visible.
+- [ ] Projects → search icon: the title reads "Projects › Search". Include done and Include archived sit above the field, and the result count (or "No results") sits right under it. Include archived works with Include done off. Closing search brings back the same open/closed rows.
+- [ ] People → **+** opens Invite member. An ordinary member sees a short "only owners and administrators" note instead. Expand all / Collapse all work.
+- [ ] Me: New organization, New project and Invite members each open their form right there.
+- [ ] Me → **Tight display**: Today, My tasks, Projects and People become one-line rows, with no triangles and no Expand/Collapse. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
+- [ ] With Tight display at the largest text size: no sideways scrolling, and task names are readable.
 
 ## After the production release
 

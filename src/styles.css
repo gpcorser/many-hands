@@ -1140,3 +1140,76 @@ select.ent-org option, select.ent-project option { color: var(--ink); font-weigh
 .move-preview .check-row { align-items: flex-start; padding: var(--space-2) 0; }
 .move-preview .check-row input { flex: none; margin-top: 2px; }
 .lbl-inline { font-weight: 600; }
+
+/* ===================== Interface revision: navigation, dates, filters, Tight display ===================== */
+/* Screens with their own address (task details, Edit profile) open as non-modal "page panels": the bottom
+   navigation stays visible and usable above them, so Back and the tabs always work. */
+.modal-page { position: fixed; inset: 0 0 auto 0; z-index: 15; height: calc(100dvh - var(--nav-h) - env(safe-area-inset-bottom)); box-shadow: none; }
+html.has-page-panel { overflow: hidden; }
+@media (max-width: 899px) {
+  /* While the keyboard is up the navigation steps aside (see above); the panel takes the room. */
+  body:has(:is(input:not([type='checkbox']):not([type='radio']), textarea):focus) .modal-page { height: 100dvh; }
+}
+@media (min-width: 900px) {
+  .modal-page.modal-panel { inset: 0 0 0 auto; height: 100dvh; box-shadow: var(--shadow-side); }
+  .modal-page.modal-form { inset: 0; margin: auto; height: auto; max-height: calc(100dvh - 48px); box-shadow: var(--shadow-lg), 0 0 0 1px var(--separator); }
+}
+
+/* A date with an explicit Clear button. */
+.date-wrap { display: flex; align-items: center; gap: var(--space-2); }
+.date-wrap .field { flex: 1 1 auto; min-width: 0; }
+.date-clear { flex: 0 0 auto; min-height: var(--tap); padding: 0 var(--space-3); border: 1px solid var(--separator-strong); border-radius: var(--radius-sm); background: transparent; color: var(--link); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.date-clear:hover { background: var(--accent-soft); }
+
+/* Filter checkboxes: a switched-off one stays in place, dimmed, so the row doesn't jump between tabs. */
+.tool-check.is-off { opacity: .5; cursor: not-allowed; }
+.tool-check.is-off input { cursor: not-allowed; }
+
+/* Projects › Search: filters, field, then its status right underneath, then results. */
+.proj-body .board-search { flex: none; margin: 0 0 var(--space-1); }
+.search-status { margin: 0 0 var(--space-2); font-size: 14px; color: var(--ink-2); }
+.board-search .field { color: var(--ink); }
+
+/* Me: direct actions and the appearance settings. */
+.me-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
+.me-actions .pill { gap: var(--space-1); }
+.appearance { display: grid; gap: var(--space-2); }
+.appearance-note { margin: 0 var(--space-2); }
+.invite-panel .stack-sm { display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* ---- Tight display: flat rows, Org | Proj | Task | Person | Status ---- */
+.flat { font-size: 14px; line-height: 1.3; }
+.flat-row { position: relative; display: grid; grid-template-columns: 4.6em minmax(4.5em, 7.5em) minmax(0, 1fr) minmax(4.5em, 8em) 6.6em; align-items: center; gap: 0 var(--space-2); min-height: 40px; padding: 2px var(--space-2); border-bottom: 1px solid var(--separator); }
+.flat-head { position: sticky; top: var(--topbar-h); z-index: 2; min-height: 30px; background: var(--bg); border-bottom: 1.5px solid var(--separator-strong); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+.flat-head .sort-btn { min-height: 30px; padding: 0; font-size: 12px; }
+.flat-td, .flat-th { min-width: 0; }
+.flat-clip { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.flat-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; text-decoration: none; }
+.flat-row.is-done .flat-title { color: var(--ink-2); text-decoration: line-through; }
+.flat-row:has(.stretched:focus-visible) { outline: 3px solid var(--link); outline-offset: -3px; }
+@media (hover: hover) { .flat-row:not(.flat-head):hover { background: var(--accent-soft); } }
+.flat .badge { font-size: 11.5px; padding: 1px var(--space-2); }
+.flat-badges { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
+.flat-row.is-empty .c-task { font-style: italic; }
+.flat-sr-who, .flat-sr-status { display: none; }
+.flat-more { margin: var(--space-2) 0; }
+.flat-people .flat-row { grid-template-columns: 4.6em minmax(0, 1fr) minmax(5em, 9em); }
+@media (min-width: 900px) { .flat-head { top: 0; } }
+/* Phones: Person steps aside under 600px, Status too under 380px (both still read out, and in the task's details). */
+@media (max-width: 599px) {
+  .flat-row { grid-template-columns: 3.8em minmax(3.5em, 5.4em) minmax(0, 1fr) 6.2em; gap: 0 var(--space-2); padding: 2px var(--space-1); }
+  .flat-row > .c-who { display: none; }
+  .flat-sr-who { display: inline; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .flat-people .flat-row { grid-template-columns: 3.8em minmax(0, 1fr) minmax(4.5em, 7em); }
+}
+@media (max-width: 379px) {
+  .flat-row { grid-template-columns: 3.6em minmax(3.5em, 5em) minmax(0, 1fr); }
+  .flat-row > .c-status { display: none; }
+  .flat-sr-status { display: inline; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .flat-people .flat-row { grid-template-columns: 3.6em minmax(0, 1fr) minmax(4.5em, 6.5em); }
+}
+/* Tight display also trims other list rows a little (never below a 44px touch target). Message bubbles stay as they are. */
+[data-display='tight'] .row-list .person-row, [data-display='tight'] .list-row { min-height: var(--tap); padding-top: 2px; padding-bottom: 2px; }
+[data-display='tight'] .row-list { gap: 2px; }
+/* The hidden attribute always hides, even on lists styled as flex or grid (People groups used to stay open). */
+[hidden] { display: none !important; }

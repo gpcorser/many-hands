@@ -4,7 +4,6 @@ import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { canInvite } from '../lib/permissions.js';
 import { SHORT_LABEL_HELP, SHORT_LABEL_MAX, orgFullName, personalOrgId, personalTasksProjectId, shortLabelProblem } from '../lib/model.js';
 import {
   BOARD_COLUMNS, DEFAULT_SORT, allClosedDuringSearch, ariaSort, buildBoard, collapsedView, entryView, expandedView, nextSort,
@@ -13,7 +12,10 @@ import {
 import { createOrganization } from '../services/orgs.js';
 import { createProject, ensurePersonalTasks } from '../services/projects.js';
 import { TaskLink } from '../components/cards.jsx';
-import { Due, OrgLine, ProjectLine, TreeList, TreeTools } from '../components/TaskTree.jsx';
+import { Due, IncludeDone, OrgLine, ProjectLine, ToolCheck, TreeList, TreeTools } from '../components/TaskTree.jsx';
+import FlatBoard from '../components/FlatBoard.jsx';
+import { InvitePanel, invitableOrgs } from '../components/Invite.jsx';
+import { useDisplay } from '../lib/display.jsx';
 import { ErrorNote, Icons, InfoTip, PopMenu, StatusBadge } from '../components/ui.jsx';
 import { PageBar } from '../components/Layout.jsx';
 
@@ -58,7 +60,7 @@ export function OrgFields({ name, setName, label, setLabel, idPrefix }) {
   );
 }
 
-function NewOrgForm({ onDone, onCancel }) {
+export function NewOrgForm({ onDone, onCancel }) {
   const { user, card } = useAuth();
   const { setCurrentOrgId } = useData();
   const [name, setName] = useState('');
@@ -88,7 +90,7 @@ function NewOrgForm({ onDone, onCancel }) {
   );
 }
 
-function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
+export function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [orgId, setOrgId] = useState(defaultOrgId || orgs[0]?.id || '');
@@ -118,30 +120,6 @@ function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">
         <button type="submit" className="pill" disabled={busy || !name.trim() || !orgId}>{busy ? 'Creating…' : 'Create project'}</button>
-        <button type="button" className="textlink" onClick={onCancel}>Cancel</button>
-      </div>
-    </form>
-  );
-}
-
-function InvitePicker({ orgs, onCancel }) {
-  const { setCurrentOrgId } = useData();
-  const navigate = useNavigate();
-  const [orgId, setOrgId] = useState(orgs[0]?.id || '');
-  return (
-    <form className="inline-create" aria-label="Invite people" onSubmit={(e) => {
-      e.preventDefault();
-      setCurrentOrgId(orgId);
-      navigate('/org#invite');
-    }}>
-      <div className="lbl">
-        <label htmlFor="invite-org">Invite a member to</label>
-        <select id="invite-org" className="field select ent-org" value={orgId} onChange={(e) => setOrgId(e.target.value)}>
-          {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select>
-      </div>
-      <div className="row-gap">
-        <button type="submit" className="pill">Continue</button>
         <button type="button" className="textlink" onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -296,6 +274,7 @@ const FRESH = () => ({ view: entryView(), includeDone: false, showArchived: fals
 
 export default function Projects() {
   const { uid, orgs, projects, tasks, nameOf, orgLoadState, currentOrg, can } = useData();
+  const { tight } = useDisplay();
   const wide = useMatches(TABLE_QUERY);
   const [panel, setPanel] = useState(null); // 'org' | 'project' | 'invite' | null
   const [query, setQuery] = useState('');
@@ -303,7 +282,8 @@ export default function Projects() {
   const [visit, setVisit] = useState(() => ({ ...FRESH(), ...readVisit('projects', uid) }));
   const { view, includeDone, showArchived, sort } = visit;
   const update = (patch) => setVisit((v) => ({ ...v, ...patch }));
-  // Search keeps its own temporary open/closed state and never writes the view.
+  // Search keeps its own temporary open/closed state and never writes the view, so closing the search
+  // brings back exactly the expansion the person had.
   const [searchClosed, setSearchClosed] = useState(() => new Set());
   const searching = Boolean(query.trim());
   useEffect(() => { if (!searching) setSearchClosed(new Set()); }, [searching]);
@@ -343,11 +323,12 @@ export default function Projects() {
     return () => window.removeEventListener('mh-visit', onVisit);
   }, []);
 
+  // Include done and Include archived are independent: either can be on without the other.
   const board = useMemo(
     () => buildBoard({ orgs, projects, tasks, personName: nameOf, includeDone, includeArchived: showArchived, query, sort }),
     [orgs, projects, tasks, nameOf, includeDone, showArchived, query, sort],
   );
-  const inviteOrgs = orgs.filter((o) => canInvite(can, o));
+  const mayInvite = invitableOrgs(orgs, can).length > 0;
 
   if (!orgs.length) {
     return (
@@ -375,65 +356,83 @@ export default function Projects() {
   const shared = { board, isOpen, toggle, stateOf: orgLoadState, searching, includeDone, sort, setSort: (next) => update({ sort: next }) };
   const openPanel = (name) => setPanel(panel === name ? null : name);
   const showSearch = searchOpen || searching;
+  const closeSearch = () => { setQuery(''); setSearchOpen(false); };
   const counts = `${plural(board.groups.length, 'organization')} · ${plural(board.projectCount, 'project')} · ${plural(board.taskCount, 'task')}`;
+  const states = orgs.map((o) => orgLoadState(o.id));
+  const loadingAny = states.includes('loading');
+  const failedAny = states.includes('failed');
+  const resetKey = `${query}|${includeDone}|${showArchived}|${sort.key}${sort.dir}`;
+
+  // Right under the search field: loading, error, "No results", or the result count.
+  let status = null;
+  if (searching) {
+    if (!board.groups.length && loadingAny) status = <p className="search-status" role="status">Loading…</p>;
+    else if (!board.groups.length) {
+      status = (
+        <p className="search-status" role="status">
+          No results for “{query.trim()}”{!includeDone || !showArchived ? ` (${[!includeDone && 'done tasks', !showArchived && 'archived projects'].filter(Boolean).join(' and ')} not included)` : ''}.{' '}
+          <button type="button" className="textlink" onClick={() => setQuery('')}>Clear search</button>
+        </p>
+      );
+    } else {
+      status = (
+        <p className="search-status" role="status">
+          {counts} match{loadingAny && ' · still loading'}{failedAny && ' · some organizations couldn’t be searched'}
+        </p>
+      );
+    }
+  }
 
   return (
     <>
       {/* One compact bar: the page's only heading, then search and secondary actions. */}
-      <PageBar title="Projects" wide>
+      <PageBar title={showSearch ? 'Projects › Search' : 'Projects'} wide>
         <button type="button" className={`icon-btn${showSearch ? ' is-on' : ''}`} aria-expanded={showSearch} aria-controls="board-search"
-          aria-label="Search projects and tasks" onClick={() => {
-            if (showSearch && searching) { setQuery(''); setSearchOpen(false); } else setSearchOpen(!showSearch);
-          }}>
-          <Icons.search />
+          aria-label={showSearch ? 'Close search' : 'Search projects and tasks'} onClick={() => (showSearch ? closeSearch() : setSearchOpen(true))}>
+          {showSearch ? <Icons.close width="22" height="22" /> : <Icons.search />}
         </button>
         <PopMenu label="More actions" icon={<Icons.more />}>
           {(close) => (
             <>
               <button type="button" className="pop-item" onClick={() => { close(); openPanel('project'); }}>New project</button>
               <button type="button" className="pop-item" onClick={() => { close(); openPanel('org'); }}>New organization</button>
-              {inviteOrgs.length > 0 && <button type="button" className="pop-item" onClick={() => { close(); openPanel('invite'); }}>Invite member</button>}
-              <button type="button" className="pop-item"
-                onClick={() => { close(); update({ showArchived: !showArchived }); }}>
-                {showArchived ? 'Hide archived projects' : 'Show archived projects'}
-              </button>
+              {mayInvite && <button type="button" className="pop-item" onClick={() => { close(); openPanel('invite'); }}>Invite member</button>}
             </>
           )}
         </PopMenu>
       </PageBar>
       <div className="page-body page-body-wide proj-body">
+        {/* Filters first (above the search field when searching), then the field, its status, the results. */}
+        <div className="tree-tools filter-row" role="group" aria-label="Filters">
+          <IncludeDone checked={includeDone} onChange={(v) => update({ includeDone: v })} />
+          <ToolCheck label="Include archived" checked={showArchived} onChange={(v) => update({ showArchived: v })} />
+        </div>
         {showSearch && (
-          <label className="board-search" id="board-search">
-            <span className="sr-only">Search organizations, projects, tasks and people</span>
-            <input type="search" className="field field-compact" placeholder="Search projects and tasks" autoFocus={searchOpen && !searching} value={query}
-              onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); setSearchOpen(false); } }} />
-          </label>
+          <div className="board-search" id="board-search" role="search">
+            <label className="sr-only" htmlFor="board-search-field">Search organizations, projects, tasks and people</label>
+            <input id="board-search-field" type="search" className="field field-compact" placeholder="Search projects and tasks" autoFocus={searchOpen && !searching} value={query}
+              onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }} />
+          </div>
         )}
-        <TreeTools onExpand={expandAll} onCollapse={collapseAll}>
-          <label className="tool-check">
-            <input type="checkbox" checked={includeDone} onChange={(e) => update({ includeDone: e.target.checked })} />
-            Include done
-          </label>
-          {showArchived && (
-            <button type="button" className="flag-chip" onClick={() => update({ showArchived: false })} aria-label="Showing archived projects. Hide them">
-              Archived <Icons.close />
-            </button>
-          )}
-        </TreeTools>
+        {status}
+        {!tight && !(searching && !board.groups.length) && <TreeTools onExpand={expandAll} onCollapse={collapseAll} />}
         {/* Close only if this panel is still the open one: the save can finish after another was opened. */}
         {panel === 'org' && <NewOrgForm onDone={() => setPanel((p) => (p === 'org' ? null : p))} onCancel={() => setPanel(null)} />}
         {panel === 'project' && <NewProjectForm orgs={orgs} defaultOrgId={currentOrg?.id} onCancel={() => setPanel(null)} />}
-        {panel === 'invite' && <InvitePicker orgs={inviteOrgs} onCancel={() => setPanel(null)} />}
+        {panel === 'invite' && <InvitePanel defaultOrgId={currentOrg?.id} onCancel={() => setPanel(null)} />}
 
-        <p className={searching ? 'muted-sm' : 'sr-only'} aria-live="polite">
-          {counts}{searching && ` matching “${query.trim()}”`}
-        </p>
+        {!searching && <p className="sr-only" aria-live="polite">{counts}</p>}
 
-        {searching && !board.groups.length ? (
-          <p className="empty">
-            Nothing matches “{query.trim()}”.{' '}
-            <button type="button" className="textlink" onClick={() => setQuery('')}>Clear search</button>
-          </p>
+        {searching && !board.groups.length ? null : tight ? (
+          <>
+            {orgs.filter((o) => orgLoadState(o.id) !== 'ready').map((o) => (
+              <p key={o.id} className={`board-note${orgLoadState(o.id) === 'failed' ? ' board-note-error' : ''}`} role="status">
+                <span className="ent-org">{orgFullName(o)}</span>: {orgLoadState(o.id) === 'failed' ? 'couldn’t load its projects and tasks.' : 'loading projects and tasks…'}
+              </p>
+            ))}
+            <FlatBoard board={board} label="Projects and tasks" withEmpty sort={sort} setSort={(next) => update({ sort: next })}
+              emptyText={emptyText(includeDone)} resetKey={resetKey} />
+          </>
         ) : wide ? <TreeTable {...shared} /> : (
           <TreeList {...shared} label="Organizations, projects and tasks" emptyText={emptyText(includeDone)}
             notice={(g, state) => (state !== 'ready' || !g.projects.length ? <OrgNotice state={state} group={g} searching={searching} /> : null)} />

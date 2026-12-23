@@ -126,8 +126,9 @@ test('an invited person joins after verifying their email, sees the whole organi
   // Invite the second person to "Open house" only. Creating an invitation sends nothing by itself.
   const guestEmail = `guest${id}@example.com`;
   await owner.goto('./#/projects');
+  // The real form opens right here (no detour to another page); this account can invite into one organization.
   await boardAction(owner, 'Invite member');
-  await owner.getByRole('button', { name: 'Continue' }).click();
+  await expect(owner.getByText(`To Shared Club ${id}`)).toBeVisible();
   await owner.getByLabel('Member email').fill(guestEmail);
   await owner.getByLabel('Project (optional)').selectOption({ label: 'Open house' });
   await owner.getByRole('button', { name: 'Create invitation' }).click();
@@ -378,7 +379,9 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(page.getByRole('link', { name: 'Clean the deck' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Corser Partners' })).toHaveCount(0);
   await search.fill('zzz nothing');
-  await expect(page.getByText('Nothing matches “zzz nothing”.')).toBeVisible();
+  // The status sits right under the field: "No results", saying which filters are off.
+  await expect(page.getByRole('heading', { level: 1, name: 'Projects › Search' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'No results for “zzz nothing” (done tasks and archived projects not included).' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeHidden();
@@ -416,20 +419,29 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await includeDone.uncheck();
   await expect(page.getByRole('link', { name: 'Clean the deck' })).toHaveCount(0);
 
-  // Archived projects are a separate choice in the More menu, not part of Include done.
+  // Include archived is its own visible checkbox, independent of Include done in both directions.
   await page.getByRole('link', { name: 'Quarterly review' }).click();
   await page.getByText('Project settings').click();
   await page.getByRole('button', { name: 'Archive project' }).click();
   await expect(page.locator('.row-badges').getByText('Archived', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Projects' }).click();
   await expect(page.getByRole('link', { name: 'Quarterly review' })).toHaveCount(0);
+  const includeArchived = page.getByRole('checkbox', { name: 'Include archived' });
   await includeDone.check();
-  await expect(page.getByRole('link', { name: 'Quarterly review' })).toHaveCount(0);
-  await boardAction(page, 'Show archived projects');
+  await expect(page.getByRole('link', { name: 'Quarterly review' })).toHaveCount(0); // done doesn't bring archived
+  await includeDone.uncheck();
+  await includeArchived.check();
+  await expect(page.getByRole('link', { name: 'Quarterly review' })).toBeVisible(); // archived without done
+  // Searching finds the archived (empty) project too, while it's included.
+  await page.getByRole('button', { name: 'Search projects and tasks' }).click();
+  await page.getByRole('searchbox', { name: /Search/ }).fill('quarterly');
   await expect(page.getByRole('link', { name: 'Quarterly review' })).toBeVisible();
-  await page.getByRole('button', { name: 'Showing archived projects. Hide them' }).click();
-  await expect(page.getByRole('link', { name: 'Quarterly review' })).toHaveCount(0);
-  await expect(includeDone).toBeChecked();
+  await includeArchived.uncheck();
+  await expect(page.getByRole('status').filter({ hasText: 'No results for “quarterly”' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close search' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+  await includeDone.check();
+  await expect(includeArchived).not.toBeChecked();
 
   // The organization name opens its details (the triangle is a separate control). The short label is edited there.
   await page.getByRole('link', { name: 'Corser Partners' }).click();

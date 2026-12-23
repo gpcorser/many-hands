@@ -237,3 +237,16 @@ Rules that apply to everyone:
 - `validProject` gains two optional fields (`moveFrom`, `moveBy`). There is no data migration.
 - A very large project may need several batches. Each batch stays well below Firestore's 500-write limit and the rules' lookup limits, and the halving retry covers the rest.
 
+## ADR-015: Page panels keep the navigation; Tight display is a second rendering of the same board (December 2026)
+
+**Context.** Task details and Edit profile opened as modal dialogs. On phones they covered the bottom navigation, so the only way out was the panel's own Back. Lists of hundreds of tasks needed a denser view than the Organization → Project → Task tree.
+
+**Decision.**
+- Screens that have their own address (task details, Edit profile) open as **page panels**: a `<dialog>` opened with `show()` instead of `showModal()`. They sit above the content and below the navigation, and the content underneath is made `inert`, so there is still one title and nothing hidden to tab into. Esc, the panel's Back and the navigation all leave it. Transient dialogs (Add task, confirmations) stay modal.
+- Back uses React Router's history index: with an earlier entry it goes back one step (scroll and state come back), otherwise to a fixed screen in the app. Unsaved edits register with `src/lib/unsaved.js`, and the navigation, Back links and panel Close ask before discarding them. Browser Back is not intercepted (`HashRouter` has no blocker).
+- **Tight display** is a preference, not a new data path. `flatRows()` flattens the board that `buildBoard()` already built, so filters, sorting and counts are the same in both displays and no query, listener or rule changed. It renders as an ARIA table of CSS grid rows, so a whole row can be one tap target. Rows are paged 150 at a time with "Show N more"; nothing is dropped silently.
+- The preference is stored under `many-hands-display:<uid>`. That key deliberately doesn't start with `mh-`, so logging out (ADR-006) keeps it: it is a display choice, not personal data, and it is keyed by account, so another account on the device never reads it.
+- Include done on Today uses only stored fields. A finished task with a past date counts as "today's" when its `updatedAt` is today, because there is no separate completion timestamp.
+
+**Consequences.** No schema, rules or data change. Scaling is unchanged: every organization's tasks are still loaded by one listener each (as before), so a very large organization costs the same reads in either display. Tight display only reduces what is drawn.
+

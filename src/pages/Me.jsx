@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -8,13 +9,19 @@ import { displayPhone, phoneDigits } from '../lib/phone.js';
 import { createPersonalWorkspace } from '../services/orgs.js';
 import { createProject } from '../services/projects.js';
 import { PageBar } from '../components/Layout.jsx';
-import { Avatar, ErrorNote, Icons, InfoTip, ThemeSwitch } from '../components/ui.jsx';
+import { Avatar, ErrorNote, Icons, InfoTip, Switch, ThemeSwitch } from '../components/ui.jsx';
+import { useDisplay } from '../lib/display.jsx';
+import { NewOrgForm, NewProjectForm } from './Projects.jsx';
+import { InvitePanel } from '../components/Invite.jsx';
 import { useTheme } from '../lib/theme.jsx';
 
 export default function Me() {
   const { user, member, card, isAdmin, emailVerified, logOut } = useAuth();
   const { dark, toggle } = useTheme();
-  const { orgs, setCurrentOrgId } = useData();
+  const { orgs, setCurrentOrgId, currentOrg } = useData();
+  const { tight, setTight } = useDisplay();
+  const [panel, setPanel] = useState(null); // 'org' | 'project' | 'invite' | null
+  const toggleAction = (name) => setPanel((p) => (p === name ? null : name));
   const navigate = useNavigate();
   const { busy, error, run } = useAction();
   const hasPersonal = orgs.some((o) => o.id === personalOrgId(user.uid));
@@ -71,15 +78,29 @@ export default function Me() {
             <button type="button" className="pill pill-sm pill-plain" onClick={startPersonal} disabled={busy}>Start my private personal list</button>
           )}
           <ErrorNote>{error}</ErrorNote>
+          {/* Each action opens its real form right here. */}
+          <div className="me-actions" role="group" aria-label="Create and invite">
+            <button type="button" className="pill pill-sm pill-plain" aria-expanded={panel === 'org'} onClick={() => toggleAction('org')}><Icons.plus width="18" height="18" />New organization</button>
+            <button type="button" className="pill pill-sm pill-plain" aria-expanded={panel === 'project'} onClick={() => toggleAction('project')}><Icons.plus width="18" height="18" />New project</button>
+            <button type="button" className="pill pill-sm pill-plain" aria-expanded={panel === 'invite'} onClick={() => toggleAction('invite')}><Icons.plus width="18" height="18" />Invite members</button>
+          </div>
+          {panel === 'org' && <NewOrgForm onDone={() => setPanel(null)} onCancel={() => setPanel(null)} />}
+          {panel === 'project' && (orgs.length
+            ? <NewProjectForm orgs={orgs} defaultOrgId={currentOrg?.id} onCancel={() => setPanel(null)} />
+            : <p className="muted-sm">Start an organization or your private list first; projects live in one.</p>)}
+          {panel === 'invite' && <InvitePanel defaultOrgId={currentOrg?.id} onCancel={() => setPanel(null)} />}
           <ul className="row-list">
             <li><Link to="/invites" className="list-row"><span className="list-row-main">Invitations</span><Icons.chevron /></Link></li>
-            <li><Link to="/projects" className="list-row"><span className="list-row-main">New organization or project</span><Icons.chevron /></Link></li>
-            <li className="phone-only"><Link to="/calendar" className="list-row"><span className="list-row-main">Calendar</span><Icons.chevron /></Link></li>
+            <li className="phone-only"><Link to="/calendar" state={{ fromLabel: 'Me' }} className="list-row"><span className="list-row-main">Calendar</span><Icons.chevron /></Link></li>
             {isAdmin && <li><Link to="/admin" className="list-row"><span className="list-row-main">App admin</span><Icons.chevron /></Link></li>}
           </ul>
         </section>
 
-        <ThemeSwitch dark={dark} onToggle={toggle} />
+        <div className="appearance" role="group" aria-label="Appearance">
+          <ThemeSwitch dark={dark} onToggle={toggle} />
+          <Switch label="Tight display" on={tight} onToggle={() => setTight(!tight)} />
+          <p className="muted-sm appearance-note">Tight display shows Today, My tasks, Projects and People as compact one-line rows. Saved for this account on this device.</p>
+        </div>
         <div className="logout-row">
           <button type="button" className="textlink muted-link" onClick={logOut}>Log out</button>
           <InfoTip label="About logging out" text="Logging out clears what this device saved for offline use." />

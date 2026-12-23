@@ -1221,3 +1221,9 @@ html.has-page-panel { overflow: hidden; }
 [data-display='tight'] .row-list { gap: 2px; }
 /* The hidden attribute always hides, even on lists styled as flex or grid (People groups used to stay open). */
 [hidden] { display: none !important; }
+/* Profile photos replace the initials in the same circle. */
+.avatar.has-photo { overflow: hidden; background: var(--bg-alt); }
+.avatar.has-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Edit profile: photo picker. */
+.photo-picker { display: grid; justify-items: center; gap: var(--space-2); text-align: center; }
+.photo-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-2); }

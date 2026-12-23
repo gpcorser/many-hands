@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../firebase.js';
+import { prunePhotos, syncPhoto } from '../services/photos.js';
+import { personalOrgId } from './model.js';
 import { useAuth } from './auth.jsx';
 import { watchMyOrgMemberships, watchOrg, watchOrgDirectory } from '../services/orgs.js';
 import { watchOrgProjectMembers, watchOrgProjects } from '../services/projects.js';
@@ -76,8 +78,9 @@ const CURRENT_ORG_KEY = 'mh-current-org';
  * screens can show a clear error instead of loading forever.
  */
 export function DataProvider({ children }) {
-  const { user } = useAuth();
+  const { user, member } = useAuth();
   const uid = user.uid;
+  const myPhoto = member?.photo || null;
   const [orgMemberships, setOrgMemberships] = useState(null);
   // Reading your own memberships is always allowed by the current rules. If it's refused, the database
   // is still on the previous rules (mid-release), so the app says so instead of looking empty.
@@ -118,6 +121,21 @@ export function DataProvider({ children }) {
   }, [uid]);
 
   const orgIds = useMemo(() => (orgMemberships || []).map((m) => m.orgId).sort(), [orgMemberships]);
+
+  // Organizations other people can be in (photos are never copied into a Personal workspace).
+  const sharedCards = useMemo(() => (orgMemberships || []).filter((m) => m.orgId !== personalOrgId(uid)), [orgMemberships, uid]);
+
+  // A photo saved before joining an organization is copied there once, so its members see it too.
+  // Failures (offline) just leave initials there; the next visit tries again.
+  const syncKey = myPhoto && orgMemberships ? `${myPhoto}:${sharedCards.filter((m) => m.photo !== myPhoto).map((m) => m.orgId).sort().join(',')}` : '';
+  useEffect(() => {
+    if (!syncKey || syncKey.endsWith(':') || !navigator.onLine) return;
+    syncPhoto(db, uid, myPhoto, sharedCards).catch((e) => console.warn('Photo not copied to new organizations:', e?.code || e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncKey]);
+
+  // Leaving (or being removed from) an organization forgets its members' photos at once.
+  useEffect(() => { if (orgMemberships) prunePhotos(orgIds); }, [orgMemberships, orgIds]);
 
   const orgDocs = useKeyed(orgIds, (id, ok, err) => watchOrg(db, id, ok, err));
   const directories = useKeyed(orgIds, (id, ok, err) => watchOrgDirectory(db, id, ok, err), []);
@@ -192,6 +210,17 @@ export function DataProvider({ children }) {
     };
     const projectsIn = (orgId) => projects.filter((p) => p.orgId === orgId);
 
+    // Which photo to show for a person, from what this account may already read: my own profile, or the
+    // directory card in the given organization (else any shared one). null = initials.
+    const photoOf = (personId, orgId = null) => {
+      if (personId === uid) return myPhoto ? { uid, orgId: null, v: myPhoto } : null;
+      for (const id of orgId ? [orgId] : orgIds) {
+        const c = (directories[id] || []).find((m) => m.uid === personId);
+        if (c?.photo) return { uid: personId, orgId: id, v: c.photo };
+      }
+      return null;
+    };
+
     // A conversation can take a reply while we still share an organization (the rules check the same).
     // Read/unread doesn't depend on this: old conversations can still be read and marked.
     const canReplyTo = (otherId) => otherId !== uid && personById.has(otherId);
@@ -239,10 +268,11 @@ export function DataProvider({ children }) {
       readStates,
       unreadCount: unread.length,
       unreadIds: new Set(unread.map((c) => c.id)),
+      photoOf,
       // Used by permission checks in src/lib/permissions.js.
       can: { uid, orgRole, projectRole },
     };
-  }, [updating, uid, orgMemberships, orgIds, orgDocs, directories, orgProjectLists, orgTaskLists, orgRosters, chosenOrgId, setCurrentOrgId, conversations, conversationsError, readStates]);
+  }, [myPhoto, updating, uid, orgMemberships, orgIds, orgDocs, directories, orgProjectLists, orgTaskLists, orgRosters, chosenOrgId, setCurrentOrgId, conversations, conversationsError, readStates]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

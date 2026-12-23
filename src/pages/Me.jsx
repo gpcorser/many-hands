@@ -10,6 +10,7 @@ import { createPersonalWorkspace } from '../services/orgs.js';
 import { createProject } from '../services/projects.js';
 import { PageBar } from '../components/Layout.jsx';
 import { Avatar, ErrorNote, Icons, InfoTip, Switch, ThemeSwitch } from '../components/ui.jsx';
+import PersonAvatar from '../components/PersonAvatar.jsx';
 import { useDisplay } from '../lib/display.jsx';
 import { NewOrgForm, NewProjectForm } from './Projects.jsx';
 import { InvitePanel } from '../components/Invite.jsx';
@@ -46,7 +47,7 @@ export default function Me() {
         {/* One compact summary: small avatar, name, Edit, then email and phone. */}
         <section className="profile-card" aria-label="Your profile">
           <div className="profile-head">
-            <Avatar id={user.uid} name={member.name} size={40} />
+            <PersonAvatar uid={user.uid} name={member.name} size={40} />
             <strong className="profile-name">{member.name}</strong>
             <Link to="/me/edit" className="pill pill-sm pill-plain" aria-label="Edit profile">Edit</Link>
           </div>

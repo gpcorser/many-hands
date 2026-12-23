@@ -134,6 +134,17 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] With Tight display at the largest text size: no sideways scrolling, and task names are readable.
 - [ ] Phone font size at its largest (Settings → Display → Font size and style): on Today and My tasks, **Mark done** is fully visible (below the task name if needed) and easy to tap. The Open/Waiting/Delegated/Done choices wrap instead of overlapping.
 
+## Project short labels and profile photos
+
+- [ ] New project: Short label is optional. "two words" or "fair-2" shows an error, and Create stays possible after you clear it.
+- [ ] Project settings: set the label to FAIR and Save. "Saved." appears and the panel stays open. Tight display shows FAIR in Proj. Searching "fair" finds the project. Clear the label and Save: the full name is back.
+- [ ] As a contributor (not a manager), Project settings isn't offered.
+- [ ] Edit profile → Choose photo: pick a large phone photo. A square preview appears. Cancel discards it. Choose it again → Save photo → "Photo saved." (takes a second or two at most).
+- [ ] The photo shows in the sidebar or Me, and for another member of the same organization on People. Someone in no shared organization never sees it.
+- [ ] Remove photo → Keep it does nothing. Remove → Remove brings initials back everywhere.
+- [ ] Owner removes a member from the organization: that member no longer sees anyone's photo from there, and nobody there sees theirs.
+- [ ] Pick a PDF or other non-image: "Choose a JPEG, PNG, WebP or GIF image." Pick a HEIC photo on Samsung: it is used, or you see "This phone couldn’t open that image…"
+
 ## After the production release
 
 - [ ] (Organization-wide visibility release) Rules were deployed **before** merging (`docs/deploying-rules.md`). Nobody saw "Many Hands is being updated".

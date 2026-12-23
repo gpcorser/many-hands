@@ -72,16 +72,20 @@ export function Logo({ size = 26 }) {
 // Five color pairs, defined per theme in theme.css (--avatar-N-bg / --avatar-N-fg).
 const AVATAR_TONES = 5;
 
-export function Avatar({ id = '', name = '', size = 36 }) {
+// Initials in a colored circle; with `src`, the photo instead. A photo that fails to load (deleted, replaced,
+// refused, offline) falls back to the initials. Decorative: the person's name is always next to it.
+export function Avatar({ id = '', name = '', size = 36, src = null }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?';
   const hash = [...id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+  const [broken, setBroken] = useState(null);
+  const showPhoto = src && broken !== src;
   return (
     <span
-      className={`avatar avatar-tone-${hash % AVATAR_TONES}`}
+      className={`avatar avatar-tone-${hash % AVATAR_TONES}${showPhoto ? ' has-photo' : ''}`}
       aria-hidden="true"
       style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
     >
-      {initials}
+      {showPhoto ? <img src={src} alt="" width={size} height={size} loading="lazy" decoding="async" onError={() => setBroken(src)} /> : initials}
     </span>
   );
 }

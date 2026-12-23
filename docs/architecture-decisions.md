@@ -250,3 +250,31 @@ Rules that apply to everyone:
 
 **Consequences.** No schema, rules or data change. Scaling is unchanged: every organization's tasks are still loaded by one listener each (as before), so a very large organization costs the same reads in either display. Tight display only reduces what is drawn.
 
+## ADR-016: Project short labels; profile photos as rules-protected Firestore thumbnails (December 2026)
+
+**Context.** Tight display's Proj column needed something shorter than a project name, and people asked for profile photos. Who may see a person (their directory card) is decided per organization in Firestore rules. A first version kept photos in Cloud Storage. Review showed that any member allowed to read a file can call `getDownloadURL()` and get a link that **never expires, works without signing in, and can't be revoked from the app** (only in the Firebase console, or by deleting the file). Storage rules can't tell that call apart from an ordinary read. So copied links would bypass the membership rules, and only a backend (Cloud Functions or signed URLs) could prevent it. Storage also needed the Blaze plan.
+
+**Decision.**
+- `projects.shortLabel` is optional and uses the organization label's format and validator (`validShortLabel()`). It is a display value only: not unique, not an identifier, no backfill. Empty input removes the field.
+- A photo is a **128×128 JPEG of at most 15 KB, stored as base64 text in Firestore** (20,000 characters at most, checked by the rules). The phone crops, resizes and re-encodes it, which also drops location and other metadata.
+  - `profilePhotos/{uid}` is the owner's private copy (the source for organizations joined later).
+  - `orgPhotos/{orgId}_{uid}` is one copy per organization, because the rules can check one named organization but can't ask "do these two people share any organization". Personal workspaces get none.
+  - The profile and each directory card keep only `photo`, a version number, so lists know a photo exists without loading it.
+- **Every view is checked by the rules when it happens.** An organization copy can be read by a single-document get only (no queries), by an active member of that organization, while the photo's owner is also a member. There is no URL to copy: the app shows the image from the data it read (`data:` URL), so nothing outside the rules can serve it.
+- **Revocation.** Leaving or being removed from an organization deletes that organization's copy in the same batch as the membership. Even if a copy were left behind, the read rule fails as soon as either person stops being a member.
+- **Ownership and cleanup.** Only the person writes their photo. The person, or the organization's owner/admin, may delete an organization copy, so removals and moderation can clean up. Saving, removing and copying are single batches: they happen completely or not at all.
+- **Caching.** The app reads each photo once per version per visit and keeps it in memory only. It drops an organization's photos when that organization leaves the list, and clears everything on sign-out, which also wipes Firestore's offline copy (ADR-006). A refused read isn't cached, so the next view asks the rules again.
+
+**Alternatives considered.**
+- Cloud Storage with `getBlob` instead of download links: the app would hold no links, but any member could still mint a permanent one. Rejected.
+- Cloud Storage behind a Cloud Function or signed URLs: full enforcement, but needs Blaze, a deployed backend and more upkeep. Rejected for now.
+- Full-size images in Firestore: too big for lists. Thumbnails are enough for avatars.
+
+**Consequences.**
+- No Storage, no Blaze, no CORS: the photo cost is ordinary Firestore usage. That is about 13–20 KB per copy, one read per photo per visit, and one write per organization when saving.
+- **Accepted caching limits** (owner's decision, December 2026: the app serves people who know each other, and no infrastructure is added only to prevent copying):
+  - A member allowed to see a photo can save it, and anything already downloaded or cached can't be recalled. The rules stop *new* reads after access ends; they don't erase copies.
+  - On a device, a photo stays in that tab's memory until the tab reloads or signs out. Leaving or being removed from an organization drops that organization's photos at the next update of the membership list.
+  - Firestore's offline copy can still show a photo while the device is offline, until it reconnects or signs out (sign-out wipes it, ADR-006).
+  - A changed photo replaces the old one on other screens when they next load that person's card (the version number changes); an old copy may show until then.
+- This reverses an earlier requirement ("no blobs in Firestore") for these small thumbnails only, with the user's agreement.

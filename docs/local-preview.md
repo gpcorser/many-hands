@@ -63,6 +63,6 @@ The migration script refuses a `demo-` project without the emulator, refuses a r
 
 ```powershell
 npm test             # unit tests, no Java needed
-npm run test:rules   # rules, chat, migration, release-gap and starting-organization tests (emulator)
+npm run test:rules   # rules, chat, migration, release-gap and starting-organization tests (emulators)
 npm run test:e2e     # browser tests; first run once: npx playwright install chromium
 ```

@@ -144,6 +144,30 @@ This builds on the task-tree release, so release that one first (its rules, then
 
 **Rollback.** Revert the merge first. Restoring the previous rules is optional, but finish any move that's under way before you do (see the table).
 
+## Release: project short labels and profile photos
+
+This builds on the interface release (Include done, Tight display), which has **no rules change**: release that one by merging alone. This release needs **only `firestore.rules`**: no Storage, no billing and no data changes.
+
+The rules allow these new things, and nothing else changes:
+- projects may carry an optional `shortLabel` (same format and same editors as other project settings);
+- `members/{uid}` and a person's own `orgMembers` cards may carry an optional `photo` version number, set only by that person;
+- two new collections: `profilePhotos/{uid}` (private) and `orgPhotos/{orgId}_{uid}` (members of that organization, while the owner is a member too). Each holds a JPEG thumbnail of at most 20,000 characters.
+
+| State | What happens | Safe? |
+| --- | --- | --- |
+| **New rules, old app** | The old app never writes these fields or collections. Everything it does is accepted as before. | Yes |
+| **New app, old rules** (merged before the rules deploy) | Setting a short label or saving a photo is refused ("You don't have permission to do that.") and nothing is written, because each is a single batch. Everyone shows initials. Removing a member is also refused, because that batch now deletes the photo copy too. | Yes, but removals wait for the rules: deploy them first |
+| **Cached PWAs** | Behave as "old app" until reopened. | Yes |
+
+**Order:**
+1. Check out this pull request's commit and run `npm.cmd run test:rules`.
+2. Deploy `firestore.rules` (dry run first, as above).
+3. Merge only after "Deploy complete!".
+
+**No data changes.** There is no backfill: existing projects have no label and everyone starts with initials.
+
+**Rollback.** Revert the merge first. Restoring the previous rules is optional, but do it only after the revert: under the old rules, a project with a short label, and a profile or directory card with a `photo` number, can't be edited until that field is removed. Photo documents left behind are unreadable under the old rules.
+
 ## Automated deployment (not configured)
 
 `.github/workflows/deploy-firestore-rules.yml` can deploy the rules from GitHub, but it is **manual only** and needs credentials that don't exist yet:

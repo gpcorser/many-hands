@@ -5,6 +5,7 @@ import { useData } from '../lib/data.jsx';
 import { friendlyError, useAction } from '../lib/errors.js';
 import { markConversationRead, markConversationUnread } from '../services/chatReads.js';
 import { Avatar, ErrorNote, InfoTip, formatWhen } from '../components/ui.jsx';
+import PersonAvatar from '../components/PersonAvatar.jsx';
 import { PageBar } from '../components/Layout.jsx';
 
 const latestFirst = (a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0);
@@ -23,7 +24,7 @@ function ConversationRow({ conversation, uid, unread }) {
     <li className={`conversation-row${unread ? ' is-unread' : ''}`}>
       <Link to={`/messages/${conversation.id}`} className="conversation-link">
         <span className="unread-dot" aria-hidden="true" />
-        <Avatar id={otherId} name={name} size={40} />
+        <PersonAvatar uid={otherId} name={name} size={40} />
         {/* Name on the first line; time and preview share the second, so nothing squeezes the name. */}
         <span className="conversation-copy">
           <strong className="conversation-name">{unread && <span className="sr-only">Unread: </span>}{name}</strong>

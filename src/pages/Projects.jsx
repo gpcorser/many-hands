@@ -4,7 +4,7 @@ import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { SHORT_LABEL_HELP, SHORT_LABEL_MAX, orgFullName, personalOrgId, personalTasksProjectId, shortLabelProblem } from '../lib/model.js';
+import { PROJECT_LABEL_HELP, SHORT_LABEL_HELP, SHORT_LABEL_MAX, orgFullName, personalOrgId, personalTasksProjectId, shortLabelProblem } from '../lib/model.js';
 import {
   BOARD_COLUMNS, DEFAULT_SORT, allClosedDuringSearch, ariaSort, buildBoard, collapsedView, entryView, expandedView, nextSort,
   openChecker, plural, readVisit, toggled, visibleRows, writeVisit,
@@ -35,27 +35,34 @@ function useMatches(queryText) {
   return matches;
 }
 
+/** The optional short label field shared by organizations and projects (same format, not unique). */
+export function ShortLabelField({ value, onChange, idPrefix, example = 'ALNO', help = SHORT_LABEL_HELP }) {
+  const problem = shortLabelProblem(value);
+  return (
+    <div className="lbl">
+      <span className="lbl-row">
+        <label htmlFor={`${idPrefix}-label`}>Short label <span className="muted-sm">(optional)</span></label>
+        <InfoTip label="Short label format" text={`${help} One word, up to ${SHORT_LABEL_MAX} letters or digits.`} />
+      </span>
+      <input id={`${idPrefix}-label`} className="field field-label-input" maxLength={SHORT_LABEL_MAX} placeholder={`e.g. ${example}`}
+        autoCapitalize="characters" autoComplete="off" spellCheck={false}
+        aria-describedby={problem ? `${idPrefix}-label-err` : undefined}
+        aria-invalid={problem ? 'true' : undefined}
+        value={value} onChange={(e) => onChange(e.target.value)} />
+      {problem && <span id={`${idPrefix}-label-err`} className="field-error" role="alert">{problem}</span>}
+    </div>
+  );
+}
+
 /** Organization name plus the optional short label. Used here and on the organization page. */
 export function OrgFields({ name, setName, label, setLabel, idPrefix }) {
-  const problem = shortLabelProblem(label);
   return (
     <>
       <label className="lbl" htmlFor={`${idPrefix}-name`}>Organization name
         <input id={`${idPrefix}-name`} className="field" required maxLength={80} placeholder="e.g. Alano Club"
           value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <div className="lbl">
-        <span className="lbl-row">
-          <label htmlFor={`${idPrefix}-label`}>Short label <span className="muted-sm">(optional)</span></label>
-          <InfoTip label="Short label format" text={`${SHORT_LABEL_HELP} One word, up to ${SHORT_LABEL_MAX} letters or digits.`} />
-        </span>
-        <input id={`${idPrefix}-label`} className="field field-label-input" maxLength={SHORT_LABEL_MAX} placeholder="e.g. ALNO"
-          autoCapitalize="characters" autoComplete="off" spellCheck={false}
-          aria-describedby={problem ? `${idPrefix}-label-err` : undefined}
-          aria-invalid={problem ? 'true' : undefined}
-          value={label} onChange={(e) => setLabel(e.target.value)} />
-        {problem && <span id={`${idPrefix}-label-err`} className="field-error" role="alert">{problem}</span>}
-      </div>
+      <ShortLabelField value={label} onChange={setLabel} idPrefix={idPrefix} />
     </>
   );
 }
@@ -95,12 +102,15 @@ export function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
   const navigate = useNavigate();
   const [orgId, setOrgId] = useState(defaultOrgId || orgs[0]?.id || '');
   const [name, setName] = useState('');
+  const [label, setLabel] = useState('');
   const { busy, error, run } = useAction();
   const uid = useId();
+  const bad = Boolean(shortLabelProblem(label));
   return (
     <form className="inline-create" aria-label="New project" onSubmit={(e) => {
       e.preventDefault();
-      run(async () => navigate(`/projects/${await createProject(db, user.uid, orgId, { name })}`));
+      if (bad) return;
+      run(async () => navigate(`/projects/${await createProject(db, user.uid, orgId, { name, shortLabel: label })}`));
     }}>
       {orgs.length > 1 && (
         <div className="lbl">
@@ -117,9 +127,10 @@ export function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
         </span>
         <input id={`${uid}-name`} className="field" autoFocus required maxLength={120} placeholder="e.g. Spring clean-up" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
+      <ShortLabelField value={label} onChange={setLabel} idPrefix={`${uid}-p`} example="SPRING" help={PROJECT_LABEL_HELP} />
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">
-        <button type="submit" className="pill" disabled={busy || !name.trim() || !orgId}>{busy ? 'Creating…' : 'Create project'}</button>
+        <button type="submit" className="pill" disabled={busy || !name.trim() || !orgId || bad}>{busy ? 'Creating…' : 'Create project'}</button>
         <button type="button" className="textlink" onClick={onCancel}>Cancel</button>
       </div>
     </form>

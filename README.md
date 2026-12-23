@@ -125,17 +125,21 @@ npm run preview
 
 | Collection | Fields |
 | --- | --- |
-| `members/{uid}` | `name`, `email`, `phone`, `createdAt`. Private: only the owner can read it. |
+| `members/{uid}` | `name`, `email`, `phone`, `createdAt`, optional `photo` (a version number when a profile photo is saved; the image is in `profilePhotos`/`orgPhotos`). Private: only the owner can read it. |
 | `orgs/{orgId}` | `name`, `kind` (`org` or `personal`), `ownerId`, `createdAt`, and optional `shortLabel` (1–10 letters or digits, a display value only). A personal workspace's id is `personal-{uid}`. |
-| `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `member`), directory card `name`/`email`/`phone`, `addedBy`, `createdAt`, `viaInvite` |
-| `projects/{id}` | `orgId`, `name`, `description`, `status` (`active`, `archived`), `dueDate`, `createdBy`, `createdAt`, `updatedAt` |
+| `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `member`), directory card `name`/`email`/`phone`/optional `photo` (version number, set only by that person), `addedBy`, `createdAt`, `viaInvite` |
+| `projects/{id}` | `orgId`, `name`, `description`, `status` (`active`, `archived`), `dueDate`, `createdBy`, `createdAt`, `updatedAt`, optional `shortLabel` (same format as an organization's; shown in Tight display; not unique) |
 | `projectMembers/{projectId}_{uid}` | `projectId`, `orgId`, `uid`, `role` (`manager`, `contributor`), `addedBy`, `createdAt`, `viaInvite` |
 | `tasks/{id}` | `orgId`, `projectId`, `title`, `description`, `status` (`todo`, `doing` = In progress, `waiting`, `done`), `priority` (`low`, `normal`, `high`), `assigneeId`, `assignedBy`, `createdBy`, `createdAt`, `updatedAt`, `dueDate`, `followUpDate`, and `issueId` on migrated tasks |
 | `comments/{id}` | `taskId`, `projectId`, `orgId`, `authorId`, `text`, `createdAt` |
 | `activity/{id}` | `taskId`, `projectId`, `orgId`, `actorId`, `type`, `text`, `createdAt` (append-only) |
 | `invites/{id}` | `orgId`, `orgName`, `projectId`, `projectName`, `email`, `orgRole`, `projectRole`, `invitedBy`, `invitedByName`, `status` (`pending`, `accepted`, `revoked`), `createdAt`, `expiresAt`, `acceptedBy`, `acceptedAt` |
 | `issues/{id}` | Legacy only. Closed to all access and kept for rollback. |
+| `profilePhotos/{uid}` | `jpeg` (base64 of a 128×128 JPEG, at most 20,000 characters), `v` (version). Private: only the owner can read or change it. |
+| `orgPhotos/{orgId}_{uid}` | `uid`, `orgId`, `jpeg`, `v`. The copy members of that organization may read, one document at a time (no queries), while the owner is still a member. Written only by the owner; deleted by the owner, or by the organization's owner/admin (removing a member deletes it in the same step). |
 | `admins/{uid}`, `bans/{uid}` | App-wide moderation, as before |
+
+Profile photos are small thumbnails in Firestore, under the same rules as the directory card. There are no files and no download links. **Caching limits (accepted):** people who can see a photo can save it, and what a device has already downloaded can't be recalled. Losing access stops new reads at once; the app forgets an organization's photos when it leaves the list and all photos on sign-out (see ADR-016).
 
 All task reads and writes go through `src/services/` (no React), so future agents can reuse them under the same rules.
 

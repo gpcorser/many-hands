@@ -139,7 +139,7 @@ npm run preview
 | `orgPhotos/{orgId}_{uid}` | `uid`, `orgId`, `jpeg`, `v`. The copy members of that organization may read, one document at a time (no queries), while the owner is still a member. Written only by the owner; deleted by the owner, or by the organization's owner/admin (removing a member deletes it in the same step). |
 | `admins/{uid}`, `bans/{uid}` | App-wide moderation, as before |
 
-Profile photos are small thumbnails in Firestore, under the same rules as the directory card. There are no files and no download links (see ADR-016).
+Profile photos are small thumbnails in Firestore, under the same rules as the directory card. There are no files and no download links. **Caching limits (accepted):** people who can see a photo can save it, and what a device has already downloaded can't be recalled. Losing access stops new reads at once; the app forgets an organization's photos when it leaves the list and all photos on sign-out (see ADR-016).
 
 All task reads and writes go through `src/services/` (no React), so future agents can reuse them under the same rules.
 

@@ -272,6 +272,9 @@ Rules that apply to everyone:
 
 **Consequences.**
 - No Storage, no Blaze, no CORS: the photo cost is ordinary Firestore usage. That is about 13–20 KB per copy, one read per photo per visit, and one write per organization when saving.
-- A member who is allowed to see a photo can still save the picture itself (as with anything shown on a screen); what they can't do is keep loading it after losing access.
-- While offline, an avatar can still show from Firestore's offline copy on that device until it next syncs. Sign-out wipes that copy.
+- **Accepted caching limits** (owner's decision, December 2026: the app serves people who know each other, and no infrastructure is added only to prevent copying):
+  - A member allowed to see a photo can save it, and anything already downloaded or cached can't be recalled. The rules stop *new* reads after access ends; they don't erase copies.
+  - On a device, a photo stays in that tab's memory until the tab reloads or signs out. Leaving or being removed from an organization drops that organization's photos at the next update of the membership list.
+  - Firestore's offline copy can still show a photo while the device is offline, until it reconnects or signs out (sign-out wipes it, ADR-006).
+  - A changed photo replaces the old one on other screens when they next load that person's card (the version number changes); an old copy may show until then.
 - This reverses an earlier requirement ("no blobs in Firestore") for these small thumbnails only, with the user's agreement.

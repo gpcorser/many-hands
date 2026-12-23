@@ -357,6 +357,10 @@ textarea.field { padding: var(--space-3) var(--space-4); line-height: 1.4; resiz
 .seg-wrap { display: flex; flex-direction: column; gap: var(--space-2); }
 .seg { display: grid; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-seg); background: var(--fill); }
 .seg-two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 var(--gutter) var(--space-6); }
+/* Choices share the row equally while every label fits on one line; with large text or a narrow screen
+   they wrap onto more rows instead of overlapping or pushing the page sideways. */
+.seg-flow { display: flex; flex-wrap: wrap; }
+.seg-flow > .seg-item { flex: 1 1 0; min-width: max-content; }
 .seg-item { position: relative; display: flex; align-items: center; justify-content: center; min-height: 46px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-card-sm); font-size: 15px; font-weight: 500; text-align: center; cursor: pointer; overflow-wrap: normal; }
 .seg-item input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .seg-item:hover { background: var(--hover-tint); }
@@ -1088,7 +1092,7 @@ select.ent-org option, select.ent-project option { color: var(--ink); font-weigh
 .tree-who { color: var(--ink); }
 .tree-who.muted { color: var(--ink-2); }
 .tree-task .badge, .tree-table .badge { font-size: 12px; padding: 1px var(--space-2); }
-.tree-due { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+.tree-due { font-size: 14px; color: var(--ink-2); max-width: 100%; }
 .tree-due.is-late { color: var(--risk-fg); font-weight: 600; }
 .tree-empty { padding: var(--space-2) 0; color: var(--ink-2); font-size: 15px; }
 @media (hover: hover) { .tree-task:hover { background: var(--accent-soft); } }
@@ -1120,9 +1124,12 @@ select.ent-org option, select.ent-project option { color: var(--ink); font-weigh
 .nowrap { white-space: nowrap; }
 
 /* ---- Task trees on Today and My tasks; grouped People (2026-12-22) ---- */
-.tree-task { flex-direction: row; align-items: center; gap: var(--space-2); }
-.tree-task-body { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: min(100%, 9em); }
-.tree-task-action { position: relative; z-index: 1; flex-shrink: 0; }
+/* The action (Mark done, Take it) sits beside the title while there's room and drops to its own line,
+   right-aligned, when there isn't: the 10em basis grows with the text size, so large text wraps instead of
+   pushing the button out of view. */
+.tree-task { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tree-task-body { display: flex; flex-direction: column; gap: 2px; flex: 1 1 10em; min-width: 0; }
+.tree-task-action { position: relative; z-index: 1; flex-shrink: 0; max-width: 100%; margin-left: auto; }
 .tree-task-action .pill-sm { min-height: var(--tap); }
 .tool-check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-2); font-size: 15px; font-weight: 600; color: var(--ink); cursor: pointer; }
 .tool-check input { width: 20px; height: 20px; accent-color: var(--accent); }
@@ -1132,7 +1139,6 @@ select.ent-org option, select.ent-project option { color: var(--ink); font-weigh
 .person-row-text { min-width: 0; overflow-wrap: anywhere; }
 .where-fixed { display: grid; gap: var(--space-2); }
 @media (min-width: 420px) { .where-fixed { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 360px) { .tree-task { flex-wrap: wrap; } .tree-task-action { margin-left: auto; } }
 
 /* Moving a project to another organization (2026-12-22, ADR-014) */
 .move-preview { padding: var(--space-3) var(--space-4); border: 1px solid var(--separator); border-radius: var(--radius-lg); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }

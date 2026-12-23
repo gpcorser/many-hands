@@ -328,6 +328,7 @@ Rules first, then merge. The order is task trees (rules, merge), then this chang
   - Unsaved edits are confirmed before leaving.
   - Fixed on the way: `.row-list` overrode the `hidden` attribute, so collapsing an organization on People never hid its members.
   - Page panels now run full height under the translucent navigation. Sized to `--nav-h`, they stopped 9px short of the shorter bar and a strip of the page behind showed through.
+  - **Large text:** at 130% text and above on a 390px phone, Mark done (and Take it) was pushed off the right edge of Today and My tasks. That was already the case before this change. The title now has a 10em basis, which grows with the text size, so the button drops to its own right-aligned line when it doesn't fit. The Open/Waiting/Delegated/Done and Priority choices wrap onto more rows instead of overlapping, and a due date may wrap. Normal-size layouts are unchanged. Checked at 320 and 390px with text at 100%, 130%, 150% and 200%: every button is fully on screen and at least 44px tall, with no sideways scrolling. A new browser test fails on the old CSS and passes now.
 - **Projects › Search:**
   - Order: filters (Include done, Include archived), then the field, then the status line, then results.
   - The two filters are independent. The More-menu archived toggle and its chip are gone.

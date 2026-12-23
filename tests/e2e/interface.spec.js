@@ -236,3 +236,32 @@ test('Me and People open the real forms; Tight display flattens lists and is rem
     await noSideScroll(page);
   }
 });
+
+test('large text: Mark done stays on screen and tappable on Today and My tasks; nothing scrolls sideways', async ({ page }) => {
+  const id = stamp();
+  await signUp(page, { name: 'Lara Large', email: `lara${id}@example.com` });
+  await startOrgAndProject(page, `Large Text Club ${id}`, 'Spring cleanup and neighborhood picnic');
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  await addMyTask(page, 'Call every volunteer about the parking change', today);
+  for (const path of ['./#/', './#/tasks']) {
+    await page.goto(path);
+    await expect(page.getByRole('button', { name: 'Expand all' })).toBeVisible();
+    await page.getByRole('button', { name: 'Expand all' }).click();
+    const done = page.getByRole('button', { name: /^Mark “Call every volunteer/ });
+    await expect(done).toBeVisible();
+    for (const zoom of [1.5, 2]) {
+      // Text at 150% and 200% (Android's largest font sizes scale the page much like this).
+      await page.evaluate((z) => { document.body.style.zoom = String(z); }, zoom);
+      const box = await done.boundingBox();
+      const vw = await page.evaluate(() => document.documentElement.clientWidth);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(vw + 0.5);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      await noSideScroll(page);
+    }
+    await page.evaluate(() => { document.body.style.zoom = ''; });
+  }
+});

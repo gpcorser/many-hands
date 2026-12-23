@@ -235,3 +235,31 @@ export function startVisit(scope) {
   for (const key of [...visits.keys()]) if (key.startsWith(`${scope}:`)) visits.delete(key);
   globalThis.dispatchEvent?.(new CustomEvent('mh-visit', { detail: scope }));
 }
+
+// ---- Tight display: the same board, flattened ----------------------------------------------------
+/** The compact project name for Tight display: the project's short label when it has one, else its name. */
+export const projectCompactName = (project) => project?.shortLabel || project?.name || '';
+
+/**
+ * One row per task, in the board's order (organizations, then projects, then tasks), so sorting and
+ * counts match the tree exactly. withEmpty adds one placeholder row per project without tasks
+ * (Projects), so empty projects stay visible. Nothing is dropped.
+ * @returns {Array<{ kind: 'task'|'empty', key, group, item, row? , org, proj }>}
+ */
+export function flatRows(board, { withEmpty = false } = {}) {
+  const out = [];
+  for (const group of board.groups) {
+    for (const item of group.projects) {
+      const base = { group, item, org: group.compact, proj: projectCompactName(item.project) };
+      if (!item.tasks.length) {
+        if (withEmpty) out.push({ ...base, kind: 'empty', key: `e:${item.project.id}` });
+        continue;
+      }
+      for (const row of item.tasks) out.push({ ...base, kind: 'task', key: row.key, row });
+    }
+  }
+  return out;
+}
+
+/** How many rows a flat list shows at first, and how many more each "Show more" adds. */
+export const FLAT_PAGE = 150;

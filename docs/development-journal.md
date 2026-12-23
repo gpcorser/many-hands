@@ -309,3 +309,56 @@ Projects started in the wrong place (a Personal list that grew into a club proje
 ### Release
 Rules first, then merge. The order is task trees (rules, merge), then this change (rules, merge). See `docs/deploying-rules.md`. No backend, no paid services and no data migration.
 
+## 2026-12-23: Include done, clearing dates, Back with the navigation kept, Tight display (PR A)
+
+### Why
+- Today and My tasks had no way to see what was finished.
+- Some phones' date pickers have no way to clear a date.
+- Task details and Edit profile covered the bottom navigation, and Calendar had no Back.
+- Projects search put its controls in a menu.
+- Inviting and creating from Me went through another page.
+- Long lists needed a denser view.
+
+### Changes
+- **Include done** (Today, My tasks): checkbox, off by default. On Today, finished tasks count only when their date is today, or when the date had passed and they were finished today, so the history doesn't flood in. On My tasks it applies to Open and Delegated, and is disabled with a reason on Waiting and Done. Counts and empty states follow.
+- **Clear** buttons on every optional date (task due and follow-up in Add task and Edit details, project due date). They save `null`, which the rules already allowed.
+- **Navigation:**
+  - Task details and Edit profile are page panels that leave the navigation visible and usable (ADR-015). Calendar has Back.
+  - Back uses app history, falling back to a screen in the app.
+  - Unsaved edits are confirmed before leaving.
+  - Fixed on the way: `.row-list` overrode the `hidden` attribute, so collapsing an organization on People never hid its members.
+  - Page panels now run full height under the translucent navigation. Sized to `--nav-h`, they stopped 9px short of the shorter bar and a strip of the page behind showed through.
+  - **Large text:** at 130% text and above on a 390px phone, Mark done (and Take it) was pushed off the right edge of Today and My tasks. That was already the case before this change. The title now has a 10em basis, which grows with the text size, so the button drops to its own right-aligned line when it doesn't fit. The Open/Waiting/Delegated/Done and Priority choices wrap onto more rows instead of overlapping, and a due date may wrap. Normal-size layouts are unchanged. Checked at 320 and 390px with text at 100%, 130%, 150% and 200%: every button is fully on screen and at least 44px tall, with no sideways scrolling. A new browser test fails on the old CSS and passes now.
+- **Projects › Search:**
+  - Order: filters (Include done, Include archived), then the field, then the status line, then results.
+  - The two filters are independent. The More-menu archived toggle and its chip are gone.
+- **People:** a + button opens Invite member in place, and Expand all / Collapse all are added. **Me:** New organization, New project and Invite members open their forms in place. The invite form moved to `src/components/Invite.jsx` and gained an organization picker limited to organizations the person may invite into.
+- **Tight display** (Me): flat Org | Proj | Task | Person | Status rows on Today, My tasks and Projects, and Org | Member | Role rows on People. It is stored per account on the device.
+
+### Tests
+- `npm test`: new `tests/interface.test.js` covering:
+  - Include done eligibility (no history flood, no duplicates);
+  - the My tasks tabs;
+  - flat rows matching the board's order and counts, with an empty-project placeholder;
+  - preference isolation per account and with blocked storage;
+  - the unsaved guard.
+- `npm run test:e2e`: new `tests/e2e/interface.spec.js` (phone and desktop) covering:
+  - Include done on Today and My tasks;
+  - clearing dates, persisted after a reload;
+  - the navigation staying usable over task details;
+  - Discard / Keep on unsaved edits;
+  - Calendar Back, with history and when entered directly;
+  - Me and People opening the real forms;
+  - Tight display on every list, remembered after a reload;
+  - no sideways scrolling at 320px in both displays.
+- Existing tests updated for the in-place invite form and the search status wording.
+- Screenshots before/after at 390 and 320, light, dark, 150% text and desktop.
+
+### Not changed
+Firestore rules, schema, data, IDs and permissions. The project move, status/Undo and read/unread messaging are untouched.
+
+### Limits
+- Every organization's tasks still load in full, as before. Tight display reduces drawing (150 rows at a time), not reads.
+- Browser Back with unsaved edits is not intercepted.
+- Large text was checked with browser zoom, not the phone's own text-size setting. At 150% the Today row's Mark done button is clipped, the same as before this change.
+

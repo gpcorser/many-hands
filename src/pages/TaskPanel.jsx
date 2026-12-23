@@ -9,8 +9,12 @@ import {
   addComment, assignTask, claimTask, deleteComment, deleteTask, editTask, giveBack, needHelp, postUpdate, updateComment,
 } from '../services/tasks.js';
 import {
-  Avatar, ConfirmRow, DueBadge, ErrorNote, FollowUpBadge, LockNote, Modal, PriorityBadge, Segmented, StatusBadge, firstName, formatWhen,
+  Avatar, ConfirmRow, DateField, DueBadge, ErrorNote, FollowUpBadge, LockNote, Modal, PriorityBadge, Segmented, StatusBadge, firstName, formatWhen,
+  useUnsaved,
 } from '../components/ui.jsx';
+import { hasUnsavedChanges } from '../lib/forms.js';
+import { confirmLeave } from '../lib/unsaved.js';
+import { canGoBack } from '../components/Layout.jsx';
 import { formatDue } from '../lib/dates.js';
 import { StatusPicker, StatusUndoBar } from '../components/StatusUndo.jsx';
 
@@ -146,6 +150,12 @@ function EditDetails({ task, onDone }) {
   const [followUpDate, setFollowUpDate] = useState(task.followUpDate || '');
   const [priority, setPriority] = useState(PRIORITY[task.priority] ? task.priority : 'normal');
   const { busy, error, run } = useAction();
+  const initial = {
+    title: task.title, description: task.description || '', dueDate: task.dueDate || '', followUpDate: task.followUpDate || '',
+    priority: PRIORITY[task.priority] ? task.priority : 'normal',
+  };
+  const dirty = hasUnsavedChanges(initial, { title, description, dueDate, followUpDate, priority });
+  useUnsaved(dirty && !busy);
   const save = (e) => {
     e.preventDefault();
     run(async () => {
@@ -164,18 +174,14 @@ function EditDetails({ task, onDone }) {
         <textarea className="field" rows={3} maxLength={TEXT_MAX} value={description} onChange={(e) => setDescription(e.target.value)} />
       </label>
       <div className="two-col">
-        <label className="lbl">Due date
-          <input className="field" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-        </label>
-        <label className="lbl">Follow up on
-          <input className="field" type="date" value={followUpDate} onChange={(e) => setFollowUpDate(e.target.value)} />
-        </label>
+        <DateField label="Due date" value={dueDate} onChange={setDueDate} />
+        <DateField label="Follow up on" value={followUpDate} onChange={setFollowUpDate} />
       </div>
       <Segmented label="Priority" name="edit-priority" options={PRIORITY} value={priority} onChange={setPriority} />
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">
         <button type="submit" className="pill" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
-        <button type="button" className="textlink" onClick={onDone}>Cancel</button>
+        <button type="button" className="textlink" onClick={() => { if (confirmLeave()) onDone(); }}>Cancel</button>
       </div>
     </form>
   );
@@ -217,13 +223,18 @@ export default function TaskPanel() {
   const location = useLocation();
   const [mode, setMode] = useState(null); // 'update' | 'help' | 'edit' | 'delete'
   const { busy, error, setError, run } = useAction();
-  // Back to the page underneath: the previous history entry when there is one.
-  const close = () => (location.state?.backgroundLocation ? navigate(-1) : navigate('/'));
+  // Back to the page underneath: the previous history entry when there is one, else Today (opened directly).
+  // Unsaved edits are confirmed first.
+  const close = () => {
+    if (!confirmLeave()) return;
+    if (location.state?.backgroundLocation && canGoBack()) navigate(-1);
+    else navigate('/');
+  };
   const task = taskById.get(taskId);
 
   if (!task) {
     return (
-      <Modal title="Task" variant="panel" closeLabel="‹ Back" onClose={close}>
+      <Modal title="Task" variant="panel" closeLabel="‹ Back" onClose={close} page>
         <div className="panel-body gone">
           <h1>This task isn't available.</h1>
           <p className="muted">It may have been deleted, or you're not in its organization.</p>
@@ -239,7 +250,7 @@ export default function TaskPanel() {
   const done = task.status === 'done';
 
   return (
-    <Modal title={task.title} variant="panel" closeLabel="‹ Back" onClose={close}>
+    <Modal title={task.title} variant="panel" closeLabel="‹ Back" onClose={close} page>
       <div className="panel-body">
         <section aria-label="Task" className="stack">
           <div className="row-badges">

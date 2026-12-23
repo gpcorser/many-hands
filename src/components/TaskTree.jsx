@@ -134,16 +134,36 @@ export function TreeList({
   );
 }
 
-/** Expand all / Collapse all, always visible above a tree, plus any extra controls (Include done). */
-export function TreeTools({ onExpand, onCollapse, children }) {
+/**
+ * The controls row above a task list: Expand all / Collapse all (hidden where there's nothing to expand,
+ * such as Tight display) plus any filters (Include done, Include archived).
+ */
+export function TreeTools({ onExpand, onCollapse, hideExpand = false, children }) {
   return (
     <div className="tree-tools">
-      <button type="button" className="tool-btn" onClick={onExpand}><Icons.expandAll />Expand all</button>
-      <button type="button" className="tool-btn" onClick={onCollapse}><Icons.collapseAll />Collapse all</button>
       {children}
+      {!hideExpand && (
+        <>
+          <button type="button" className="tool-btn" onClick={onExpand}><Icons.expandAll />Expand all</button>
+          <button type="button" className="tool-btn" onClick={onCollapse}><Icons.collapseAll />Collapse all</button>
+        </>
+      )}
     </div>
   );
 }
+
+/** A compact filter checkbox for a tools row. disabled + note explains why it doesn't apply here. */
+export function ToolCheck({ label, checked, onChange, disabled = false, note = '' }) {
+  return (
+    <label className={`tool-check${disabled ? ' is-off' : ''}`} title={disabled ? note : undefined}>
+      <input type="checkbox" checked={checked && !disabled} disabled={disabled} onChange={(e) => onChange(e.target.checked)}
+        aria-describedby={undefined} />
+      {label}
+      {disabled && note && <span className="sr-only"> ({note})</span>}
+    </label>
+  );
+}
+export const IncludeDone = (props) => <ToolCheck label="Include done" {...props} />;
 
 /**
  * The open/closed state of a task screen's tree, remembered per screen and per account on this device

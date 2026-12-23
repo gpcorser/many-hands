@@ -3,6 +3,7 @@ import { isConfigured } from './firebase.js';
 import { AuthProvider, useAuth } from './lib/auth.jsx';
 import { DataProvider } from './lib/data.jsx';
 import { ThemeProvider } from './lib/theme.jsx';
+import { DisplayProvider } from './lib/display.jsx';
 import Layout from './components/Layout.jsx';
 import { StatusUndoProvider } from './components/StatusUndo.jsx';
 import { Loading, Logo } from './components/ui.jsx';
@@ -33,11 +34,13 @@ function Gate() {
   if (!member) return <FinishProfile />;
   return (
     <DataProvider>
-      <StatusUndoProvider>
-        <HashRouter>
-          <AppRoutes isAdmin={isAdmin} />
-        </HashRouter>
-      </StatusUndoProvider>
+      <DisplayProvider uid={user.uid}>
+        <StatusUndoProvider>
+          <HashRouter>
+            <AppRoutes isAdmin={isAdmin} />
+          </HashRouter>
+        </StatusUndoProvider>
+      </DisplayProvider>
     </DataProvider>
   );
 }

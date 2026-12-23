@@ -4,15 +4,15 @@ import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { INVITE_DAYS, ORG_ROLE, PROJECT_ROLE, looksLikeEmail, normalizeEmail, shortLabelProblem } from '../lib/model.js';
+import { ORG_ROLE, shortLabelProblem } from '../lib/model.js';
 import { canChangeOrgRole, canEditOrg, canInvite, canRemoveOrgMember } from '../lib/permissions.js';
 import { removeOrgMember, setOrgRole, updateOrganization } from '../services/orgs.js';
-import { createInvite, isExpired, revokeInvite, watchOrgInvites } from '../services/invites.js';
+import { isExpired, revokeInvite, watchOrgInvites } from '../services/invites.js';
+import { InviteForm } from '../components/Invite.jsx';
 import { OrgSwitcher, PageBar } from '../components/Layout.jsx';
 import { Avatar, ConfirmRow, ErrorNote, Icons, InfoTip, OrgName, ProjectName, firstName } from '../components/ui.jsx';
 import { OrgFields } from './Projects.jsx';
 
-const appLink = () => `${window.location.origin}${window.location.pathname}#/invites`;
 const whenText = (ts) => ts?.toDate?.().toLocaleDateString([], { month: 'short', day: 'numeric' }) ?? '';
 
 function MemberRow({ org, member }) {
@@ -59,99 +59,6 @@ function MemberRow({ org, member }) {
       )}
       <ErrorNote>{error}</ErrorNote>
     </li>
-  );
-}
-
-function InviteForm({ org, presetProjectId, onCancel }) {
-  const { member } = useAuth();
-  const { uid, orgRole, allProjectsIn } = useData();
-  const projects = allProjectsIn(org.id).filter((p) => p.status !== 'archived');
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState('member');
-  const [projectId, setProjectId] = useState(presetProjectId || '');
-  const [projectRole, setProjectRole] = useState('contributor');
-  const [made, setMade] = useState(null);
-  const { busy, error, setError, run } = useAction();
-
-  const submit = (e) => {
-    e.preventDefault();
-    const address = normalizeEmail(email);
-    if (!looksLikeEmail(address)) {
-      setError("That doesn't look like an email address.");
-      return;
-    }
-    run(async () => {
-      const project = projects.find((p) => p.id === projectId) || null;
-      await createInvite(db, { uid, name: member.name }, { org, project, email: address, orgRole: role, projectRole });
-      setMade({ email: address, project: project?.name });
-      setEmail('');
-    });
-  };
-
-  return (
-    <form className="inline-create" onSubmit={submit} aria-label="Invite member">
-      <div className="lbl">
-        <span className="lbl-row">
-          <label htmlFor={`invite-email-${org.id}`}>Member email</label>
-          <InfoTip label="How invitations work"
-            text="Many Hands doesn't send email. Creating an invitation gives you a link to send yourself. It works once, only for someone who signs in with this exact address and confirms it." />
-        </span>
-        <input id={`invite-email-${org.id}`} className="field" type="email" required autoComplete="off" value={email}
-          onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
-      </div>
-      {orgRole(org.id) === 'owner' && (
-        <label className="lbl"><span>Role in <OrgName>{org.name}</OrgName></span>
-          <select className="field select" value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="member">{ORG_ROLE.member}</option>
-            <option value="admin">{ORG_ROLE.admin}</option>
-          </select>
-        </label>
-      )}
-      <label className="lbl">Project (optional)
-        <select className="field select ent-project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-          <option value="">No project yet</option>
-          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
-      {projectId && (
-        <label className="lbl">Project role
-          <select className="field select" value={projectRole} onChange={(e) => setProjectRole(e.target.value)}>
-            {Object.entries(PROJECT_ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </label>
-      )}
-      <ErrorNote>{error}</ErrorNote>
-      <div className="row-gap">
-        <button type="submit" className="pill pill-sm" disabled={busy || !email.trim()}>{busy ? 'Creating…' : 'Create invitation'}</button>
-        {onCancel && <button type="button" className="textlink" onClick={onCancel}>Cancel</button>}
-      </div>
-      {made && (
-        <div role="status" className="note-box stack-sm">
-          <p><strong>Invitation created for {made.email} to join <OrgName>{org.name}</OrgName>{made.project && <>, project <ProjectName>{made.project}</ProjectName></>}. Nothing has been sent.</strong> Valid once, for {INVITE_DAYS} days.</p>
-          <p>Send this link yourself. The recipient signs in with {made.email} and confirms it:</p>
-          <input className="field field-sm copy-field" readOnly value={appLink()} aria-label="Invitation link to copy" onFocus={(e) => e.target.select()} />
-          <CopyButton text={appLink()} />
-        </div>
-      )}
-    </form>
-  );
-}
-
-function CopyButton({ text }) {
-  const [state, setState] = useState('');
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setState('Link copied.');
-    } catch {
-      setState('Copying was blocked. Select the link above and copy it.');
-    }
-  };
-  return (
-    <span className="row-gap">
-      <button type="button" className="pill pill-sm pill-plain" onClick={copy}>Copy link</button>
-      <span aria-live="polite" className="muted-sm">{state}</span>
-    </span>
   );
 }
 

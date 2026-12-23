@@ -1,0 +1,267 @@
+// Interface revision (PR A): Include done, clearing dates, Back with the navigation kept, Projects › Search,
+// People and Me actions, and Tight display. Against the local emulators only; every name is synthetic.
+import { expect, test } from '@playwright/test';
+
+const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+
+async function signUp(page, { name, email }) {
+  await page.goto('./');
+  await page.getByRole('tab', { name: 'Sign up' }).click();
+  await page.getByLabel('Your name').fill(name);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Phone').fill('5555550123');
+  await page.getByLabel('Password', { exact: true }).fill('password123');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+}
+
+async function boardAction(page, name) {
+  const direct = page.getByRole('button', { name, exact: true });
+  const more = page.getByRole('button', { name: 'More actions' });
+  await expect(direct.or(more).first()).toBeVisible();
+  if (!(await direct.first().isVisible())) await more.click();
+  await direct.first().click();
+}
+
+async function startOrgAndProject(page, orgName, projectName) {
+  await page.goto('./#/projects');
+  await boardAction(page, 'New organization');
+  await page.getByLabel('Organization name').fill(orgName);
+  await page.getByRole('button', { name: 'Create organization' }).click();
+  await boardAction(page, 'New project');
+  await page.getByLabel('Project name').fill(projectName);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: projectName })).toBeVisible();
+}
+
+// Adds a task from the project page, assigned to me, optionally due on `due` (YYYY-MM-DD).
+async function addMyTask(page, title, due = '') {
+  await page.getByRole('button', { name: 'Add task' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Add task' });
+  await dialog.getByLabel('What needs doing?').fill(title);
+  await dialog.getByText('More details (optional)').click();
+  if (due) await dialog.getByLabel('Due date').fill(due);
+  await dialog.getByLabel('Who is responsible?').selectOption({ label: 'Me' });
+  await dialog.getByRole('button', { name: 'Add task' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+const noSideScroll = async (page) => {
+  const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  expect(sw).toBeLessThanOrEqual(cw);
+};
+
+test('Include done, clearing dates, and Back keep the navigation; unsaved edits are confirmed', async ({ page }, info) => {
+  const phone = info.project.name === 'phone';
+  const id = stamp();
+  await signUp(page, { name: 'Dana Dates', email: `dana${id}@example.com` });
+  await startOrgAndProject(page, `Dates Club ${id}`, 'Garden');
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  await addMyTask(page, 'Water the beds', today);
+  await addMyTask(page, 'Plant bulbs', today);
+
+  // Today: both due today. Finish one; it leaves Today unless Include done is ticked, and appears once.
+  await page.goto('./#/');
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(page.getByRole('link', { name: 'Water the beds' })).toBeVisible();
+  await page.getByRole('button', { name: /Mark .Water the beds. done/ }).click();
+  await expect(page.getByRole('link', { name: 'Water the beds' })).toHaveCount(0);
+  const includeDone = page.getByRole('checkbox', { name: 'Include done' });
+  await expect(includeDone).not.toBeChecked();
+  await includeDone.check();
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(page.getByRole('link', { name: 'Water the beds' })).toHaveCount(1);
+  await expect(page.getByText('1 to do · 1 done')).toBeVisible();
+
+  // My tasks: Include done on Open; switched off (and explained) on Waiting and Done.
+  await page.goto('./#/tasks');
+  const mine = page.getByRole('checkbox', { name: /Include done/ });
+  await expect(page.getByText('1 open', { exact: true })).toBeVisible();
+  await mine.check();
+  await expect(page.getByText('1 open · 1 done')).toBeVisible();
+  await page.locator('label.seg-item', { hasText: 'Waiting' }).click();
+  await expect(mine).toBeDisabled();
+  await page.locator('label.seg-item', { hasText: 'Done' }).click();
+  await expect(mine).toBeDisabled();
+  await page.locator('label.seg-item', { hasText: 'Open' }).click();
+  await expect(mine).toBeEnabled();
+
+  // Clear a due date: saved as empty, still empty after a reload, and the task leaves Today. Status unchanged.
+  await page.goto('./#/');
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await page.getByRole('link', { name: 'Plant bulbs' }).click();
+  const panel = page.getByRole('dialog', { name: 'Plant bulbs' });
+  // The navigation stays visible and usable over task details.
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('link', { name: 'Projects' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Edit details' }).click();
+  await panel.getByLabel('Follow up on').fill(today);
+  await panel.getByRole('button', { name: 'Clear follow up on' }).click();
+  await expect(panel.getByLabel('Follow up on')).toHaveValue('');
+  await panel.getByRole('button', { name: 'Clear due date' }).click();
+  await expect(panel.getByLabel('Due date')).toHaveValue('');
+  await panel.getByRole('button', { name: 'Save changes' }).click();
+  await expect(panel.getByText(/^Due /)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Plant bulbs' })).toHaveCount(0);
+  await page.goto('./#/tasks');
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await page.getByRole('link', { name: 'Plant bulbs' }).click();
+  const reopened = page.getByRole('dialog', { name: 'Plant bulbs' });
+  await expect(reopened.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'To do', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await reopened.getByRole('button', { name: 'Edit details' }).click();
+  await expect(reopened.getByLabel('Due date')).toHaveValue('');
+
+  // Unsaved edits: leaving through the navigation asks first; "Cancel" keeps the draft.
+  await reopened.getByLabel('Title').fill('Plant tulip bulbs');
+  // On a phone the navigation steps aside while the keyboard is up; dismiss it first.
+  const blur = () => page.evaluate(() => document.activeElement?.blur());
+  await blur();
+  page.once('dialog', (d) => { expect(d.message()).toBe('Discard your unsaved changes?'); d.dismiss(); });
+  await nav.getByRole('link', { name: 'Projects' }).click();
+  await expect(reopened.getByLabel('Title')).toHaveValue('Plant tulip bulbs');
+  await blur();
+  page.once('dialog', (d) => d.accept());
+  await nav.getByRole('link', { name: 'Projects' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+
+  // Calendar has a Back button and keeps the navigation. With history Back returns; entered directly it goes to Today.
+  await page.goto('./#/tasks');
+  if (phone) await page.getByRole('link', { name: 'Calendar' }).first().click();
+  else await nav.getByRole('link', { name: 'Calendar' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Calendar' })).toBeVisible();
+  await expect(nav).toBeVisible();
+  await page.getByRole('button', { name: 'Next month' }).click();
+  await page.getByRole('link', { name: /^Back to / }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'My tasks' })).toBeVisible();
+  await page.goto('./#/calendar');
+  await page.reload();
+  await page.getByRole('link', { name: 'Back to Today' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await expect(nav).toBeVisible();
+  await noSideScroll(page);
+});
+
+test('Me and People open the real forms; Tight display flattens lists and is remembered', async ({ page }, info) => {
+  const phone = info.project.name === 'phone';
+  const id = stamp();
+  await signUp(page, { name: 'Tess Tight', email: `tess${id}@example.com` });
+  await startOrgAndProject(page, `Tight Club ${id}`, 'Spring fair with a very long project name');
+  await addMyTask(page, 'Book a bouncy castle for the afternoon session and confirm insurance');
+
+  // Me: three direct actions, each opening its form right there.
+  await page.goto('./#/me');
+  await expect(page.getByRole('link', { name: 'New organization or project' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'New project' }).click();
+  await expect(page.getByLabel('Project name')).toBeVisible();
+  await expect(page.getByLabel('Organization')).toBeVisible(); // a picker: Tight Club and Personal? (only when more than one)
+  await page.getByRole('button', { name: 'Invite members' }).click();
+  await expect(page.getByLabel('Member email')).toBeVisible();
+  await expect(page.getByText(`To Tight Club ${id}`)).toBeVisible();
+  await page.getByRole('button', { name: 'New organization' }).click();
+  await expect(page.getByLabel('Organization name')).toBeVisible();
+
+  // People: a plus button opens Invite member directly; Expand all / Collapse all in the normal display.
+  await page.goto('./#/people');
+  await page.getByRole('button', { name: 'Invite member' }).click();
+  await expect(page.getByLabel('Member email')).toBeVisible();
+  const meRow = page.getByRole('link', { name: /Tess Tight \(you\)/ });
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(meRow).toBeHidden();
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(meRow).toBeVisible();
+
+  // Tight display: a switch next to Dark mode, independent of it.
+  await page.goto('./#/me');
+  const appearance = page.getByRole('group', { name: 'Appearance' });
+  const tight = appearance.getByRole('switch', { name: 'Tight display' });
+  const dark = appearance.getByRole('switch', { name: 'Dark mode' });
+  const darkBefore = await dark.getAttribute('aria-checked');
+  await tight.click();
+  await expect(tight).toHaveAttribute('aria-checked', 'true');
+  await expect(dark).toHaveAttribute('aria-checked', darkBefore);
+
+  // My tasks: one row per task, Org | Proj | Task (| Person | Status on wider screens), no triangles.
+  await page.goto('./#/tasks');
+  const table = page.getByRole('table', { name: 'Open tasks' });
+  await expect(table).toBeVisible();
+  for (const name of ['Org', 'Proj', 'Task']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
+  if (!phone) for (const name of ['Person', 'Status']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Expand all' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Expand / })).toHaveCount(0);
+  // The full organization name is there for screen readers; the task opens on tap.
+  await expect(table.getByRole('cell', { name: `Tight Club ${id}` })).toBeAttached();
+  await table.getByRole('link', { name: /Book a bouncy castle/ }).click();
+  await expect(page.getByRole('dialog', { name: /Book a bouncy castle/ })).toBeVisible();
+  await page.getByRole('dialog', { name: /Book a bouncy castle/ }).getByRole('button', { name: '‹ Back' }).click();
+
+  // Projects: empty projects stay as a placeholder row; the tab, filters and search survive switching modes.
+  await page.goto('./#/projects');
+  await boardAction(page, 'New project');
+  await page.getByLabel('Project name').fill('Empty corner');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Empty corner' })).toBeVisible();
+  await page.goto('./#/projects');
+  const board = page.getByRole('table', { name: 'Projects and tasks' });
+  await expect(board.getByRole('row').filter({ hasText: 'Empty corner' })).toContainText('No active tasks');
+  await page.getByRole('checkbox', { name: 'Include done' }).check();
+  await page.getByRole('button', { name: 'Search projects and tasks' }).click();
+  await page.getByRole('searchbox', { name: /Search/ }).fill('bouncy');
+  await expect(board.getByRole('row')).toHaveCount(2); // heading row + one match
+
+  // People: Org | Member | Role rows.
+  await page.goto('./#/people');
+  const people = page.getByRole('table', { name: 'People by organization' });
+  await expect(people.getByRole('columnheader', { name: 'Member' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Expand all' })).toHaveCount(0);
+
+  // Remembered for this account on this device.
+  await page.reload();
+  await expect(page.getByRole('table', { name: 'People by organization' })).toBeVisible();
+
+  // Narrow phones (320px): no sideways scrolling in either display.
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const path of ['./#/', './#/tasks', './#/projects', './#/people', './#/me', './#/calendar']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await noSideScroll(page);
+  }
+  await page.goto('./#/me');
+  await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
+  for (const path of ['./#/tasks', './#/projects', './#/people']) {
+    await page.goto(path);
+    await noSideScroll(page);
+  }
+});
+
+test('large text: Mark done stays on screen and tappable on Today and My tasks; nothing scrolls sideways', async ({ page }) => {
+  const id = stamp();
+  await signUp(page, { name: 'Lara Large', email: `lara${id}@example.com` });
+  await startOrgAndProject(page, `Large Text Club ${id}`, 'Spring cleanup and neighborhood picnic');
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  await addMyTask(page, 'Call every volunteer about the parking change', today);
+  for (const path of ['./#/', './#/tasks']) {
+    await page.goto(path);
+    await expect(page.getByRole('button', { name: 'Expand all' })).toBeVisible();
+    await page.getByRole('button', { name: 'Expand all' }).click();
+    const done = page.getByRole('button', { name: /^Mark “Call every volunteer/ });
+    await expect(done).toBeVisible();
+    for (const zoom of [1.5, 2]) {
+      // Text at 150% and 200% (Android's largest font sizes scale the page much like this).
+      await page.evaluate((z) => { document.body.style.zoom = String(z); }, zoom);
+      const box = await done.boundingBox();
+      const vw = await page.evaluate(() => document.documentElement.clientWidth);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(vw + 0.5);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      await noSideScroll(page);
+    }
+    await page.evaluate(() => { document.body.style.zoom = ''; });
+  }
+});

@@ -1,7 +1,7 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { isISODate, isMonthKey, isOverdue, monthDays, parseLocal, shiftMonth, todayISO } from '../lib/dates.js';
-import { PageBar } from '../components/Layout.jsx';
+import { PageBar, canGoBack } from '../components/Layout.jsx';
 import { taskPath } from '../components/cards.jsx';
 import { Icons, InfoTip, StatusBadge } from '../components/ui.jsx';
 
@@ -95,13 +95,15 @@ function AgendaRow({ entry }) {
 
 export default function CalendarPage() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const { byDay, undated } = useDueEntries();
   const today = todayISO();
   const selected = isISODate(params.get('d')) ? params.get('d') : today;
   const month = isMonthKey(params.get('m')) ? params.get('m') : selected.slice(0, 7);
   const days = monthDays(month);
 
-  const select = (day) => setParams({ m: day.slice(0, 7), d: day }, { replace: true });
+  // Keeps the state the page was opened with, so Back still names where it goes.
+  const select = (day) => setParams({ m: day.slice(0, 7), d: day }, { replace: true, state: location.state });
   // Moving to another month selects today if it's in view, otherwise the 1st.
   const showMonth = (key) => select(today.startsWith(key) ? today : `${key}-01`);
 
@@ -111,7 +113,8 @@ export default function CalendarPage() {
 
   return (
     <>
-      <PageBar title="Calendar">
+      {/* Back goes to the screen Calendar was opened from (Today, My tasks or Me); entered directly, to Today. */}
+      <PageBar title="Calendar" back={{ to: '/', label: canGoBack() && location.state?.fromLabel ? location.state.fromLabel : 'Today' }}>
         <InfoTip label="About the calendar" text="Due dates and follow-up dates from your projects. Select a day to see what's on it. This is not linked to any other calendar." />
       </PageBar>
 

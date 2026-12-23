@@ -220,7 +220,7 @@ export function Segmented({ label, name, options, value, onChange, disabled, hid
   return (
     <div className="seg-wrap">
       <span id={id} className={hideLabel ? 'sr-only' : 'field-label'}>{label}</span>
-      <div role="radiogroup" aria-labelledby={id} className="seg" style={{ gridTemplateColumns: `repeat(${Object.keys(options).length}, minmax(0, 1fr))` }}>
+      <div role="radiogroup" aria-labelledby={id} className="seg seg-flow">
         {Object.entries(options).map(([key, text]) => (
           <label key={key} className={`seg-item${value === key ? ' is-on' : ''}`}>
             <input type="radio" name={name} value={key} checked={value === key} disabled={disabled} onChange={() => onChange(key)} />

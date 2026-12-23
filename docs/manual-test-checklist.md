@@ -132,6 +132,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Me: New organization, New project and Invite members each open their form right there.
 - [ ] Me → **Tight display**: Today, My tasks, Projects and People become one-line rows, with no triangles and no Expand/Collapse. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
 - [ ] With Tight display at the largest text size: no sideways scrolling, and task names are readable.
+- [ ] Phone font size at its largest (Settings → Display → Font size and style): on Today and My tasks, **Mark done** is fully visible (below the task name if needed) and easy to tap. The Open/Waiting/Delegated/Done choices wrap instead of overlapping.
 
 ## After the production release
 

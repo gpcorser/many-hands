@@ -327,6 +327,7 @@ Rules first, then merge. The order is task trees (rules, merge), then this chang
   - Back uses app history, falling back to a screen in the app.
   - Unsaved edits are confirmed before leaving.
   - Fixed on the way: `.row-list` overrode the `hidden` attribute, so collapsing an organization on People never hid its members.
+  - Page panels now run full height under the translucent navigation. Sized to `--nav-h`, they stopped 9px short of the shorter bar and a strip of the page behind showed through.
 - **Projects › Search:**
   - Order: filters (Include done, Include archived), then the field, then the status line, then results.
   - The two filters are independent. The More-menu archived toggle and its chip are gone.

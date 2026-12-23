@@ -404,3 +404,50 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
 
 ### Not verified
 - HEIC decoding on a real Samsung phone, and photo upload over a slow mobile connection.
+
+## 2026-12-23: One expansion button, one toolbar line, aligned Tight display, People without me (UI only)
+
+### Why
+- Expand all and Collapse all side by side took a row of their own, and the pair didn't say what state the tree was in.
+- Tight display's headings drifted right of their columns (up to 29px on desktop), because the header (12px text) and the rows (14px) each built their own em-based grid.
+- People listed the signed-in account in every group.
+
+### Changes
+- **One button** above the organization → project → task trees (Today, My tasks, Projects). It reads the same open/closed state the triangles use (`treeExpansion` in `src/lib/board.js`), ignoring rows that can't open (organizations without projects, projects without tasks):
+  - everything closed: **Expand**;
+  - some of it open: **Expand all**;
+  - every level open: **Collapse all**.
+  - Expand and Expand all open every level; Collapse all closes every level. It is hidden when nothing can open.
+  - It follows each triangle, the filters and the search. During a Projects search it acts only on what the search shows (the temporary set), so the remembered tree, the per-account screen preference, the Projects entry view and Back restoration are unchanged. Closing during a search now closes projects too, not just organizations.
+- **People** has its own button: **Collapse** only while every group is open, otherwise **Expand**. During a search it also works on a temporary set and leaves the remembered groups alone.
+- **One toolbar line**: Include done and the button share `.tree-tools` on Today, My tasks and Projects. It wraps at large text sizes instead of clipping. On Projects › Search, Include done and Include archived stay on their own line above the field, the result message sits right under the field, and the button comes after the message. Tight display keeps Include done without the button.
+- **Tight display alignment**: `.flat` defines the columns once (`--flat-cols`), and the header and each row use them through CSS subgrid. Headings and cells are left-aligned, and the sort arrow comes after the heading's text, so the text doesn't move. The colors, clipping and full names for screen readers are unchanged.
+- **People hides the signed-in account** (by account id, never by name) in both displays:
+  - counts and search use the other members;
+  - a group whose only member is me is left out;
+  - with nobody else it says "No other members." and Invite member stays.
+  - This is display only: memberships, member management, pickers, project rosters, profiles, permissions and self-assignment are untouched. The " (you)" suffix went with it.
+- No Firestore rules or schema change.
+
+### Tests
+- `npm test`: `tests/ui-cleanup.test.js` covers:
+  - the three labels;
+  - triangle changes, and leaves not counting;
+  - a project left open inside a closed organization counting as closed;
+  - empty and no-match boards;
+  - search with its temporary set (the remembered view untouched);
+  - People's Expand/Collapse;
+  - leaving out the signed-in account: counts, search, groups of only me, another account's view, and the default unchanged.
+- `npm run test:e2e`:
+  - label transitions on Projects (Expand → Collapse all → Expand all after one triangle → Collapse all);
+  - the button during a search and after clearing it;
+  - the filter line above the search field;
+  - Include done and the button on one line;
+  - People's Collapse/Expand, including after a group's own triangle;
+  - neither the guest nor the owner seeing themself;
+  - "No other members." with Invite member still there;
+  - Tight headings lining up with every visible cell (long names, an empty project row, empty Person/Status cells), before and after sorting, at 320px and at 150% text.
+- Screenshots of main and of this branch with the seeded emulator account: 320 and 390 light, 390 dark, 390 at 150% text, desktop light and dark. Measured heading-to-cell offsets went from 13–29px to 0, with no sideways scrolling anywhere.
+
+### Not verified
+- Alignment after "Show more" (more than 150 rows) was not exercised with real data. The added rows are in the same grid, so they use the same columns.

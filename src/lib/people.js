@@ -34,17 +34,23 @@ export function otherSharedOrgs(person, orgById, contextOrgId) {
  * People grouped by organization, for the People screen. Only shared organizations (kind 'org') the viewer
  * belongs to appear; Personal workspaces never do. A person in several of them is listed under each, on
  * purpose. matches(members) filters each group (search); groups left empty by a search are dropped.
+ * excludeUid leaves that account out of every group (the People screen hides the signed-in person); its
+ * counts use what's left, and an organization with nobody else in it is left out. Display only: the
+ * membership itself is untouched.
  * @param {Array} orgs        the viewer's organizations
  * @param {Function} directoryOf orgId -> membership cards ({ uid, name, role, ... }) the viewer may read
  * @returns {Array<{ org, members: Array, total: number }>}
  */
-export function peopleByOrg(orgs, directoryOf, matches = (list) => list, { searching = false } = {}) {
+export function peopleByOrg(orgs, directoryOf, matches = (list) => list, { searching = false, excludeUid = null } = {}) {
   return orgs
     .filter((org) => org.kind === 'org')
     .map((org) => {
-      const all = (directoryOf(org.id) || []).filter((m) => m.orgId === undefined || m.orgId === org.id);
+      const all = (directoryOf(org.id) || [])
+        .filter((m) => m.orgId === undefined || m.orgId === org.id)
+        .filter((m) => !excludeUid || m.uid !== excludeUid);
       return { org, members: matches(all), total: all.length };
     })
+    .filter((g) => g.total > 0 || !excludeUid)
     .filter((g) => !searching || g.members.length > 0)
     .sort((a, b) => orgCompactName(a.org).localeCompare(orgCompactName(b.org)) || a.org.name.localeCompare(b.org.name));
 }

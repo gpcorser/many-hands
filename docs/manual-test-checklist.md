@@ -145,6 +145,18 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Owner removes a member from the organization: that member no longer sees anyone's photo from there, and nobody there sees theirs.
 - [ ] Pick a PDF or other non-image: "Choose a JPEG, PNG, WebP or GIF image." Pick a HEIC photo on Samsung: it is used, or you see "This phone couldn’t open that image…"
 
+## One expansion button, toolbar, Tight alignment, People without me
+
+- [ ] Projects, normal display: the button says **Expand all** on entry (organizations open, projects closed). Tap it: every project opens and it says **Collapse all**. Close one project by its triangle: **Expand all**. Collapse all: only organization rows remain and it says **Expand**.
+- [ ] Today and My tasks: the same three labels, and Include done on the same line as the button (a phone at normal text size). At the largest text size they wrap onto two lines; nothing is cut off.
+- [ ] With nothing to open (an empty list, or Include done off and nothing due), no button.
+- [ ] Projects › Search: Include done and Include archived on one line above the field; "N organizations · … match" right under the field; the button below that. Collapse all during a search, then clear the search: the tree is as you left it before searching.
+- [ ] Tight display on Today, My tasks, Projects and People: each heading starts exactly above its column at 320px, 390px and desktop, in light and dark. Sorting on Projects adds ▲/▼ after the heading without moving it. Organizations stay blue, projects orange.
+- [ ] People: your own name isn't listed in any group, in either display. Counts are of the others. An organization where you're the only member doesn't appear. With nobody else anywhere: "No other members." and the **+** still opens Invite member.
+- [ ] People: **Collapse** while every group is open; close any group (button or triangle) and it says **Expand**.
+- [ ] Log out and log in as another member on the same device: People now hides that account and shows the previous one.
+- [ ] Unchanged: you can still assign yourself tasks, you appear in project member lists and organization settings, and your profile opens from Me.
+
 ## After the production release
 
 - [ ] (Organization-wide visibility release) Rules were deployed **before** merging (`docs/deploying-rules.md`). Nobody saw "Many Hands is being updated".

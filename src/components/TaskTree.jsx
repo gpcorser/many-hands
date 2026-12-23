@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
-import { groupSummary, loadView, plural, projectSummary, saveView } from '../lib/board.js';
+import { EXPAND_LABEL, groupSummary, loadView, plural, projectSummary, saveView, treeExpansion } from '../lib/board.js';
 import { formatDue, isOverdue } from '../lib/dates.js';
 import { TaskLink } from './cards.jsx';
 import { Icons, StatusBadge } from './ui.jsx';
@@ -135,19 +135,42 @@ export function TreeList({
 }
 
 /**
- * The controls row above a task list: Expand all / Collapse all (hidden where there's nothing to expand,
- * such as Tight display) plus any filters (Include done, Include archived).
+ * One button that says what it will do, from what's on screen: "Expand" (everything closed), "Expand all"
+ * (some open) or "Collapse all" (everything open). Expand and Expand all open every level; Collapse all
+ * closes every level. Hidden when nothing can open. See treeExpansion in src/lib/board.js.
  */
-export function TreeTools({ onExpand, onCollapse, hideExpand = false, children }) {
+export function ExpandButton({ board, isOpen, onExpand, onCollapse }) {
+  const state = treeExpansion(board, isOpen);
+  if (state === 'none') return null;
+  const collapse = state === 'expanded';
   return (
-    <div className="tree-tools">
+    <button type="button" className="tool-btn expand-btn" onClick={collapse ? onCollapse : onExpand}>
+      {collapse ? <Icons.collapseAll /> : <Icons.expandAll />}{EXPAND_LABEL[state]}
+    </button>
+  );
+}
+
+/** People's version: "Collapse" when every group is open, otherwise "Expand". */
+export function GroupsButton({ label, onExpand, onCollapse }) {
+  if (!label) return null;
+  return (
+    <button type="button" className="tool-btn expand-btn" onClick={label === 'Collapse' ? onCollapse : onExpand}>
+      {label === 'Collapse' ? <Icons.collapseAll /> : <Icons.expandAll />}{label}
+    </button>
+  );
+}
+
+/**
+ * The one compact toolbar above a list: filters (Include done, Include archived) and, in the normal
+ * display, the expansion button. It wraps onto more lines at large text sizes instead of clipping.
+ * expand: props for ExpandButton, or null (Tight display, empty lists).
+ */
+export function TreeTools({ expand = null, label = 'List tools', children }) {
+  if (!children && !expand) return null;
+  return (
+    <div className="tree-tools" role="group" aria-label={label}>
       {children}
-      {!hideExpand && (
-        <>
-          <button type="button" className="tool-btn" onClick={onExpand}><Icons.expandAll />Expand all</button>
-          <button type="button" className="tool-btn" onClick={onCollapse}><Icons.collapseAll />Collapse all</button>
-        </>
-      )}
+      {expand && <ExpandButton {...expand} />}
     </div>
   );
 }

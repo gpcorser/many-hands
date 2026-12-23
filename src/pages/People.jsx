@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { filterMembers } from '../lib/filter.js';
-import { readVisit, writeVisit } from '../lib/board.js';
+import { peopleExpansion, readVisit, writeVisit } from '../lib/board.js';
 import { ORG_ROLE, orgCompactName, orgFullName } from '../lib/model.js';
 import { peopleByOrg } from '../lib/people.js';
 import { PageBar } from '../components/Layout.jsx';
-import { TreeOrgName, TreeTools, TriButton } from '../components/TaskTree.jsx';
+import { GroupsButton, TreeOrgName, TreeTools, TriButton } from '../components/TaskTree.jsx';
 import { InvitePanel } from '../components/Invite.jsx';
 import { useDisplay } from '../lib/display.jsx';
 import { Avatar, Icons } from '../components/ui.jsx';
@@ -15,12 +15,13 @@ import PersonAvatar from '../components/PersonAvatar.jsx';
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * Everyone I share an organization with, grouped by organization (blue headings). Someone in two of my
- * organizations is listed under both, with that organization's role. Only directories of organizations I
+ * Everyone else I share an organization with, grouped by organization (blue headings). Someone in two of
+ * my organizations is listed under both, with that organization's role. I'm not listed (by account id):
+ * this screen is for finding other people; my own profile is under Me. Only directories of organizations I
  * belong to are ever loaded, and Personal workspaces are never listed (src/lib/people.js).
  */
 export default function People() {
-  const { uid, orgs, directory, personById, currentOrg } = useData();
+  const { uid, orgs, directory, currentOrg } = useData();
   const { tight } = useDisplay();
   const [search, setSearch] = useState('');
   const [inviting, setInviting] = useState(false);
@@ -28,6 +29,11 @@ export default function People() {
   // Lists start open. Closed organizations are remembered for this visit only (see board.js).
   const [closed, setClosed] = useState(() => new Set(readVisit('people', uid)?.closed || []));
   useEffect(() => { writeVisit('people', uid, { closed: [...closed] }); }, [uid, closed]);
+  // While searching, every group with a match starts open; closing one is temporary and never changes the
+  // remembered state, so clearing the search brings it back.
+  const [searchClosed, setSearchClosed] = useState(() => new Set());
+  const searching = Boolean(search.trim());
+  useEffect(() => { if (!searching) setSearchClosed(new Set()); }, [searching]);
   useEffect(() => {
     const onVisit = (e) => { if (e.detail === 'people') { setClosed(new Set()); setSearch(''); setInviting(false); } };
     window.addEventListener('mh-visit', onVisit);
@@ -48,16 +54,22 @@ export default function People() {
   }
 
   const query = search.trim();
-  const groups = peopleByOrg(orgs, directory, (list) => filterMembers(list, search), { searching: Boolean(query) });
-  const everyoneCount = [...personById.keys()].length;
-  const toggle = (id) => setClosed((prev) => {
+  // Everyone but me (by account id). Search and counts use only these.
+  const others = peopleByOrg(orgs, directory, undefined, { excludeUid: uid });
+  const groups = peopleByOrg(orgs, directory, (list) => filterMembers(list, search), { searching, excludeUid: uid });
+  const everyoneCount = new Set(others.flatMap((g) => g.members.map((m) => m.uid))).size;
+  const flip = (prev, id) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     return next;
-  });
+  };
+  const isOpen = (id) => (searching ? !searchClosed.has(id) : !closed.has(id));
+  const toggle = (id) => (searching ? setSearchClosed((prev) => flip(prev, id)) : setClosed((prev) => flip(prev, id)));
+  const ids = groups.map((g) => g.org.id);
+  const setAll = (open) => (searching ? setSearchClosed(new Set(open ? [] : ids)) : setClosed(new Set(open ? [] : ids)));
 
-  const personLink = (m, org) => (m.uid === uid ? '/me' : `/people/${m.uid}?org=${encodeURIComponent(org.id)}`);
+  const personLink = (m, org) => `/people/${m.uid}?org=${encodeURIComponent(org.id)}`;
 
   return (
     <>
@@ -77,9 +89,11 @@ export default function People() {
           </div>
         )}
         {!tight && groups.length > 0 && (
-          <TreeTools onExpand={() => setClosed(new Set())} onCollapse={() => setClosed(new Set(groups.map((g) => g.org.id)))} />
+          <TreeTools label="List tools"><GroupsButton label={peopleExpansion(ids, isOpen)} onExpand={() => setAll(true)} onCollapse={() => setAll(false)} /></TreeTools>
         )}
-        {query && !groups.length ? (
+        {!others.length ? (
+          <p className="empty">No other members.</p>
+        ) : query && !groups.length ? (
           <p className="empty">Nobody matches "{query}". <button type="button" className="textlink" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>Clear search</button></p>
         ) : tight ? (
           // Tight display: one row per membership, Org | Member | Role. Someone in two organizations has two rows.
@@ -98,7 +112,7 @@ export default function People() {
                     <span aria-hidden="true" className="flat-clip">{orgCompactName(org)}</span><span className="sr-only">{orgFullName(org)}</span>
                   </span>
                   <span role="cell" className="flat-td c-member">
-                    <Link to={personLink(m, org)} className="stretched flat-title">{m.name}{m.uid === uid && ' (you)'}</Link>
+                    <Link to={personLink(m, org)} className="stretched flat-title">{m.name}</Link>
                   </span>
                   <span role="cell" className="flat-td c-role muted-sm">{ORG_ROLE[m.role]}</span>
                 </div>
@@ -108,8 +122,7 @@ export default function People() {
         ) : (
           <ul className="tree people-tree" aria-label="People by organization">
             {groups.map(({ org, members, total }) => {
-              // While searching, every group with a match is shown open.
-              const open = Boolean(query) || !closed.has(org.id);
+              const open = isOpen(org.id);
               const kids = `people-o-${org.id}`;
               return (
                 <li key={org.id} className="tree-org-item">
@@ -127,7 +140,7 @@ export default function People() {
                         <Link to={personLink(m, org)} className="person-row">
                           <PersonAvatar uid={m.uid} name={m.name} orgId={org.id} size={32} />
                           <span className="person-row-text">
-                            <strong>{m.name}{m.uid === uid && ' (you)'}</strong>
+                            <strong>{m.name}</strong>
                             <span className="muted-sm nowrap"> · {ORG_ROLE[m.role]}</span>
                           </span>
                           <Icons.chevron />

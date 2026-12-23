@@ -167,8 +167,41 @@ export function openChecker({ view, searching = false, searchClosed = new Set() 
   return (kind, id) => (kind === 'org' ? !view.closedOrgs.has(id) : view.openProjects.has(id));
 }
 
-/** Keys for searchClosed: closing everything during a search. */
-export const allClosedDuringSearch = (board) => new Set(board.groups.map((g) => `org:${g.org.id}`));
+/**
+ * How open the tree on screen is, for the single Expand / Expand all / Collapse all button.
+ * Only rows that can open count: an organization with projects, and a project with tasks (task rows,
+ * empty projects and organizations showing a notice are leaves). A project inside a closed organization
+ * counts as closed, because it isn't visible. Pass the same isOpen the tree uses, so manual triangle
+ * changes, filters and search are all reflected.
+ * @returns {'none'|'collapsed'|'partial'|'expanded'} 'none' = nothing can open (hide the button)
+ */
+export function treeExpansion(board, isOpen) {
+  let total = 0;
+  let open = 0;
+  for (const group of board.groups) {
+    if (!group.projects.length) continue;
+    total += 1;
+    const orgOpen = isOpen('org', group.org.id);
+    if (orgOpen) open += 1;
+    for (const item of group.projects) {
+      if (!item.tasks.length) continue;
+      total += 1;
+      if (orgOpen && isOpen('project', item.project.id)) open += 1;
+    }
+  }
+  if (!total) return 'none';
+  if (!open) return 'collapsed';
+  return open === total ? 'expanded' : 'partial';
+}
+
+/** The button's label for each state; Expand and Expand all open everything, Collapse all closes everything. */
+export const EXPAND_LABEL = { collapsed: 'Expand', partial: 'Expand all', expanded: 'Collapse all' };
+
+/** People's simpler rule: Collapse only when every group is open, otherwise Expand (null = no groups). */
+export const peopleExpansion = (groupIds, isOpen) => (!groupIds.length ? null : groupIds.every(isOpen) ? 'Collapse' : 'Expand');
+
+/** Keys for searchClosed: closing every level during a search (organizations and projects). */
+export const allClosedDuringSearch = (board) => new Set(board.groups.flatMap((g) => [`org:${g.org.id}`, ...g.projects.map((p) => `project:${p.project.id}`)]));
 
 /**
  * The rows on screen, in order, with their depth: what the person sees for a given open state.

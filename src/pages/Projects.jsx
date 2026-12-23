@@ -12,7 +12,7 @@ import {
 import { createOrganization } from '../services/orgs.js';
 import { createProject, ensurePersonalTasks } from '../services/projects.js';
 import { TaskLink } from '../components/cards.jsx';
-import { Due, IncludeDone, OrgLine, ProjectLine, ToolCheck, TreeList, TreeTools } from '../components/TaskTree.jsx';
+import { Due, ExpandButton, IncludeDone, OrgLine, ProjectLine, ToolCheck, TreeList, TreeTools } from '../components/TaskTree.jsx';
 import FlatBoard from '../components/FlatBoard.jsx';
 import { InvitePanel, invitableOrgs } from '../components/Invite.jsx';
 import { useDisplay } from '../lib/display.jsx';
@@ -363,6 +363,8 @@ export default function Projects() {
   };
   const expandAll = () => (searching ? setSearchClosed(new Set()) : update({ view: expandedView(board) }));
   const collapseAll = () => (searching ? setSearchClosed(allClosedDuringSearch(board)) : update({ view: collapsedView(board) }));
+  // Tight display is flat: no expansion button there.
+  const expand = tight ? null : { board, isOpen, onExpand: expandAll, onCollapse: collapseAll };
 
   const shared = { board, isOpen, toggle, stateOf: orgLoadState, searching, includeDone, sort, setSort: (next) => update({ sort: next }) };
   const openPanel = (name) => setPanel(panel === name ? null : name);
@@ -413,11 +415,12 @@ export default function Projects() {
         </PopMenu>
       </PageBar>
       <div className="page-body page-body-wide proj-body">
-        {/* Filters first (above the search field when searching), then the field, its status, the results. */}
-        <div className="tree-tools filter-row" role="group" aria-label="Filters">
+        {/* Not searching: one toolbar with the filters and the expansion button. Searching: the filters on
+            their own line above the field, the result message right under it, then the expansion button. */}
+        <TreeTools label="Filters" expand={!showSearch ? expand : null}>
           <IncludeDone checked={includeDone} onChange={(v) => update({ includeDone: v })} />
           <ToolCheck label="Include archived" checked={showArchived} onChange={(v) => update({ showArchived: v })} />
-        </div>
+        </TreeTools>
         {showSearch && (
           <div className="board-search" id="board-search" role="search">
             <label className="sr-only" htmlFor="board-search-field">Search organizations, projects, tasks and people</label>
@@ -426,7 +429,7 @@ export default function Projects() {
           </div>
         )}
         {status}
-        {!tight && !(searching && !board.groups.length) && <TreeTools onExpand={expandAll} onCollapse={collapseAll} />}
+        {showSearch && expand && board.groups.length > 0 && <div className="tree-tools"><ExpandButton {...expand} /></div>}
         {/* Close only if this panel is still the open one: the save can finish after another was opened. */}
         {panel === 'org' && <NewOrgForm onDone={() => setPanel((p) => (p === 'org' ? null : p))} onCancel={() => setPanel(null)} />}
         {panel === 'project' && <NewProjectForm orgs={orgs} defaultOrgId={currentOrg?.id} onCancel={() => setPanel(null)} />}

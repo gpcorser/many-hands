@@ -1186,11 +1186,18 @@ html.has-page-panel { overflow: hidden; }
 .invite-panel .stack-sm { display: flex; flex-direction: column; gap: var(--space-3); }
 
 /* ---- Tight display: flat rows, Org | Proj | Task | Person | Status ---- */
-.flat { font-size: 14px; line-height: 1.3; }
-.flat-row { position: relative; display: grid; grid-template-columns: 4.6em minmax(4.5em, 7.5em) minmax(0, 1fr) minmax(4.5em, 8em) 6.6em; align-items: center; gap: 0 var(--space-2); min-height: 40px; padding: 2px var(--space-2); border-bottom: 1px solid var(--separator); }
-.flat-head { position: sticky; top: var(--topbar-h); z-index: 2; min-height: 30px; background: var(--bg); border-bottom: 1.5px solid var(--separator-strong); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
-.flat-head .sort-btn { min-height: 30px; padding: 0; font-size: 12px; }
-.flat-td, .flat-th { min-width: 0; }
+/* One column definition for the whole table, at the table's font size. The heading row and every data row
+   take their columns from it (subgrid), so headings sit exactly over their data whatever the font size of
+   the heading, the length of the names or the number of rows. Change columns only here (and below). */
+.flat { --flat-cols: 4.6em minmax(4.5em, 7.5em) minmax(0, 1fr) minmax(4.5em, 8em) 6.6em; display: grid; grid-template-columns: var(--flat-cols); column-gap: var(--space-2); font-size: 14px; line-height: 1.3; }
+.flat > [role='rowgroup'] { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+/* The heading stays in view while the rows scroll under it. */
+.flat > [role='rowgroup']:first-child { position: sticky; top: var(--topbar-h); z-index: 2; background: var(--bg); }
+.flat-row { position: relative; display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-height: 40px; padding: 2px var(--space-2); border-bottom: 1px solid var(--separator); }
+.flat-head { min-height: 30px; border-bottom: 1.5px solid var(--separator-strong); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
+/* Headings and cells both start at the column's left edge; a sort arrow only follows the text. */
+.flat-th, .flat-td { min-width: 0; text-align: left; justify-self: stretch; }
+.flat-head .sort-btn { justify-content: flex-start; min-height: 30px; padding: 0; font-size: 12px; text-align: left; }
 .flat-clip { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .flat-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; text-decoration: none; }
 .flat-row.is-done .flat-title { color: var(--ink-2); text-decoration: line-through; }
@@ -1201,20 +1208,21 @@ html.has-page-panel { overflow: hidden; }
 .flat-row.is-empty .c-task { font-style: italic; }
 .flat-sr-who, .flat-sr-status { display: none; }
 .flat-more { margin: var(--space-2) 0; }
-.flat-people .flat-row { grid-template-columns: 4.6em minmax(0, 1fr) minmax(5em, 9em); }
-@media (min-width: 900px) { .flat-head { top: 0; } }
+.flat-people { --flat-cols: 4.6em minmax(0, 1fr) minmax(5em, 9em); }
+@media (min-width: 900px) { .flat > [role='rowgroup']:first-child { top: 0; } }
 /* Phones: Person steps aside under 600px, Status too under 380px (both still read out, and in the task's details). */
 @media (max-width: 599px) {
-  .flat-row { grid-template-columns: 3.8em minmax(3.5em, 5.4em) minmax(0, 1fr) 6.2em; gap: 0 var(--space-2); padding: 2px var(--space-1); }
+  .flat { --flat-cols: 3.8em minmax(3.5em, 5.4em) minmax(0, 1fr) 6.2em; }
+  .flat-row { padding: 2px var(--space-1); }
   .flat-row > .c-who { display: none; }
   .flat-sr-who { display: inline; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .flat-people .flat-row { grid-template-columns: 3.8em minmax(0, 1fr) minmax(4.5em, 7em); }
+  .flat-people { --flat-cols: 3.8em minmax(0, 1fr) minmax(4.5em, 7em); }
 }
 @media (max-width: 379px) {
-  .flat-row { grid-template-columns: 3.6em minmax(3.5em, 5em) minmax(0, 1fr); }
+  .flat { --flat-cols: 3.6em minmax(3.5em, 5em) minmax(0, 1fr); }
   .flat-row > .c-status { display: none; }
   .flat-sr-status { display: inline; position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .flat-people .flat-row { grid-template-columns: 3.6em minmax(0, 1fr) minmax(4.5em, 6.5em); }
+  .flat-people { --flat-cols: 3.6em minmax(0, 1fr) minmax(4.5em, 6.5em); }
 }
 /* Tight display also trims other list rows a little (never below a 44px touch target). Message bubbles stay as they are. */
 [data-display='tight'] .row-list .person-row, [data-display='tight'] .list-row { min-height: var(--tap); padding-top: 2px; padding-bottom: 2px; }

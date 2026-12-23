@@ -370,25 +370,37 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
 
 ### Changes
 - **Project short label**: optional field in New project and Project settings, with the same format as organization labels. Tight display shows it, search matches it, and the rules validate it (`validProject`).
-- **Profile photo** in Edit profile: Choose photo → preview → Save photo / Cancel, and Remove photo (confirmed). Resized on the device to a 256-pixel JPEG. Shown in the sidebar, Me, People, organization and project member lists, task assignee, comments and Messages, with initials as the fallback.
-- **Storage**: `storage.rules` (owner-only writes, organization-scoped reads, JPEG of 300 KB or less, banned accounts can't upload, everything else denied); the Storage emulator in `firebase.json`, the test scripts and `preview:local`; `storage-cors.json`; `docs/avatar-storage.md`.
-- **Firestore rules**: optional `photo` on profiles and on a person's own directory cards; optional `shortLabel` on projects.
-- **Fixed on the way**: Project settings remounted after every save (keyed on `updatedAt`), which closed the panel and hid "Saved.". It is now keyed on the project and refreshes its fields when the project changes.
-- **Fixed on the way**: profiles saved before phone numbers became required (empty phone) failed every profile update, so saving a photo said "You don't have permission". The rules now allow a photo-only change on such a profile (tested). Found with the seeded emulator account, which mirrors the live one.
-- **Fixed on the way**: page panels (task details, Edit profile) stopped 9px above the bottom navigation on phones (the bar is shorter than `--nav-h`), so a strip of the page behind showed through. They now run full height under the translucent bar, like a normal page.
+- **Profile photo** in Edit profile: Choose photo → preview → Save photo / Cancel, and Remove photo (confirmed). Shown in the sidebar, Me, People, organization and project member lists, task assignee, comments and Messages, with initials as the fallback.
+- **Redesigned after review: Firestore thumbnails instead of Cloud Storage.** Storage download links never expire and any reader can create one, so they would bypass the membership rules. Photos are now 128-pixel JPEGs (15 KB at most) in `profilePhotos` and `orgPhotos`, read one by one through the rules and shown as inline data, never as links (ADR-016).
+  - Removing a member, or leaving, deletes that organization's copy in the same step, and the rules refuse it anyway once either person isn't a member.
+  - The in-memory cache drops an organization's photos when it leaves the list and is cleared on sign-out.
+  - `storage.rules`, the Storage emulator and the setup notes for a bucket, billing and CORS were removed.
+- **Firestore rules**:
+  - optional `photo` number on profiles and on a person's own cards, including older profiles with an empty phone;
+  - `profilePhotos` and `orgPhotos`: owner-only writes, size and shape checks, no queries, membership-checked reads, and owner or org-admin deletes;
+  - optional `shortLabel` on projects.
+- **Fixed on the way**:
+  - Project settings remounted after every save (keyed on `updatedAt`), which closed the panel and hid "Saved.". It is now keyed on the project and refreshes its fields when the project changes.
+  - Profiles saved before phone numbers became required (empty phone) failed every profile update, so saving a photo said "You don't have permission". The rules now allow a photo-only change on them.
 
 ### Tests
-- `npm test`: `tests/labels-avatars.test.js` covers the label in Tight rows and in search, the label format, photo paths, file checks and the square crop.
+- `npm test`: `tests/labels-avatars.test.js` covers:
+  - the label in Tight rows and search, and the label format;
+  - photo ids, inline display and base64 encoding;
+  - file checks and the square crop;
+  - the photo cache: once per version, refusals retried, pruned when leaving an organization, cleared on sign-out.
 - `npm run test:rules`: `tests/labels-avatars.rules.test.js` covers:
   - labels: format, not unique, who may edit and remove them;
-  - photo numbers: own only, integers only;
-  - Storage: owner-only writes, members-only reads, a former member's copy, type and size limits, banned accounts, Personal, unknown paths.
+  - photo numbers;
+  - the private copy: owner only, size and type;
+  - organization copies: members only, by single get, no queries, never Personal, banned accounts refused;
+  - revocation as soon as either person leaves, and removal deleting the copy;
+  - the app's batches for save, copy, leave and remove;
+  - a failed save leaving nothing behind.
 - `npm run test:e2e`: `tests/e2e/labels-avatars.spec.js` covers:
-  - a label set and validated, then shown in Tight display and found by search;
-  - a photo refused when it isn't an image, previewed at 256×256, saved, seen live by a fellow member, and removed back to initials.
+  - a label set, validated, shown in Tight display and found by search;
+  - a photo refused when it isn't an image, previewed at 128×128, saved, seen live by a fellow member, removed back to initials, saved again, then gone for that member once the owner removes them from the organization;
+  - every photo on screen being inline data, never a link.
 
 ### Not verified
-- Production Storage: no bucket exists and billing isn't enabled.
-- CORS on a real bucket.
-- HEIC decoding on a real Samsung phone.
-- Photo upload over a slow mobile connection.
+- HEIC decoding on a real Samsung phone, and photo upload over a slow mobile connection.

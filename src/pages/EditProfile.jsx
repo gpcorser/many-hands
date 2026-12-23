@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { auth, db, storage } from '../firebase.js';
-import { preparePhoto } from '../lib/photo.js';
+import { auth, db } from '../firebase.js';
+import { blobToBase64, preparePhoto } from '../lib/photo.js';
 import { removePhoto, savePhoto } from '../services/photos.js';
 import PersonAvatar from '../components/PersonAvatar.jsx';
 import { useAuth } from '../lib/auth.jsx';
@@ -16,7 +16,8 @@ import { canGoBack } from '../components/Layout.jsx';
 
 /**
  * Profile photo: Choose photo → preview → Save photo, or Remove photo. The image is resized and compressed on
- * the device (256px JPEG) and stored in Cloud Storage; initials stay the fallback everywhere.
+ * the device (128px JPEG, at most 15 KB) and kept in Firestore under the same rules as the directory card;
+ * initials stay the fallback everywhere.
  */
 function PhotoPicker({ uid, name, hasPhoto, orgIds }) {
   const [file, setFile] = useState(null); // the prepared JPEG, not yet saved
@@ -54,7 +55,7 @@ function PhotoPicker({ uid, name, hasPhoto, orgIds }) {
         {file ? (
           <>
             <button type="button" className="pill pill-sm" disabled={busy}
-              onClick={() => run(async () => { await savePhoto(db, storage, uid, file, orgIds); cancel(); setNotice('Photo saved.'); })}>
+              onClick={() => run(async () => { await savePhoto(db, uid, await blobToBase64(file), orgIds); cancel(); setNotice('Photo saved.'); })}>
               {busy ? 'Saving…' : 'Save photo'}
             </button>
             <button type="button" className="textlink" disabled={busy} onClick={cancel}>Cancel</button>
@@ -68,7 +69,7 @@ function PhotoPicker({ uid, name, hasPhoto, orgIds }) {
       </div>
       {confirming && (
         <ConfirmRow question="Remove your photo? Your initials are shown instead." confirmLabel="Remove" cancelLabel="Keep it" busy={busy}
-          onConfirm={() => run(async () => { await removePhoto(db, storage, uid, orgIds); setConfirming(false); setNotice('Photo removed.'); })}
+          onConfirm={() => run(async () => { await removePhoto(db, uid, orgIds); setConfirming(false); setNotice('Photo removed.'); })}
           onCancel={() => setConfirming(false)} />
       )}
       <ErrorNote>{error}</ErrorNote>
@@ -142,7 +143,7 @@ export default function EditProfile() {
   return (
     <Modal title="Edit profile" onClose={() => close()} page>
       <div className="form-head">
-        <PhotoPicker uid={user.uid} name={member.name} hasPhoto={Boolean(member.photo)} orgIds={orgs.map((o) => o.id)} />
+        <PhotoPicker uid={user.uid} name={member.name} hasPhoto={Boolean(member.photo)} orgIds={orgs.filter((o) => o.kind !== 'personal').map((o) => o.id)} />
       </div>
       <FormHead title="Your details." subtitle="Only you can change these. People in your organizations see them." />
       <form className="form" aria-label="Edit profile" onSubmit={submit}>

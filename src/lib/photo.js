@@ -1,11 +1,18 @@
-// Profile photo helpers. photoPath and photoProblem are pure (unit-tested); preparePhoto needs a browser.
+// Profile photo helpers. The pure ones are unit-tested; preparePhoto needs a browser.
+//
+// A photo is a small JPEG thumbnail kept in Firestore under the same rules as the directory card (see
+// firestore.rules, orgPhotos): no file storage and no download links, so nothing can be shared around the
+// rules. One private copy (profilePhotos/{uid}) and one copy per organization (orgPhotos/{orgId}_{uid}).
 
-/** Storage path of a photo: the owner's own copy, or the copy for one organization (storage.rules). */
-export const photoPath = (uid, orgId = null) => (orgId ? `avatars/orgs/${orgId}/${uid}/photo.jpg` : `avatars/users/${uid}/photo.jpg`);
+/** Id of the copy that members of orgId may read. */
+export const orgPhotoId = (orgId, uid) => `${orgId}_${uid}`;
 
-export const PHOTO_SIZE = 256; // pixels, square
+/** The image as an <img> source. */
+export const photoSrc = (jpeg) => (jpeg ? `data:image/jpeg;base64,${jpeg}` : null);
+
+export const PHOTO_SIZE = 128; // pixels, square: sharp at the largest avatar (72px) on 2x screens
 export const PHOTO_INPUT_MAX = 15 * 1024 * 1024; // what the phone may hand us before resizing
-export const PHOTO_OUTPUT_MAX = 300 * 1024; // what storage.rules accept
+export const PHOTO_OUTPUT_MAX = 15000; // bytes of JPEG; as base64 at most 20,000 characters (firestore.rules)
 const TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
 
 /** Why a chosen file can't be used, or '' when it can be tried. */
@@ -27,7 +34,7 @@ export function squareCrop(w, h) {
  * Resizes and compresses a chosen image on the device: a centered square, PHOTO_SIZE pixels, JPEG.
  * Location and camera details are dropped because only pixels are redrawn. Fails with a friendly message
  * when the browser can't read the image (for example some HEIC files).
- * @returns {Promise<Blob>} image/jpeg, at most PHOTO_OUTPUT_MAX bytes
+ * @returns {Promise<Blob>} image/jpeg, at most PHOTO_OUTPUT_MAX bytes (turn into text with blobToBase64)
  */
 export async function preparePhoto(file) {
   const problem = photoProblem(file);
@@ -48,10 +55,18 @@ export async function preparePhoto(file) {
   ctx.fillRect(0, 0, PHOTO_SIZE, PHOTO_SIZE);
   ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
   bitmap.close?.();
-  for (const quality of [0.85, 0.7, 0.5]) {
+  for (const quality of [0.85, 0.75, 0.6, 0.45]) {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
     if (blob && blob.size <= PHOTO_OUTPUT_MAX) return blob;
   }
   const message = 'That image couldn’t be made small enough. Try another.';
   throw Object.assign(new Error(message), { code: 'app/photo-too-big', friendly: message });
+}
+
+/** A Blob's bytes as base64 text (no "data:" prefix), for storing in Firestore. */
+export async function blobToBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
 }

@@ -12,6 +12,7 @@ import {
   verifyBeforeUpdateEmail,
 } from 'firebase/auth';
 import { clearIndexedDbPersistence, doc, onSnapshot, terminate } from 'firebase/firestore';
+import { forgetPhotos } from '../services/photos.js';
 import { auth, db } from '../firebase.js';
 import { saveNewMember, syncLoginEmail } from '../services/profile.js';
 
@@ -188,6 +189,7 @@ export function AuthProvider({ children }) {
         // Nothing personal should stay on a shared device after logging out.
         lastUid.current = null; // this tab reloads itself below
         forgetPersonalStorage();
+        forgetPhotos();
         await signOut(auth);
         await terminate(db);
         try {

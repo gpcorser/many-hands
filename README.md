@@ -125,7 +125,7 @@ npm run preview
 
 | Collection | Fields |
 | --- | --- |
-| `members/{uid}` | `name`, `email`, `phone`, `createdAt`, optional `photo` (a version number when a profile photo is saved; the image itself is in Cloud Storage, see `docs/avatar-storage.md`). Private: only the owner can read it. |
+| `members/{uid}` | `name`, `email`, `phone`, `createdAt`, optional `photo` (a version number when a profile photo is saved; the image is in `profilePhotos`/`orgPhotos`). Private: only the owner can read it. |
 | `orgs/{orgId}` | `name`, `kind` (`org` or `personal`), `ownerId`, `createdAt`, and optional `shortLabel` (1–10 letters or digits, a display value only). A personal workspace's id is `personal-{uid}`. |
 | `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `member`), directory card `name`/`email`/`phone`/optional `photo` (version number, set only by that person), `addedBy`, `createdAt`, `viaInvite` |
 | `projects/{id}` | `orgId`, `name`, `description`, `status` (`active`, `archived`), `dueDate`, `createdBy`, `createdAt`, `updatedAt`, optional `shortLabel` (same format as an organization's; shown in Tight display; not unique) |
@@ -135,9 +135,11 @@ npm run preview
 | `activity/{id}` | `taskId`, `projectId`, `orgId`, `actorId`, `type`, `text`, `createdAt` (append-only) |
 | `invites/{id}` | `orgId`, `orgName`, `projectId`, `projectName`, `email`, `orgRole`, `projectRole`, `invitedBy`, `invitedByName`, `status` (`pending`, `accepted`, `revoked`), `createdAt`, `expiresAt`, `acceptedBy`, `acceptedAt` |
 | `issues/{id}` | Legacy only. Closed to all access and kept for rollback. |
+| `profilePhotos/{uid}` | `jpeg` (base64 of a 128×128 JPEG, at most 20,000 characters), `v` (version). Private: only the owner can read or change it. |
+| `orgPhotos/{orgId}_{uid}` | `uid`, `orgId`, `jpeg`, `v`. The copy members of that organization may read, one document at a time (no queries), while the owner is still a member. Written only by the owner; deleted by the owner, or by the organization's owner/admin (removing a member deletes it in the same step). |
 | `admins/{uid}`, `bans/{uid}` | App-wide moderation, as before |
 
-Profile photos live in Cloud Storage under `avatars/users/{uid}/photo.jpg` and `avatars/orgs/{orgId}/{uid}/photo.jpg` (`storage.rules`). The live project has no bucket yet; setup, Blaze plan and cost basis are in `docs/avatar-storage.md`.
+Profile photos are small thumbnails in Firestore, under the same rules as the directory card. There are no files and no download links (see ADR-016).
 
 All task reads and writes go through `src/services/` (no React), so future agents can reuse them under the same rules.
 

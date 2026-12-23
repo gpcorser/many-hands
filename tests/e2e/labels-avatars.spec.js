@@ -1,6 +1,6 @@
 // PR B: project short labels in Tight display, and profile photos (choose, preview, save, seen by a fellow
-// member, remove). Against the local emulators only (auth, firestore, storage); every name is synthetic and
-// the image is drawn in the browser, so no photo is stored in Git.
+// member, remove, revoked on removal from the organization). Against the local emulators only; every name is
+// synthetic and the image is drawn in the browser, so no photo is stored in Git.
 import { expect, test } from '@playwright/test';
 
 const AUTH = 'http://127.0.0.1:9099';
@@ -94,7 +94,7 @@ test('project short label: set in settings, validated, shown in Tight display, f
   await expect(page.getByRole('link', { name: 'Spring fair and bake sale' }).first()).toBeVisible();
 });
 
-test('profile photo: choose, preview, save; a fellow member sees it; remove brings initials back', async ({ browser, request }, info) => {
+test('profile photo: choose, preview, save; a fellow member sees it; remove brings initials back; removal from the organization revokes it', async ({ browser, request }, info) => {
   test.skip(info.project.name === 'phone', 'two accounts and uploads once is enough; the picker layout is checked in screenshots');
   const id = stamp();
   const owner = await (await browser.newContext()).newPage();
@@ -136,7 +136,7 @@ test('profile photo: choose, preview, save; a fellow member sees it; remove brin
   const preview = picker.getByRole('img', { name: 'Preview of your new photo' });
   await expect(preview).toBeVisible();
   const dims = await preview.evaluate((el) => [el.naturalWidth, el.naturalHeight]);
-  expect(dims).toEqual([256, 256]);
+  expect(dims).toEqual([128, 128]);
   await picker.getByRole('button', { name: 'Save photo' }).click();
   await expect(picker.getByText('Photo saved.')).toBeVisible();
   await expect(picker.getByRole('button', { name: 'Choose another photo' })).toBeVisible();
@@ -157,4 +157,22 @@ test('profile photo: choose, preview, save; a fellow member sees it; remove brin
   await expect(picker.getByText('Photo removed.')).toBeVisible();
   await expect(photoIn(piaRow)).toHaveCount(0);
   await expect(piaRow.locator('.avatar')).toHaveText('PP');
+
+  // Saved again, then Gil is removed from the organization: from then on no photo of Pia reaches Gil.
+  await owner.goto('./#/me/edit');
+  await owner.setInputFiles('#photo-file', await drawnPng(owner));
+  await picker.getByRole('button', { name: 'Save photo' }).click();
+  await expect(picker.getByText('Photo saved.')).toBeVisible();
+  await expect(photoIn(piaRow)).toBeVisible();
+  await owner.goto('./#/org');
+  const gilRow = owner.locator('li', { hasText: 'Gil Guest' });
+  await gilRow.getByRole('button', { name: 'Remove' }).click();
+  await gilRow.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(owner.locator('li', { hasText: 'Gil Guest' })).toHaveCount(0);
+  await guest.goto('./#/people');
+  await expect(guest.getByRole('link', { name: /Pia Photo/ })).toHaveCount(0);
+  await expect(guest.locator('.avatar.has-photo')).toHaveCount(0);
+  // The app never held a link to copy: photos are only ever shown as inline data, read through the rules.
+  const srcs = await owner.locator('.avatar.has-photo img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src').slice(0, 23)));
+  expect(srcs.every((src) => src === 'data:image/jpeg;base64,')).toBe(true);
 });

@@ -146,29 +146,27 @@ This builds on the task-tree release, so release that one first (its rules, then
 
 ## Release: project short labels and profile photos
 
-This builds on the interface release (Include done, Tight display), which has **no rules change**: release that one by merging alone. This release has two independent halves.
+This builds on the interface release (Include done, Tight display), which has **no rules change**: release that one by merging alone. This release needs **only `firestore.rules`**: no Storage, no billing and no data changes.
 
-**Firestore rules** (`firestore.rules`) become slightly more permissive, and only for these fields:
+The rules allow these new things, and nothing else changes:
 - projects may carry an optional `shortLabel` (same format and same editors as other project settings);
-- `members/{uid}` and a person's own `orgMembers` cards may carry an optional `photo` version number, set only by that person.
+- `members/{uid}` and a person's own `orgMembers` cards may carry an optional `photo` version number, set only by that person;
+- two new collections: `profilePhotos/{uid}` (private) and `orgPhotos/{orgId}_{uid}` (members of that organization, while the owner is a member too). Each holds a JPEG thumbnail of at most 20,000 characters.
 
 | State | What happens | Safe? |
 | --- | --- | --- |
-| **New rules, old app** | The old app never writes either field. Everything it does is accepted as before. | Yes |
-| **New app, old rules** (merged before the rules deploy) | Setting a project's short label is refused ("You don't have permission to do that."), and nothing is written. Without a Storage bucket, Save photo fails before Firestore is touched. With a bucket, the files upload, but recording the photo is refused, so nobody sees it. | Yes, but deploy the rules first |
+| **New rules, old app** | The old app never writes these fields or collections. Everything it does is accepted as before. | Yes |
+| **New app, old rules** (merged before the rules deploy) | Setting a short label or saving a photo is refused ("You don't have permission to do that.") and nothing is written, because each is a single batch. Everyone shows initials. Removing a member is also refused, because that batch now deletes the photo copy too. | Yes, but removals wait for the rules: deploy them first |
 | **Cached PWAs** | Behave as "old app" until reopened. | Yes |
 
-**Cloud Storage** (`storage.rules`, the bucket and CORS) is **optional and separate**. It needs the Blaze plan. See `docs/avatar-storage.md` for setup, CORS and the cost basis. Until it exists, the app shows initials and Save photo says photos aren't available yet. Do it after the Firestore rules, whenever (or if ever) you decide to enable billing. `firebase deploy --only firestore:rules` doesn't touch Storage, and `--only storage` doesn't touch Firestore.
-
 **Order:**
-1. Check out this pull request's commit and run `npm.cmd run test:rules` (now starts the Storage emulator as well).
+1. Check out this pull request's commit and run `npm.cmd run test:rules`.
 2. Deploy `firestore.rules` (dry run first, as above).
 3. Merge only after "Deploy complete!".
-4. Optional, later: Storage setup in `docs/avatar-storage.md`.
 
 **No data changes.** There is no backfill: existing projects have no label and everyone starts with initials.
 
-**Rollback.** Revert the merge first. Restoring the previous Firestore rules is optional, but do it only after the revert: under the old rules, a project with a short label, and a profile or directory card with a `photo` number, can't be edited until that field is removed. To switch photos off, deploy a deny-all `storage.rules`.
+**Rollback.** Revert the merge first. Restoring the previous rules is optional, but do it only after the revert: under the old rules, a project with a short label, and a profile or directory card with a `photo` number, can't be edited until that field is removed. Photo documents left behind are unreadable under the old rules.
 
 ## Automated deployment (not configured)
 

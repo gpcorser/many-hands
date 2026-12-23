@@ -250,18 +250,28 @@ Rules that apply to everyone:
 
 **Consequences.** No schema, rules or data change. Scaling is unchanged: every organization's tasks are still loaded by one listener each (as before), so a very large organization costs the same reads in either display. Tight display only reduces what is drawn.
 
-## ADR-016: Project short labels; profile photos in Cloud Storage, one copy per organization (December 2026)
+## ADR-016: Project short labels; profile photos as rules-protected Firestore thumbnails (December 2026)
 
-**Context.** Tight display's Proj column needed something shorter than a project name. People asked for profile photos. Who may see a person (their directory card) is decided per organization in Firestore rules, and the Firebase project had no Storage bucket. New buckets now need the Blaze plan.
+**Context.** Tight display's Proj column needed something shorter than a project name, and people asked for profile photos. Who may see a person (their directory card) is decided per organization in Firestore rules. A first version kept photos in Cloud Storage. Review showed that any member allowed to read a file can call `getDownloadURL()` and get a link that **never expires, works without signing in, and can't be revoked from the app** (only in the Firebase console, or by deleting the file). Storage rules can't tell that call apart from an ordinary read. So copied links would bypass the membership rules, and only a backend (Cloud Functions or signed URLs) could prevent it. Storage also needed the Blaze plan.
 
 **Decision.**
-- `projects.shortLabel` is optional and uses the organization label's format and validator (`validShortLabel()`). It is a display value only: not unique, not an identifier, no backfill. Empty input removes the field rather than storing `""`.
-- Photos go in **Cloud Storage**, never in Firestore or Git. Firestore holds only a `photo` version number (milliseconds) on the private profile and on each of the person's directory cards. That tells screens a photo exists and busts caches when it changes. Only the person can set it (rules), and only as a positive integer.
-- **One copy per organization** (`avatars/orgs/{orgId}/{uid}/photo.jpg`) plus the owner's own copy (`avatars/users/{uid}/photo.jpg`). Storage rules can check membership of one named organization with `firestore.exists()`, but can't ask "do these two people share any organization". A per-organization copy makes the read rule exactly "both of us are in this organization", which matches who can read the directory card. The cost is one ~30 KB file per organization per person.
-- Images are cropped, resized to 256×256 and re-encoded as JPEG **on the device**. This drops location and other metadata, keeps uploads small, and lets the rules enforce `image/jpeg` at 300 KB or less.
-- The app copies the photo into organizations joined later (read the own copy, write the organization's copy, then mark the card). This needs bucket CORS for `GET` from the app's origin in production.
-- Every failure falls back to initials: a missing bucket, refused rules, a broken link or an offline device. Saving uploads first and records the version only after every upload succeeds, so a failed save leaves the previous photo in place.
+- `projects.shortLabel` is optional and uses the organization label's format and validator (`validShortLabel()`). It is a display value only: not unique, not an identifier, no backfill. Empty input removes the field.
+- A photo is a **128×128 JPEG of at most 15 KB, stored as base64 text in Firestore** (20,000 characters at most, checked by the rules). The phone crops, resizes and re-encodes it, which also drops location and other metadata.
+  - `profilePhotos/{uid}` is the owner's private copy (the source for organizations joined later).
+  - `orgPhotos/{orgId}_{uid}` is one copy per organization, because the rules can check one named organization but can't ask "do these two people share any organization". Personal workspaces get none.
+  - The profile and each directory card keep only `photo`, a version number, so lists know a photo exists without loading it.
+- **Every view is checked by the rules when it happens.** An organization copy can be read by a single-document get only (no queries), by an active member of that organization, while the photo's owner is also a member. There is no URL to copy: the app shows the image from the data it read (`data:` URL), so nothing outside the rules can serve it.
+- **Revocation.** Leaving or being removed from an organization deletes that organization's copy in the same batch as the membership. Even if a copy were left behind, the read rule fails as soon as either person stops being a member.
+- **Ownership and cleanup.** Only the person writes their photo. The person, or the organization's owner/admin, may delete an organization copy, so removals and moderation can clean up. Saving, removing and copying are single batches: they happen completely or not at all.
+- **Caching.** The app reads each photo once per version per visit and keeps it in memory only. It drops an organization's photos when that organization leaves the list, and clears everything on sign-out, which also wipes Firestore's offline copy (ADR-006). A refused read isn't cached, so the next view asks the rules again.
 
-**Alternatives considered.** Base64 in Firestore was rejected: it bloats every directory listener and the user asked for no blobs in Firestore. A single public copy with an unguessable name was rejected because it is visible to anyone with the link and doesn't follow organization membership. A Cloud Function to fan out copies was rejected because it needs a backend and billing beyond Storage, and the client can do it under the rules.
+**Alternatives considered.**
+- Cloud Storage with `getBlob` instead of download links: the app would hold no links, but any member could still mint a permanent one. Rejected.
+- Cloud Storage behind a Cloud Function or signed URLs: full enforcement, but needs Blaze, a deployed backend and more upkeep. Rejected for now.
+- Full-size images in Firestore: too big for lists. Thumbnails are enough for avatars.
 
-**Consequences.** Production needs Blaze, a bucket in a free-tier US region, the Storage service agent's permission to read Firestore, `storage.rules`, and CORS (`docs/avatar-storage.md`). None of this is done. Download links are bearer links: a copied link keeps working until the photo is replaced or removed, and a former organization's copy stays until the person next saves or removes their photo. Seeing a photo costs one metadata read and two Firestore reads in the rules, once per version per visit.
+**Consequences.**
+- No Storage, no Blaze, no CORS: the photo cost is ordinary Firestore usage. That is about 13–20 KB per copy, one read per photo per visit, and one write per organization when saving.
+- A member who is allowed to see a photo can still save the picture itself (as with anything shown on a screen); what they can't do is keep loading it after losing access.
+- While offline, an avatar can still show from Firestore's offline copy on that device until it next syncs. Sign-out wipes that copy.
+- This reverses an earlier requirement ("no blobs in Firestore") for these small thumbnails only, with the user's agreement.

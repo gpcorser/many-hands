@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { db, storage } from '../firebase.js';
-import { photoPath } from './photo.js';
-import { syncPhoto } from '../services/photos.js';
+import { db } from '../firebase.js';
+import { prunePhotos, syncPhoto } from '../services/photos.js';
+import { personalOrgId } from './model.js';
 import { useAuth } from './auth.jsx';
 import { watchMyOrgMemberships, watchOrg, watchOrgDirectory } from '../services/orgs.js';
 import { watchOrgProjectMembers, watchOrgProjects } from '../services/projects.js';
@@ -122,14 +122,20 @@ export function DataProvider({ children }) {
 
   const orgIds = useMemo(() => (orgMemberships || []).map((m) => m.orgId).sort(), [orgMemberships]);
 
+  // Organizations other people can be in (photos are never copied into a Personal workspace).
+  const sharedCards = useMemo(() => (orgMemberships || []).filter((m) => m.orgId !== personalOrgId(uid)), [orgMemberships, uid]);
+
   // A photo saved before joining an organization is copied there once, so its members see it too.
-  // Failures (offline, no Storage bucket yet) just leave initials there; the next visit tries again.
-  const syncKey = myPhoto && orgMemberships ? `${myPhoto}:${orgMemberships.filter((m) => m.photo !== myPhoto).map((m) => m.orgId).sort().join(',')}` : '';
+  // Failures (offline) just leave initials there; the next visit tries again.
+  const syncKey = myPhoto && orgMemberships ? `${myPhoto}:${sharedCards.filter((m) => m.photo !== myPhoto).map((m) => m.orgId).sort().join(',')}` : '';
   useEffect(() => {
-    if (!syncKey || syncKey.endsWith(':') || !storage || !navigator.onLine) return;
-    syncPhoto(db, storage, uid, myPhoto, orgMemberships).catch((e) => console.warn('Photo not copied to new organizations:', e?.code || e));
+    if (!syncKey || syncKey.endsWith(':') || !navigator.onLine) return;
+    syncPhoto(db, uid, myPhoto, sharedCards).catch((e) => console.warn('Photo not copied to new organizations:', e?.code || e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncKey]);
+
+  // Leaving (or being removed from) an organization forgets its members' photos at once.
+  useEffect(() => { if (orgMemberships) prunePhotos(orgIds); }, [orgMemberships, orgIds]);
 
   const orgDocs = useKeyed(orgIds, (id, ok, err) => watchOrg(db, id, ok, err));
   const directories = useKeyed(orgIds, (id, ok, err) => watchOrgDirectory(db, id, ok, err), []);
@@ -207,10 +213,10 @@ export function DataProvider({ children }) {
     // Which photo to show for a person, from what this account may already read: my own profile, or the
     // directory card in the given organization (else any shared one). null = initials.
     const photoOf = (personId, orgId = null) => {
-      if (personId === uid) return myPhoto ? { path: photoPath(uid), v: myPhoto } : null;
+      if (personId === uid) return myPhoto ? { uid, orgId: null, v: myPhoto } : null;
       for (const id of orgId ? [orgId] : orgIds) {
         const c = (directories[id] || []).find((m) => m.uid === personId);
-        if (c?.photo) return { path: photoPath(personId, id), v: c.photo };
+        if (c?.photo) return { uid: personId, orgId: id, v: c.photo };
       }
       return null;
     };

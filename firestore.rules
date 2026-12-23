@@ -195,8 +195,8 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // Optional profile photo marker: the version (milliseconds) of the photo in Storage, or null for none.
-    // The image itself is never in Firestore (see storage.rules).
+    // Optional profile photo marker: the version (milliseconds) of the person's photo, or null for none.
+    // The image itself is only in profilePhotos / orgPhotos (below), never on the profile or the card.
     function validPhotoField() {
       return !('photo' in incoming()) || incoming().photo == null
         || (incoming().photo is int && incoming().photo > 0);
@@ -317,6 +317,42 @@ service cloud.firestore {
         || isOrgOwner(existing().orgId)                                             // owner removes anyone else
         || (isOrgAdmin(existing().orgId) && existing().role == 'member')            // admins remove members
       );
+    }
+
+    // ---- profile photos ----
+    // A photo is a small JPEG thumbnail stored as base64 text (128 px, at most ~15 KB), never a file or a
+    // download link, so every view is checked here at that moment. Who may see it is exactly who may see
+    // the person's directory card: members of an organization while the person is a member too.
+    //   profilePhotos/{uid}          the owner's private copy (source for organizations joined later)
+    //   orgPhotos/{orgId}_{uid}      the copy for one organization; read only by single-document get
+    function validJpeg() {
+      return incoming().jpeg is string
+        && incoming().jpeg.size() > 0 && incoming().jpeg.size() <= 20000
+        && incoming().jpeg.matches('/9j/[A-Za-z0-9+/]*={0,2}')   // base64 of a JPEG (starts FF D8 FF)
+        && incoming().v is int && incoming().v > 0;
+    }
+
+    match /profilePhotos/{userId} {
+      allow read, delete: if signedIn() && userId == uid();
+      allow create, update: if active() && userId == uid() && hasExactly(['jpeg', 'v']) && validJpeg();
+    }
+
+    match /orgPhotos/{photoId} {
+      function photoOrg() { return photoId.split('_')[0]; }
+      function photoOwner() { return photoId.split('_')[1]; }
+      function wellFormed() { return photoId.split('_').size() == 2; }
+
+      // No list: nobody can download a whole organization's photos in one query.
+      allow get: if wellFormed() && isOrgMember(photoOrg()) && exists(orgMemberPath(photoOrg(), photoOwner()));
+      // Only the person, only into an organization they're in (never a Personal workspace).
+      allow create, update: if active() && wellFormed() && photoOwner() == uid()
+        && !isPersonalId(photoOrg()) && isOrgMember(photoOrg())
+        && hasExactly(['uid', 'orgId', 'jpeg', 'v'])
+        && incoming().uid == uid() && incoming().orgId == photoOrg()
+        && validJpeg();
+      // The person (removing it, or leaving), or the organization's owner/admin (removing a member, or
+      // taking down a photo). Allowed for a copy that doesn't exist, so it can sit in any removal batch.
+      allow delete: if signedIn() && wellFormed() && (photoOwner() == uid() || isOrgAdmin(photoOrg()));
     }
 
     // ---- invites/{inviteId} ----

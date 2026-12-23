@@ -2,6 +2,7 @@
 import { collection, deleteField, doc, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { orgMemberId, personalOrgId, projectMemberId } from '../lib/model.js';
 import { newId, requireOnline, watch, watchDoc } from './common.js';
+import { orgPhotoId } from '../lib/photo.js';
 
 // card = { name, email, phone }: the directory details other org members will see.
 const memberDoc = (orgId, uid, role, card, { addedBy = uid, viaInvite = null } = {}) => ({
@@ -69,7 +70,7 @@ export async function setOrgRole(db, orgId, uid, role) {
 
 /**
  * Removes someone from an organization (or, with their own uid, leaves it). Their project
- * memberships in that org go too, for the projects the caller can see. Access to the rest is already
+ * memberships in that org go too, for the projects the caller can see, and their photo for that org. Access to the rest is already
  * gone, because project access also requires org membership.
  */
 export async function removeOrgMember(db, orgId, uid, projectIds = []) {
@@ -77,6 +78,9 @@ export async function removeOrgMember(db, orgId, uid, projectIds = []) {
   const batch = writeBatch(db);
   projectIds.forEach((projectId) => batch.delete(doc(db, 'projectMembers', projectMemberId(projectId, uid))));
   batch.delete(doc(db, 'orgMembers', orgMemberId(orgId, uid)));
+  // Their photo copy for this organization goes in the same step (absent is fine), so nobody there can
+  // load it afterwards; the rules would refuse it anyway once the membership is gone.
+  batch.delete(doc(db, 'orgPhotos', orgPhotoId(orgId, uid)));
   await batch.commit();
 }
 

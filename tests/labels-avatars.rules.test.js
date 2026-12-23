@@ -1,5 +1,5 @@
-// PR B rules: project short labels (Firestore) and profile photos (Firestore markers + Cloud Storage).
-// Run with: npm run test:rules (Firestore and Storage emulators, Java 21+). Synthetic names only.
+// PR B rules: project short labels and profile photos (thumbnails in Firestore, no files or links).
+// Run with: npm run test:rules (Firestore emulator, Java 21+). Synthetic names only.
 //
 // Cast: org "alano": george owner, mia member and manager of "meet", cal member and contributor on "meet",
 //       ann admin. org "hoa": xena owner. newbie: in nothing. banned: a banned account that was in alano.
@@ -7,20 +7,22 @@ import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { Timestamp, deleteDoc, deleteField, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
+import {
+  Timestamp, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, setDoc, updateDoc, where,
+} from 'firebase/firestore';
 import * as projects from '../src/services/projects.js';
 import { orgMemberId, projectMemberId } from '../src/lib/model.js';
-import { photoPath } from '../src/lib/photo.js';
+import { orgPhotoId } from '../src/lib/photo.js';
+import * as photos from '../src/services/photos.js';
+import { removeOrgMember } from '../src/services/orgs.js';
 
 let env;
 const when = Timestamp.fromDate(new Date('2026-01-01'));
 const card = (uid) => ({ name: uid, email: `${uid}@example.com`, phone: '(555) 555-0100' });
 const fs = (uid) => env.authenticatedContext(uid, { email: `${uid}@example.com`, email_verified: true }).firestore();
-const st = (uid) => env.authenticatedContext(uid, { email: `${uid}@example.com` }).storage();
-const anon = () => env.unauthenticatedContext().storage();
-const JPEG = { contentType: 'image/jpeg' };
-const bytes = (n = 2048) => new Uint8Array(n).fill(7);
+const anon = () => env.unauthenticatedContext().firestore();
+// A synthetic "JPEG" in base64 (starts like one: FF D8 FF); the rules check shape and size, not pixels.
+const jpeg = (n = 800) => `/9j/${'A'.repeat(n - 4)}`;
 
 const om = (orgId, uid, role) => [`orgMembers/${orgMemberId(orgId, uid)}`, { orgId, uid, role, ...card(uid), addedBy: 'george', createdAt: when, viaInvite: null }];
 const pm = (orgId, projectId, uid, role) => [`projectMembers/${projectMemberId(projectId, uid)}`, { projectId, orgId, uid, role, addedBy: 'george', createdAt: when, viaInvite: null }];
@@ -29,14 +31,12 @@ before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-many-hands',
     firestore: { rules: readFileSync('firestore.rules', 'utf8') },
-    storage: { rules: readFileSync('storage.rules', 'utf8') },
   });
 });
 after(async () => env.cleanup());
 
 beforeEach(async () => {
   await env.clearFirestore();
-  await env.clearStorage();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     const docs = [
@@ -116,48 +116,90 @@ test('photo marker: works on an older profile and card saved with an empty phone
   await assertFails(updateDoc(doc(fs('banned'), 'members/banned'), { photo: 5 }));
 });
 
-// ------------------------------------------------------------------ Storage
-const put = (uid, path, data = bytes(), meta = JPEG) => uploadBytes(ref(st(uid), path), data, meta);
+// ------------------------------------------------------------------ photo images (Firestore)
+const ownRef = (db, uid) => doc(db, 'profilePhotos', uid);
+const orgRef = (db, orgId, uid) => doc(db, 'orgPhotos', orgPhotoId(orgId, uid));
+const orgPhoto = (orgId, uid, extra = {}) => ({ uid, orgId, jpeg: jpeg(), v: 1766400000000, ...extra });
 
-test('own copy: only the account itself writes, reads or deletes it; JPEG up to 300 KB only', async () => {
-  await assertSucceeds(put('mia', photoPath('mia')));
-  await assertSucceeds(getBytes(ref(st('mia'), photoPath('mia'))));
-  await assertFails(getBytes(ref(st('cal'), photoPath('mia'))));
-  await assertFails(getBytes(ref(anon(), photoPath('mia'))));
-  await assertFails(put('cal', photoPath('mia')));
-  await assertFails(put('mia', photoPath('mia'), bytes(), { contentType: 'image/png' }));
-  await assertFails(put('mia', photoPath('mia'), bytes(), { contentType: 'text/html' }));
-  await assertFails(put('mia', photoPath('mia'), bytes(301 * 1024)));
-  await assertSucceeds(put('mia', photoPath('mia'), bytes(300 * 1024)));
-  await assertFails(deleteObject(ref(st('george'), photoPath('mia'))));
-  await assertSucceeds(deleteObject(ref(st('mia'), photoPath('mia'))));
+test('own copy: only the account itself reads, writes or deletes it; a JPEG thumbnail of 20,000 characters at most', async () => {
+  await assertSucceeds(setDoc(ownRef(fs('mia'), 'mia'), { jpeg: jpeg(), v: 1 }));
+  await assertSucceeds(getDoc(ownRef(fs('mia'), 'mia')));
+  await assertFails(getDoc(ownRef(fs('cal'), 'mia')));
+  await assertFails(getDoc(ownRef(anon(), 'mia')));
+  await assertFails(setDoc(ownRef(fs('cal'), 'mia'), { jpeg: jpeg(), v: 1 }));
+  await assertSucceeds(setDoc(ownRef(fs('mia'), 'mia'), { jpeg: jpeg(20000), v: 2 }));
+  await assertFails(setDoc(ownRef(fs('mia'), 'mia'), { jpeg: jpeg(20001), v: 3 }));
+  await assertFails(setDoc(ownRef(fs('mia'), 'mia'), { jpeg: 'iVBORw0KGgo=', v: 3 })); // a PNG
+  await assertFails(setDoc(ownRef(fs('mia'), 'mia'), { jpeg: '/9j/<script>', v: 3 })); // not base64
+  await assertFails(setDoc(ownRef(fs('mia'), 'mia'), { jpeg: jpeg(), v: 3, url: 'https://example.com/x.jpg' }));
+  await assertFails(setDoc(ownRef(fs('mia'), 'mia'), { jpeg: jpeg(), v: 'later' }));
+  await assertFails(deleteDoc(ownRef(fs('george'), 'mia')));
+  await assertSucceeds(deleteDoc(ownRef(fs('mia'), 'mia')));
+  await assertFails(setDoc(ownRef(fs('banned'), 'banned'), { jpeg: jpeg(), v: 1 }));
 });
 
-test('organization copy: readable only by members of that organization while the owner is in it too', async () => {
-  await assertSucceeds(put('mia', photoPath('mia', 'alano')));
-  await assertSucceeds(getBytes(ref(st('cal'), photoPath('mia', 'alano')))); // fellow member
-  await assertSucceeds(getBytes(ref(st('george'), photoPath('mia', 'alano'))));
-  await assertFails(getBytes(ref(st('xena'), photoPath('mia', 'alano')))); // another organization
-  await assertFails(getBytes(ref(st('newbie'), photoPath('mia', 'alano')))); // in nothing
-  await assertFails(getBytes(ref(anon(), photoPath('mia', 'alano'))));
-  // Only into organizations the owner belongs to, and only the owner.
-  await assertFails(put('mia', photoPath('mia', 'hoa')));
-  await assertFails(put('george', photoPath('mia', 'alano')));
-  await assertFails(put('xena', photoPath('xena', 'alano')));
-  // After mia leaves alano, alano members can no longer read her copy; she can still delete it.
+test('organization copy: read only by single get, by members of that organization while the owner is a member too', async () => {
+  await assertSucceeds(setDoc(orgRef(fs('mia'), 'alano', 'mia'), orgPhoto('alano', 'mia')));
+  await assertSucceeds(getDoc(orgRef(fs('cal'), 'alano', 'mia'))); // fellow member
+  await assertSucceeds(getDoc(orgRef(fs('george'), 'alano', 'mia')));
+  await assertFails(getDoc(orgRef(fs('xena'), 'alano', 'mia'))); // another organization
+  await assertFails(getDoc(orgRef(fs('newbie'), 'alano', 'mia'))); // in nothing
+  await assertFails(getDoc(orgRef(fs('banned'), 'alano', 'mia'))); // banned, though still on the roster
+  await assertFails(getDoc(orgRef(anon(), 'alano', 'mia')));
+  // No queries at all, not even by a member: photos can only be fetched one by one.
+  await assertFails(getDocs(query(collection(fs('cal'), 'orgPhotos'), where('orgId', '==', 'alano'))));
+  // Only the owner writes it, only into an organization they're in, never Personal, ids must match.
+  await assertFails(setDoc(orgRef(fs('george'), 'alano', 'mia'), orgPhoto('alano', 'mia')));
+  await assertFails(setDoc(orgRef(fs('mia'), 'hoa', 'mia'), orgPhoto('hoa', 'mia')));
+  await assertFails(setDoc(orgRef(fs('george'), 'personal-george', 'george'), orgPhoto('personal-george', 'george')));
+  await assertFails(setDoc(orgRef(fs('mia'), 'alano', 'mia'), orgPhoto('hoa', 'mia')));
+  await assertFails(setDoc(doc(fs('mia'), 'orgPhotos', 'alano_mia_x'), orgPhoto('alano', 'mia')));
+  await assertFails(setDoc(orgRef(fs('mia'), 'alano', 'mia'), orgPhoto('alano', 'mia', { jpeg: jpeg(20001) })));
+  await assertFails(setDoc(orgRef(fs('banned'), 'alano', 'banned'), orgPhoto('alano', 'banned')));
+});
+
+test('removing someone from an organization revokes their photo there at once, and the removal deletes the copy', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(orgRef(ctx.firestore(), 'alano', 'mia'), orgPhoto('alano', 'mia'));
+    await setDoc(orgRef(ctx.firestore(), 'alano', 'cal'), orgPhoto('alano', 'cal'));
+  });
+  // Even if a copy were left behind, nobody could read it once its owner is no longer a member.
   await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), `orgMembers/${orgMemberId('alano', 'mia')}`)));
-  await assertFails(getBytes(ref(st('cal'), photoPath('mia', 'alano'))));
-  await assertFails(deleteObject(ref(st('cal'), photoPath('mia', 'alano'))));
-  await assertSucceeds(deleteObject(ref(st('mia'), photoPath('mia', 'alano'))));
+  await assertFails(getDoc(orgRef(fs('cal'), 'alano', 'mia')));
+  await assertFails(getDoc(orgRef(fs('mia'), 'alano', 'cal'))); // and she no longer sees theirs
+  // She can still delete her leftover copy; a fellow ordinary member can't.
+  await assertFails(deleteDoc(orgRef(fs('cal'), 'alano', 'mia')));
+  await assertSucceeds(deleteDoc(orgRef(fs('mia'), 'alano', 'mia')));
+  // The app's removal deletes the membership and the copy together (owner removing cal; admin removing too).
+  await assertSucceeds(removeOrgMember(fs('george'), 'alano', 'cal', ['meet']));
+  let left = true;
+  await env.withSecurityRulesDisabled(async (ctx) => { left = (await getDoc(orgRef(ctx.firestore(), 'alano', 'cal'))).exists(); });
+  assert.equal(left, false);
 });
 
-test('Personal workspace copy is only ever the owner’s; banned accounts can’t upload; nothing else is reachable', async () => {
-  await assertSucceeds(put('george', photoPath('george', 'personal-george')));
-  await assertSucceeds(getBytes(ref(st('george'), photoPath('george', 'personal-george'))));
-  await assertFails(getBytes(ref(st('mia'), photoPath('george', 'personal-george'))));
-  await assertFails(put('banned', photoPath('banned')));
-  await assertFails(put('banned', photoPath('banned', 'alano')));
-  await assertFails(put('mia', 'avatars/orgs/alano/mia/other.jpg'));
-  await assertFails(put('mia', 'uploads/anything.jpg'));
-  await assertFails(put('mia', `avatars/users/mia/photo.jpg/../../cal/photo.jpg`));
+test('the app\'s photo writes pass the rules as one batch each: save, copy into a new organization, remove, leave', async () => {
+  const db = fs('george');
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), `orgMembers/${orgMemberId('hoa', 'george')}`),
+    { orgId: 'hoa', uid: 'george', role: 'member', ...card('george'), addedBy: 'xena', createdAt: when, viaInvite: null }));
+  const v = await photos.savePhoto(db, 'george', jpeg(), ['alano']);
+  assert.equal((await getDoc(doc(db, 'members/george'))).data().photo, v);
+  assert.equal((await getDoc(orgRef(fs('mia'), 'alano', 'george'))).data().v, v);
+  // Joined hoa afterwards: the copy follows, and xena can see it.
+  const cards = [{ orgId: 'alano', photo: v }, { orgId: 'hoa' }];
+  assert.deepEqual(await photos.syncPhoto(db, 'george', v, cards), ['hoa']);
+  assert.equal((await getDoc(orgRef(fs('xena'), 'hoa', 'george'))).data().v, v);
+  assert.equal((await getDoc(doc(fs('xena'), `orgMembers/${orgMemberId('hoa', 'george')}`))).data().photo, v);
+  // Leaving hoa takes the copy with it.
+  await assertSucceeds(removeOrgMember(db, 'hoa', 'george', []));
+  // Remove everywhere: every copy and marker gone in one step.
+  await photos.removePhoto(db, 'george', ['alano']);
+  assert.ok(!(await getDoc(orgRef(fs('mia'), 'alano', 'george'))).exists());
+  assert.ok(!('photo' in (await getDoc(doc(db, 'members/george'))).data()));
+  assert.ok(!(await getDoc(ownRef(db, 'george'))).exists());
+});
+
+test('a save that includes an organization I\'m not in fails as a whole: nothing half-saved', async () => {
+  await assertFails(photos.savePhoto(fs('mia'), 'mia', jpeg(), ['alano', 'hoa']));
+  assert.ok(!(await getDoc(ownRef(fs('mia'), 'mia'))).exists());
+  assert.ok(!('photo' in (await getDoc(doc(fs('mia'), 'members/mia'))).data()));
 });

@@ -24,11 +24,13 @@ export function taskProblems(task, { only = FIELDS } = {}) {
   else if (title.length > TITLE_MAX) add('title', `Title is ${count(title.length)} characters; the limit is ${TITLE_MAX}.`);
   if (typeof description !== 'string') add('description', 'Description must be text.');
   else if (description.length > TEXT_MAX) add('description', `Description is ${count(description.length)} characters; the limit is ${count(TEXT_MAX)}.`);
-  if (!Object.hasOwn(TASK_STATUS, status ?? '')) add('status', `Status must be one of ${Object.keys(TASK_STATUS).join(', ')} (got “${status}”).`);
-  if (!PRIORITIES.includes(priority)) add('priority', `Priority must be low, normal or high (got “${priority}”).`);
+  // Messages name the field and what it accepts, never the rejected value, so nothing a client typed
+  // into the wrong field is repeated on screen or in logs.
+  if (!Object.hasOwn(TASK_STATUS, status ?? '')) add('status', `Status must be one of ${Object.keys(TASK_STATUS).join(', ')}.`);
+  if (!PRIORITIES.includes(priority)) add('priority', 'Priority must be low, normal or high.');
   for (const field of ['dueDate', 'followUpDate']) {
     const v = task[field];
-    if (v != null && !(typeof v === 'string' && DAY.test(v))) add(field, `${DATE_LABEL[field]} must be written YYYY-MM-DD (got “${v}”).`);
+    if (v != null && !(typeof v === 'string' && DAY.test(v))) add(field, `${DATE_LABEL[field]} must be empty or a date written YYYY-MM-DD.`);
   }
   if (assigneeId != null && typeof assigneeId !== 'string') add('assigneeId', 'Assignee must be an account id.');
   return problems;

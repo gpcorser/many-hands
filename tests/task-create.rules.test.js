@@ -225,7 +225,8 @@ test('edit of an older task with a bad field the patch does not touch: the rules
   assert.equal(await accepted(rawEdit(db, existing, { title: 'Renamed' })), false);
   const err = await tasks.editTask(db, 'radar', existing, { title: 'Renamed' }).then(() => null, (e) => e);
   assert.equal(err?.code, 'app/invalid-task');
-  assert.match(err.friendly, /Follow-up date must be written YYYY-MM-DD .*already saved that way/);
+  assert.match(err.friendly, /Follow-up date must be empty or a date written YYYY-MM-DD\. \(already saved that way/);
+  assert.ok(!err.friendly.includes('3/1/2027'), 'the saved value is not repeated');
   // Fixing that field in the same edit is accepted by both.
   assert.ok(taskProblems({ ...existing, title: 'Renamed', followUpDate: null }).length === 0);
   await tasks.editTask(db, 'radar', existing, { title: 'Renamed', followUpDate: null });

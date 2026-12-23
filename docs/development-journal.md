@@ -464,11 +464,12 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
   - `createTask` checks the task as it will be stored.
   - `editTask` checks the saved task with the patch applied, as the rules do. Fields it isn't given stay with the rules.
   - Bad content fails with `app/invalid-task` before anything is written, listing every problem (for example "Title is 143 characters; the limit is 120."). A bad value saved earlier is named as such.
+  - Messages name the field and what it accepts (for example "Due date must be empty or a date written YYYY-MM-DD."), never the rejected value. Free text put into a date, priority or status field is therefore not repeated on screen, in the error object or in the console. Titles and descriptions are reported by length only.
 - `src/lib/errors.js`:
   - own messages for `resource-exhausted` (usage limit), `unauthenticated`, `deadline-exceeded` and `aborted`;
   - `errorKind()` labels an error as permission, invalid, quota, auth, network, conflict or other;
   - `describeError()` returns `{ kind, code, message, detail, problems }` for logs and agents;
-  - failed actions log their kind and code.
+  - failed actions log their kind and code. Logs stay in the browser console; the app has no error-reporting service. (The app does talk to Firebase Auth and Firestore, and the optional assistant sends the chat messages typed into it; neither receives these logs.)
 - No Firestore rules, schema or data change.
 
 ### Tests

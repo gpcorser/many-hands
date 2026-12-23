@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertValidEdit, assertValidTask, taskProblems } from '../src/lib/taskInput.js';
 import { describeError, errorKind, friendlyError } from '../src/lib/errors.js';
+import { inspect } from 'node:util';
 
 const ok = { title: 'Week 8 prep', description: '', status: 'todo', priority: 'normal', dueDate: '2027-03-01', followUpDate: null, assigneeId: 'george' };
 const fields = (task) => taskProblems(task).map((p) => p.field);
@@ -19,7 +20,9 @@ test('each problem is named with its numbers, and every problem is listed at onc
   const [title] = taskProblems({ ...ok, title: 'x'.repeat(143) });
   assert.deepEqual(title, { field: 'title', message: 'Title is 143 characters; the limit is 120.' });
   assert.equal(taskProblems({ ...ok, description: 'd'.repeat(2050) })[0].message, 'Description is 2,050 characters; the limit is 2,000.');
-  assert.equal(taskProblems({ ...ok, dueDate: '2027-3-1' })[0].message, 'Due date must be written YYYY-MM-DD (got “2027-3-1”).');
+  assert.equal(taskProblems({ ...ok, dueDate: '2027-3-1' })[0].message, 'Due date must be empty or a date written YYYY-MM-DD.');
+  assert.equal(taskProblems({ ...ok, priority: 'medium' })[0].message, 'Priority must be low, normal or high.');
+  assert.equal(taskProblems({ ...ok, status: 'blocked' })[0].message, 'Status must be one of todo, doing, waiting, done.');
   assert.equal(taskProblems({ ...ok, followUpDate: '' })[0].field, 'followUpDate');
   assert.equal(taskProblems({ ...ok, title: '' })[0].message, 'Title is required.');
   assert.deepEqual(fields({ ...ok, title: 'x'.repeat(121), priority: 'medium', status: 'blocked', dueDate: '1/3/27', assigneeId: 7 }),
@@ -70,4 +73,21 @@ test('an edit given only the task ids checks just the patched fields; the rest i
   assert.doesNotThrow(() => assertValidEdit(ids, { dueDate: null }));
   assert.throws(() => assertValidEdit(ids, { title: 'x'.repeat(121) }), (e) => e.problems.length === 1 && e.problems[0].field === 'title');
   assert.throws(() => assertValidEdit(ids, { dueDate: '2027-3-1' }), { code: 'app/invalid-task' });
+});
+
+test('rejected values are never repeated: not in the message, the problems, describeError, or the logged error object', () => {
+  // Free text typed into the wrong fields (synthetic), as a script might send it.
+  const secrets = { dueDate: 'after Pat’s appointment', followUpDate: 'call 555-0100 first', priority: 'ask Dana privately', status: 'blocked by HR case' };
+  const leaks = (text) => Object.values(secrets).filter((v) => text.includes(v));
+  for (const check of [() => assertValidTask({ ...ok, ...secrets }), () => assertValidEdit(ok, secrets)]) {
+    let caught;
+    try { check(); } catch (e) { caught = e; }
+    assert.equal(caught?.code, 'app/invalid-task');
+    assert.deepEqual(caught.problems.map((p) => p.field).sort(), ['dueDate', 'followUpDate', 'priority', 'status']);
+    // Everything that could reach the screen or a console: what useAction logs is the error object itself.
+    const surfaces = [caught.message, caught.friendly, caught.stack, JSON.stringify(caught.problems), JSON.stringify(describeError(caught)),
+      friendlyError(caught), inspect(caught, { depth: 5 }), JSON.stringify(Object.getOwnPropertyNames(caught).map((k) => caught[k]))];
+    for (const text of surfaces) assert.deepEqual(leaks(text), [], text);
+    assert.match(caught.friendly, /Due date must be empty or a date written YYYY-MM-DD\./);
+  }
 });

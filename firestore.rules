@@ -558,7 +558,7 @@ service cloud.firestore {
                                        'assigneeId', 'assignedBy', 'createdBy', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['orgId', 'projectId', 'title', 'description', 'status', 'priority',
                                       'assigneeId', 'assignedBy', 'createdBy', 'createdAt', 'updatedAt',
-                                      'dueDate', 'followUpDate', 'issueId'])
+                                      'dueDate', 'followUpDate', 'issueId', 'delegatedTo'])
         && isText(incoming().title, 1, 120)
         && isText(incoming().description, 0, 2000)
         && incoming().status in ['todo', 'doing', 'waiting', 'done']
@@ -566,7 +566,17 @@ service cloud.firestore {
         && optionalDay('dueDate')
         && optionalDay('followUpDate')
         && incoming().updatedAt == request.time
-        && (incoming().assigneeId == null || incoming().assigneeId is string);
+        && (incoming().assigneeId == null || incoming().assigneeId is string)
+        && validDelegation();
+    }
+    // Delegated to someone outside Many Hands: the outside person's name, kept only on a Waiting task (or a
+    // Done one, as a record). Optional and absent on older tasks. The Many Hands assignee is unchanged.
+    function validDelegation() {
+      return !('delegatedTo' in incoming())
+        || incoming().delegatedTo == null
+        || (isText(incoming().delegatedTo, 1, 80)
+            && incoming().delegatedTo.trim().size() > 0
+            && incoming().status in ['waiting', 'done']);
     }
     function assigneeOk() {
       return incoming().assigneeId == null
@@ -585,7 +595,7 @@ service cloud.firestore {
             && incoming().assignedBy == (incoming().assigneeId == null ? null : uid()));
     }
     function contentFields() {
-      return ['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'updatedAt'];
+      return ['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'delegatedTo', 'updatedAt'];
     }
 
     // A task follows its moved project. Dates, status and history stay as they are. Its assignee stays
@@ -635,8 +645,8 @@ service cloud.firestore {
           // The assignee updates their own task, or gives it back. They can't hand it to someone else.
           || (existing().assigneeId == uid()
               && (incoming().assigneeId == uid() || incoming().assigneeId == null)
-              && changedOnly(['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'updatedAt',
-                              'assigneeId', 'assignedBy']))
+              && changedOnly(['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'delegatedTo',
+                              'updatedAt', 'assigneeId', 'assignedBy']))
           // The creator can still edit an unassigned task they created.
           || (existing().createdBy == uid()
               && existing().assigneeId == null

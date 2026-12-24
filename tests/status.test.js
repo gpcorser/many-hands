@@ -1,14 +1,23 @@
 // Task status changes: history wording and when Undo is safe. Pure; no emulator needed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plainInstant, sameInstant, statusChangeText, statusUndoText, undoProblem } from '../src/lib/status.js';
+import { plainInstant, sameInstant, stateChangeText, stateLabel, stateUndoText, statusChangeText, statusUndoText, undoProblem } from '../src/lib/status.js';
 
 const ts = (seconds, nanoseconds = 0) => ({ seconds, nanoseconds });
 
 test('history names the old and the new status', () => {
-  assert.equal(statusChangeText('todo', 'done'), 'Status: To do → Done');
-  assert.equal(statusChangeText('doing', 'waiting'), 'Status: In progress → Waiting');
-  assert.equal(statusUndoText('done', 'todo'), 'Undid status change: Done → To do');
+  assert.equal(statusChangeText('todo', 'done'), 'Status: To Do → Done');
+  assert.equal(statusChangeText('doing', 'waiting'), 'Status: To Do → Waiting', 'legacy In progress reads as To Do');
+  assert.equal(statusUndoText('done', 'todo'), 'Undid status change: Done → To Do');
+});
+
+test('history records delegation outside Many Hands with the name', () => {
+  const outside = { status: 'waiting', delegatedTo: 'Ace Plumbing' };
+  assert.equal(stateLabel(outside), 'Delegated to Ace Plumbing (outside Many Hands)');
+  assert.equal(stateLabel(outside, { outside: false }), 'Delegated to Ace Plumbing');
+  assert.equal(stateChangeText({ status: 'todo' }, outside), 'Status: To Do → Delegated to Ace Plumbing (outside Many Hands)');
+  assert.equal(stateChangeText(outside, { status: 'done', delegatedTo: 'Ace Plumbing' }), 'Status: Delegated to Ace Plumbing (outside Many Hands) → Done');
+  assert.equal(stateUndoText(outside, { status: 'waiting' }), 'Undid status change: Delegated to Ace Plumbing (outside Many Hands) → Waiting');
 });
 
 test('instants compare exactly and copy to plain objects', () => {

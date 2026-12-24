@@ -9,7 +9,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FLAT_PAGE, ariaSort, flatRows, nextSort, plural } from '../lib/board.js';
-import { TASK_STATUS } from '../lib/model.js';
 import { TaskLink } from './cards.jsx';
 import { StatusBadge } from './ui.jsx';
 
@@ -80,7 +79,7 @@ export default function FlatBoard({ board, label, withEmpty = false, sort, setSo
               <span role="cell" className="flat-td c-task">
                 <TaskLink task={r.row.task} className="stretched flat-title">{r.row.title}</TaskLink>
                 {extra?.(r.row)}
-                <span className="flat-sr-who">, {r.row.person}</span><span className="flat-sr-status">, {TASK_STATUS[r.row.statusKey] || r.row.statusLabel}</span>
+                <span className="flat-sr-who">, {r.row.person}</span><span className="flat-sr-status">, {r.row.statusLabel}</span>
               </span>
               <span role="cell" className={`flat-td c-who${r.row.task.assigneeId ? '' : ' muted'}`}><span className="flat-clip">{r.row.person}</span></span>
               <span role="cell" className="flat-td c-status"><StatusBadge status={r.row.statusKey} /></span>

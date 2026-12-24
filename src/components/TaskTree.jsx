@@ -195,12 +195,12 @@ export function ToolCheck({ label, checked, onChange, disabled = false, disabled
  * Include done, as it applies to the chosen category (src/lib/categories.js includeDoneState): the person's
  * choice on Open and Delegated; on Waiting shown unticked and on Done shown ticked, both disabled.
  */
-export function IncludeDone({ category = 'open', checked, onChange }) {
+export function IncludeDone({ category = 'todo', checked, onChange }) {
   const state = includeDoneState(category, checked);
   return <ToolCheck label="Include done" checked={checked} onChange={onChange} disabled={!state.applies} disabledValue={state.effective} note={state.note} />;
 }
 
-/** Open | Waiting | Delegated | Done: the same bar on Today, My tasks and Projects. */
+/** To Do | Waiting | Delegated | Done: the same bar on Today, My tasks, Projects and project details. */
 export function CategoryBar({ value, onChange, name }) {
   return <Segmented label="Which tasks" hideLabel name={name} options={TASK_CATEGORIES} value={value} onChange={onChange} />;
 }

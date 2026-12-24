@@ -1,7 +1,8 @@
 // The Organization → Project → Task tree shared by Projects, Today and My tasks.
 // Pure JavaScript (no React, no Firebase) so the grouping, search, sorting and expansion are unit-tested.
 // It only ever receives records the signed-in person may read, so it cannot widen access.
-import { TASK_STATUS, orgCompactName, orgFullName } from './model.js';
+import { orgCompactName, orgFullName } from './model.js';
+import { TASK_CATEGORIES, categoryOf } from './categories.js';
 
 // label: desktop/full name. short: phone chip. Each key sorts one level of the tree and never moves a
 // task out of its project or a project out of its organization.
@@ -16,7 +17,8 @@ export const BOARD_COLUMNS = [
 export const DEFAULT_SORT = { key: 'project', dir: 'asc' };
 export const UNASSIGNED = 'Unassigned';
 
-const STATUS_ORDER = { todo: 0, doing: 1, waiting: 2, done: 3 };
+// Sorting by status follows the menu: To Do, Waiting, Delegated, Done.
+const STATUS_ORDER = { todo: 0, waiting: 1, delegated: 2, done: 3 };
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 const cmp = (a, b) => collator.compare(a || '', b || '');
 
@@ -93,8 +95,8 @@ export function buildBoard({
         task,
         title: task.title || '',
         person: task.assigneeId ? personName(task.assigneeId) : UNASSIGNED,
-        statusKey: task.status || null,
-        statusLabel: TASK_STATUS[task.status] || task.status || '',
+        statusKey: categoryOf(task),
+        statusLabel: TASK_CATEGORIES[categoryOf(task)],
         due: task.dueDate || '',
       }));
       // A matching organization or project shows everything in it; otherwise only matching tasks.

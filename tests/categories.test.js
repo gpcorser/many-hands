@@ -4,10 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CATEGORY_KEYS, INCLUDE_DONE_CATEGORIES, TASK_CATEGORIES, categoryOf, delegatedToOf, filterByCategory, inCategory, includeDoneState,
-  isExternallyDelegated, statusForCategory,
+  categoryLabel, isExternallyDelegated, patchForCategory, statusForCategory,
 } from '../src/lib/categories.js';
 import { INCLUDE_DONE_TABS, myTaskLists, todayItems } from '../src/lib/today.js';
-import { TASK_STATUS_KEYS } from '../src/lib/model.js';
+import { TASK_STATUS, TASK_STATUS_KEYS } from '../src/lib/model.js';
 
 const me = 'me';
 const tasks = [
@@ -18,7 +18,7 @@ const tasks = [
   // Assigned by me to a member: an assignment, never a delegation.
   { id: 'gave-sam', status: 'doing', assigneeId: 'sam', assignedBy: me },
   { id: 'gave-sam-waiting', status: 'waiting', assigneeId: 'sam', assignedBy: me },
-  // Delegated outside Many Hands (the proposed delegatedTo field; no stored task has it today).
+  // Delegated outside Many Hands (the optional delegatedTo name).
   { id: 'outside-mine', status: 'waiting', assigneeId: me, delegatedTo: 'Ace Plumbing' },
   { id: 'theirs', status: 'todo', assigneeId: 'sam', assignedBy: 'lee' },
   { id: 'theirs-done', status: 'done', assigneeId: 'lee', assignedBy: 'lee' },
@@ -130,10 +130,31 @@ test('task details: what each tap writes; In progress is never rewritten without
   assert.equal(statusForCategory({ status: 'doing' }, 'done'), 'done');
   assert.equal(statusForCategory({ status: 'done' }, 'done'), null);
   for (const status of TASK_STATUS_KEYS) {
-    assert.equal(statusForCategory({ status }, 'delegated'), null, 'Delegated never writes a status');
+    assert.equal(statusForCategory({ status }, 'delegated'), null, 'Delegated without a name writes nothing');
     for (const key of CATEGORY_KEYS) {
       const to = statusForCategory({ status }, key);
       assert.ok(to === null || ['todo', 'waiting', 'done'].includes(to), 'never writes In progress or a new status');
     }
   }
+});
+
+test('In progress is not a choice: only To Do, Waiting and Done are stored statuses to pick', () => {
+  assert.deepEqual(TASK_STATUS_KEYS, ['todo', 'waiting', 'done']);
+  assert.deepEqual(Object.values(TASK_STATUS), ['To Do', 'Waiting', 'Done']);
+});
+
+test('Delegated writes Waiting plus the outside name; leaving it clears the name; Done keeps it', () => {
+  assert.deepEqual(patchForCategory({ status: 'todo' }, 'delegated', { delegatedTo: '  Ace Plumbing ' }), { status: 'waiting', delegatedTo: 'Ace Plumbing' });
+  assert.deepEqual(patchForCategory({ status: 'doing' }, 'delegated', { delegatedTo: 'County office' }), { status: 'waiting', delegatedTo: 'County office' });
+  assert.equal(patchForCategory({ status: 'todo' }, 'delegated', { delegatedTo: '   ' }), null, 'a blank name is not a delegation');
+  const outside = { status: 'waiting', delegatedTo: 'Ace Plumbing' };
+  assert.equal(patchForCategory(outside, 'delegated', { delegatedTo: 'Ace Plumbing' }), null, 'same name: nothing to write');
+  assert.deepEqual(patchForCategory(outside, 'delegated', { delegatedTo: 'Bay Electric' }), { status: 'waiting', delegatedTo: 'Bay Electric' });
+  assert.deepEqual(patchForCategory(outside, 'waiting'), { status: 'waiting', delegatedTo: null }, 'Waiting has no outside person');
+  assert.deepEqual(patchForCategory(outside, 'todo'), { status: 'todo', delegatedTo: null });
+  assert.deepEqual(patchForCategory(outside, 'done'), { status: 'done' }, 'Done retains the name');
+  assert.deepEqual(patchForCategory({ status: 'done', delegatedTo: 'Ace Plumbing' }, 'todo'), { status: 'todo', delegatedTo: null });
+  assert.deepEqual(patchForCategory({ status: 'waiting' }, 'todo'), { status: 'todo' }, 'no delegatedTo field is added when there was none');
+  assert.equal(categoryLabel('delegated', 'Ace Plumbing'), 'Delegated to Ace Plumbing');
+  assert.equal(categoryLabel('waiting'), 'Waiting');
 });

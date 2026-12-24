@@ -54,7 +54,7 @@ test('a status change is explicit, records old and new status, and can be undone
   await tasks.undoStatusChange(cal, 'cal', change);
   assert.equal(await statusOf(), 'todo');
   const texts = (await history()).map((h) => `${h.type}: ${h.text}`);
-  assert.deepEqual(texts, ['status: Status: To do → Done', 'status: Undid status change: Done → To do']);
+  assert.deepEqual(texts, ['status: Status: To Do → Done', 'status: Undid status change: Done → To Do']);
 });
 
 test('setting the status it already has changes nothing and records nothing', async () => {
@@ -64,21 +64,21 @@ test('setting the status it already has changes nothing and records nothing', as
 
 test('the history records the real old status even when the screen was behind', async () => {
   await tasks.setStatus(asUser('mia'), 'mia', T1, 'waiting');
-  // Cal's screen still thinks it's To do.
-  const change = await tasks.setStatus(asUser('cal'), 'cal', { ...T1, status: 'todo' }, 'doing');
+  // Cal's screen still thinks it's To Do.
+  const change = await tasks.setStatus(asUser('cal'), 'cal', { ...T1, status: 'todo' }, 'done');
   assert.equal(change.from, 'waiting');
 });
 
 test('Undo is refused after another person changes the status, and nothing is overwritten', async () => {
   const change = await tasks.setStatus(asUser('cal'), 'cal', T1, 'done');
-  await tasks.setStatus(asUser('mia'), 'mia', T1, 'doing');
+  await tasks.setStatus(asUser('mia'), 'mia', T1, 'waiting');
   await assert.rejects(tasks.undoStatusChange(asUser('cal'), 'cal', change), { code: 'app/undo-stale' });
-  assert.equal(await statusOf(), 'doing', "Mia's newer change stands");
+  assert.equal(await statusOf(), 'waiting', "Mia's newer change stands");
 });
 
 test('Undo is refused even if the status was changed back to the same value meanwhile', async () => {
   const change = await tasks.setStatus(asUser('cal'), 'cal', T1, 'done');
-  await tasks.setStatus(asUser('mia'), 'mia', T1, 'doing');
+  await tasks.setStatus(asUser('mia'), 'mia', T1, 'waiting');
   await tasks.setStatus(asUser('mia'), 'mia', T1, 'done');
   await assert.rejects(tasks.undoStatusChange(asUser('cal'), 'cal', change), { code: 'app/undo-stale' });
   assert.equal(await statusOf(), 'done');
@@ -95,7 +95,7 @@ test('posting an update or a comment never changes the status', async () => {
   const cal = asUser('cal');
   await tasks.postUpdate(cal, 'cal', { ...T1, status: 'todo' }, 'Called the venue');
   await tasks.addComment(cal, 'cal', T1, 'They open at nine');
-  assert.equal(await statusOf(), 'todo', 'To do stays To do (no more automatic In progress)');
+  assert.equal(await statusOf(), 'todo', 'To Do stays To Do (no automatic status change)');
   await tasks.setStatus(cal, 'cal', T1, 'waiting');
   await tasks.postUpdate(cal, 'cal', { ...T1, status: 'waiting' }, 'Still waiting');
   assert.equal(await statusOf(), 'waiting');
@@ -109,7 +109,7 @@ test('Need help posts a request without changing status, unless Waiting is chose
   assert.equal(await statusOf(), 'waiting');
   const texts = (await history()).map((h) => `${h.type}: ${h.text}`);
   assert.ok(texts.includes('help: Need a second driver'));
-  assert.ok(texts.includes('status: Status: To do → Waiting'), 'choosing Waiting is recorded as a status change');
+  assert.ok(texts.includes('status: Status: To Do → Waiting'), 'choosing Waiting is recorded as a status change');
 });
 
 test('editing details no longer changes the status', async () => {
@@ -123,4 +123,10 @@ test('people who may not change the task can neither change nor undo its status'
   await assertFails(tasks.setStatus(asUser('dee'), 'dee', T1, 'todo'));
   await assertFails(tasks.undoStatusChange(asUser('dee'), 'dee', change));
   assert.equal(await statusOf(), 'done');
+});
+
+test('In progress is no longer a choice: the app refuses to write it', async () => {
+  await assert.rejects(tasks.setStatus(asUser('cal'), 'cal', T1, 'doing'), { code: 'app/invalid-status' });
+  assert.equal(await statusOf(), 'todo');
+  assert.deepEqual(await history(), []);
 });

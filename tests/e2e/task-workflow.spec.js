@@ -75,6 +75,7 @@ test('a new person sets up a project and works a task: add, take, ask for help, 
   await signUp(page, { name: 'Olive Owner', email: `olive${id}@example.com` });
   await expect(page.getByText("You aren't in any projects yet")).toBeVisible();
   await startOrgAndProject(page, `Test Club ${id}`, 'Fundraiser');
+  const projectPage = page.url();
 
   // Only a title is needed when the project is already known.
   await addTask(page, 'Call the caterer');
@@ -107,24 +108,83 @@ test('a new person sets up a project and works a task: add, take, ask for help, 
   expect(await menu.getByRole('button').allTextContents()).toEqual(['To Do', 'Waiting', 'Delegated', 'Done']);
   await expect(menu.getByText('Status', { exact: true })).toHaveCount(0);
   await statusButton('To Do').click(); // already To Do: nothing changes
-  await expect(panel.getByText(/Status: To do →/)).toHaveCount(0);
+  await expect(panel.getByText(/Status: To Do →/)).toHaveCount(0);
   await statusButton('Waiting').click();
   await expect(statusButton('Waiting')).toHaveAttribute('aria-pressed', 'true');
   await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'false'); // distinct: one pressed at a time
-  await expect(panel.getByText('Status: To do → Waiting')).toBeVisible();
+  await expect(panel.getByText('Status: To Do → Waiting')).toBeVisible();
   await panel.getByRole('button', { name: 'Undo' }).click();
   await expect(panel.getByText(/Undone/)).toBeVisible();
   await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'true');
-  // Delegated (someone outside Many Hands) isn't available until the data change is approved: it explains
-  // and writes nothing. Taking the task (above) did not make it Delegated.
+  // Delegated: waiting on someone outside Many Hands, named. Taking the task (above) did not make it Delegated.
   await expect(statusButton('Delegated')).toHaveAttribute('aria-pressed', 'false');
   await statusButton('Delegated').click();
-  await expect(panel.getByText(/Delegating to someone outside Many Hands isn’t available yet/)).toBeVisible();
-  await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'true');
+  const who = panel.getByLabel('Who is doing it?');
+  await expect(who).toBeVisible();
+  await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'true'); // nothing written yet
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(who).toBeHidden();
+  await statusButton('Delegated').click();
+  await who.fill('Ace Catering Co');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(who).toBeHidden();
+  await expect(statusButton('Delegated')).toHaveAttribute('aria-pressed', 'true');
+  await expect(statusButton('Waiting')).toHaveAttribute('aria-pressed', 'false'); // distinct from Waiting
+  await expect(panel.locator('.delegated-note')).toHaveText('Delegated to Ace Catering Co (outside Many Hands). You are responsible for following up.');
+  await expect(panel.getByText('Status: To Do → Delegated to Ace Catering Co (outside Many Hands)')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Delegated to Ace Catering Co' })).toBeVisible();
 
+  // It's listed under Delegated in My tasks (not under To Do or Waiting), with its name.
+  await page.goto('./#/tasks');
+  const view = (name) => page.getByRole('radio', { name, exact: true });
+  await view('To Do').check({ force: true });
+  await expect(page.getByText('Nothing on your list. Add a task, or take one from a project.')).toBeVisible();
+  await view('Waiting').check({ force: true });
+  await expect(page.getByText('Nothing is waiting on something right now.')).toBeVisible();
+  await view('Delegated').check({ force: true });
+  await openAll(page);
+  const listed = page.locator('.tree-task').filter({ hasText: 'Call the caterer' });
+  await expect(listed).toHaveCount(1);
+  await expect(listed.getByText('Delegated', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Call the caterer' }).click();
+  await expect(statusButton('Delegated')).toHaveAttribute('aria-pressed', 'true');
+
+  // Pressing Delegated again edits the name; Waiting clears it (Waiting has no outside person).
+  await statusButton('Delegated').click();
+  await expect(who).toHaveValue('Ace Catering Co');
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await statusButton('Waiting').click();
+  await expect(statusButton('Waiting')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('.delegated-note')).toHaveCount(0);
+  await expect(panel.getByText('Status: Delegated to Ace Catering Co (outside Many Hands) → Waiting')).toBeVisible();
+  await statusButton('Delegated').click();
+  await expect(who).toHaveValue('');
+  await who.fill('Ace Catering Co');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(statusButton('Delegated')).toHaveAttribute('aria-pressed', 'true');
+
+  // Done keeps the name as a record.
   await statusButton('Done').click();
   await expect(statusButton('Done')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('.delegated-note')).toHaveText('Was delegated to Ace Catering Co (outside Many Hands).');
   await panel.getByRole('button', { name: '‹ Back' }).click();
+
+  // The project page uses the same menu, with no heading and no In progress group. Done stays labelled Done
+  // when Include done shows it alongside To Do.
+  await page.goto(projectPage);
+  const projectView = page.getByRole('radiogroup', { name: 'Which tasks' });
+  expect(await projectView.getByRole('radio').evaluateAll((els) => els.map((e) => e.closest('label').textContent.trim())))
+    .toEqual(['To Do', 'Waiting', 'Delegated', 'Done']);
+  await expect(page.getByText('In progress')).toHaveCount(0);
+  await expect(page.getByText('Nothing to do in this project.')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Include done' }).check();
+  const finished = page.getByRole('listitem').filter({ hasText: 'Call the caterer' });
+  await expect(finished.getByText('Done', { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Include done' }).uncheck();
+  await projectView.getByRole('radio', { name: 'Delegated', exact: true }).check({ force: true });
+  await expect(page.getByText('Nothing in this project is delegated outside Many Hands.')).toBeVisible();
+  await projectView.getByRole('radio', { name: 'Done', exact: true }).check({ force: true });
+  await expect(finished).toHaveCount(1);
 
   // Back on Today: nothing urgent, and the finished task is not in the lists.
   await page.goto('./#/');

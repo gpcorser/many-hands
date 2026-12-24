@@ -60,7 +60,7 @@ test('task rows carry their own data only: title, person, status, due date', () 
   const meet = proj(group(board(), 'alano'), 'meet');
   const coffee = meet.tasks.find((r) => r.title === 'Order coffee');
   assert.equal(coffee.person, UNASSIGNED);
-  assert.equal(coffee.statusLabel, 'In progress');
+  assert.equal(coffee.statusLabel, 'To Do', 'a legacy In progress task reads as To Do');
   assert.equal(coffee.due, '');
   const chairs = meet.tasks.find((r) => r.title === 'Arrange chairs');
   assert.equal(chairs.person, 'Sam Helper');
@@ -217,7 +217,7 @@ test('task, person, status and due sorts order tasks within their project', () =
   const meet = (sort) => proj(group(board({ sort }), 'alano'), 'meet');
   assert.deepEqual(taskTitles(meet({ key: 'task', dir: 'asc' })), ['Arrange chairs', 'Book the hall', 'Order coffee']);
   assert.deepEqual(taskTitles(meet({ key: 'task', dir: 'desc' })), ['Order coffee', 'Book the hall', 'Arrange chairs']);
-  assert.deepEqual(meet({ key: 'status', dir: 'asc' }).tasks.map((r) => r.statusKey), ['todo', 'doing', 'waiting']);
+  assert.deepEqual(meet({ key: 'status', dir: 'asc' }).tasks.map((r) => r.statusKey), ['todo', 'todo', 'waiting'], 'legacy In progress sorts with To Do');
   assert.deepEqual(meet({ key: 'person', dir: 'asc' }).tasks.map((r) => r.person), ['Sam Helper', UNASSIGNED, 'You']);
   assert.deepEqual(taskTitles(meet({ key: 'due', dir: 'asc' })), ['Arrange chairs', 'Book the hall', 'Order coffee']);
   assert.deepEqual(taskTitles(meet({ key: 'due', dir: 'desc' })), ['Book the hall', 'Arrange chairs', 'Order coffee'], 'undated stays last');

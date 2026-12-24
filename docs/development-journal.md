@@ -591,3 +591,26 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
   - **Privacy:** the name is visible to everyone in the organization, like the description.
   - **Release order:** deploy the rules first (existing tasks remain valid), then the app. Rules deploy manually (docs/deploying-rules.md).
   - **Tests:** rules tests for who may set and clear it, length, and status coupling; unit and UI tests for the menu.
+
+## 2026-12-24 (round 3): outside delegation implemented, In progress removed
+
+### Decisions
+- Delegated is implemented with the optional `delegatedTo` field, as proposed above. The rules change is minimal: the field is allowed, validated (1–80 characters, not blank, only on `waiting` or `done`), and editable by exactly the people who can already change the status.
+- The menu **To Do · Waiting · Delegated · Done** is used, with no heading, on Today, My tasks, Projects, the project page (replacing its To do / In progress / Waiting groups and Show done) and task details.
+- In progress is gone as a choice everywhere, including the assistant's prompt and tool list. Legacy `doing` remains valid in the rules so old records stay editable, and is displayed as To Do with no badge, warning, review group or migration.
+
+### How delegation works
+- Delegated in task details opens "Who is doing it?" (maximum 80 characters; a hint says everyone in the organization can see the name).
+- Saving writes status `waiting` + `delegatedTo` in one transaction with a `status` history entry: "Status: To Do → Delegated to Ace Plumbing (outside Many Hands)". Undo restores the previous status and name, under the same "nobody changed it since" check as before.
+- The details show "Delegated to … (outside Many Hands). Sam is responsible for following up." The assignee is never changed by delegating.
+- To Do and Waiting clear the name. Done keeps it ("Was delegated to …"). Giving a task back, or a manager unassigning it, clears it, because those return the task to To Do. Need help with Waiting also clears a name left on a Done task.
+- Taking or assigning a task never sets `delegatedTo`.
+
+### Deployment order
+**Firestore rules before the app.** Under the old rules the new app can't save Delegated (refused, nothing written). Under the new rules an old cached app keeps working, except that it can't move a delegated task to To Do or give it back (refused, nothing written). Details and rollback: docs/deploying-rules.md, "Release: task categories and outside delegation". The assistant worker's tool list should be redeployed by its owner; the app refuses In progress either way.
+
+### Tests
+- Unit: categories (`patchForCategory`, labels, no In progress), status history wording, `delegatedTo` input checks, board labels for legacy In progress.
+- Rules (`tests/delegation.rules.test.js`, emulator): who may delegate; length, blank and status coupling enforced even with the app bypassed; history and Undo; Waiting/To Do clear; Done keeps; claim and assign don't delegate; give back and unassign clear; reassigning keeps the delegation; legacy In progress editable; members read the name, outsiders can't read the task. `tests/status.rules.test.js`: the app refuses to write In progress.
+- e2e: the delegation flow in task details (Cancel, Save, note, history, Undo bar, edit, Waiting clears, Done keeps); the Delegated list on My tasks; the project page menu with Include done keeping the Done label.
+

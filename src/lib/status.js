@@ -1,12 +1,26 @@
 // Task status changes: the wording recorded in a task's history, and when an Undo is still safe.
 // Pure JavaScript, shared by the services, the screens, the assistant and the tests.
-import { TASK_STATUS } from './model.js';
+import { taskStatusLabel } from './model.js';
+import { categoryLabel, categoryOf } from './categories.js';
 
-export const statusLabel = (status) => TASK_STATUS[status] || 'Unknown';
+export const statusLabel = (status) => taskStatusLabel(status) || 'Unknown';
 
 /** History text for a status change, naming the old and the new status. */
 export const statusChangeText = (from, to) => `Status: ${statusLabel(from)} → ${statusLabel(to)}`;
 export const statusUndoText = (from, to) => `Undid status change: ${statusLabel(from)} → ${statusLabel(to)}`;
+
+/**
+ * A task's state as the menu names it, for history and the Undo bar: "To Do", "Waiting", "Done", or
+ * "Delegated to Ace Plumbing (outside Many Hands)". state = { status, delegatedTo }.
+ */
+export function stateLabel(state, { outside = true } = {}) {
+  const category = categoryOf(state);
+  const label = categoryLabel(category, state?.delegatedTo?.trim?.() || '');
+  return category === 'delegated' && outside ? `${label} (outside Many Hands)` : label;
+}
+/** History text for a change of category (status and/or delegation). */
+export const stateChangeText = (from, to) => `Status: ${stateLabel(from)} → ${stateLabel(to)}`;
+export const stateUndoText = (from, to) => `Undid status change: ${stateLabel(from)} → ${stateLabel(to)}`;
 
 // A Firestore Timestamp, or the plain { seconds, nanoseconds } an Undo keeps, compared exactly.
 const parts = (t) => (t && typeof t.seconds === 'number' ? [t.seconds, t.nanoseconds || 0] : null);

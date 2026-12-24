@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { delegatedToOf } from '../lib/categories.js';
+import { categoryOf, delegatedToOf } from '../lib/categories.js';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../firebase.js';
 import { useActivity, useComments, useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { PRIORITY, TEXT_MAX, TITLE_MAX } from '../lib/model.js';
+import { DELEGATED_TO_MAX, PRIORITY, TEXT_MAX, TITLE_MAX } from '../lib/model.js';
 import { canAssignOthers, canClaim, canDeleteTask, canEditTask, canGiveBack, isMemberOf } from '../lib/permissions.js';
 import {
   addComment, assignTask, claimTask, deleteComment, deleteTask, editTask, giveBack, needHelp, postUpdate, updateComment,
@@ -18,7 +18,7 @@ import { hasUnsavedChanges } from '../lib/forms.js';
 import { confirmLeave } from '../lib/unsaved.js';
 import { canGoBack } from '../components/Layout.jsx';
 import { formatDue } from '../lib/dates.js';
-import { StatusPicker, StatusUndoBar } from '../components/StatusUndo.jsx';
+import { StatusPicker, StatusUndoBar, useStatusChange } from '../components/StatusUndo.jsx';
 
 const millis = (x) => x.createdAt?.toMillis?.() ?? Date.now();
 
@@ -189,7 +189,7 @@ function EditDetails({ task, onDone }) {
   );
 }
 
-function AssignPicker({ task, selectId }) {
+function AssignPicker({ task }) {
   const { uid, roster } = useData();
   const members = roster(task.projectId);
   const { busy, error, run } = useAction();
@@ -198,7 +198,6 @@ function AssignPicker({ task, selectId }) {
     <div className="stack-xs">
       <label className="lbl">Responsible
         <select
-          id={selectId}
           className="field select"
           value={task.assigneeId || ''}
           disabled={busy}
@@ -219,13 +218,53 @@ function AssignPicker({ task, selectId }) {
   );
 }
 
+/**
+ * "Who is doing it?": delegates the task to someone outside Many Hands. Saves status Waiting with their name,
+ * recorded in the history with Undo (services/tasks.js setCategory). The Many Hands assignee is unchanged
+ * and stays responsible for following up. Opened again on a delegated task, it changes the name.
+ */
+function DelegateForm({ task, onDone }) {
+  const { changeCategory } = useStatusChange();
+  const [name, setName] = useState(delegatedToOf(task));
+  const { busy, error, run } = useAction();
+  const dirty = name.trim() !== delegatedToOf(task);
+  useUnsaved(dirty && !busy);
+  return (
+    <form className="note-form delegate-form" aria-label="Delegate outside Many Hands" onSubmit={(e) => {
+      e.preventDefault();
+      run(async () => { await changeCategory(task, 'delegated', { delegatedTo: name.trim() }); onDone(); });
+    }}>
+      <label className="lbl">Who is doing it?
+        <input className="field" autoFocus required maxLength={DELEGATED_TO_MAX} placeholder="e.g. Ace Plumbing, or the county office"
+          value={name} onChange={(e) => setName(e.target.value)} />
+        <span className="hint">Someone outside Many Hands. Everyone in this organization can see the name.</span>
+      </label>
+      <ErrorNote>{error}</ErrorNote>
+      <div className="row-gap">
+        <button type="submit" className="pill" disabled={busy || !name.trim() || !dirty}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" className="textlink" onClick={() => { if (confirmLeave()) onDone(); }}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+/** "Delegated to … (outside Many Hands)", and who in Many Hands follows up. */
+function DelegationNote({ task, assigneeName, mine }) {
+  const name = delegatedToOf(task);
+  if (!name) return null;
+  if (categoryOf(task) === 'done') return <p className="delegated-note">Was delegated to <strong>{name}</strong> (outside Many Hands).</p>;
+  if (categoryOf(task) !== 'delegated') return null;
+  const followUp = !assigneeName ? 'Nobody in Many Hands is following up yet.'
+    : mine ? 'You are responsible for following up.' : `${assigneeName} is responsible for following up.`;
+  return <p className="delegated-note">Delegated to <strong>{name}</strong> (outside Many Hands). {followUp}</p>;
+}
+
 export default function TaskPanel() {
   const { taskId } = useParams();
   const { uid, taskById, projectById, nameOf, can } = useData();
   const navigate = useNavigate();
   const location = useLocation();
-  const [mode, setMode] = useState(null); // 'update' | 'help' | 'edit' | 'delete'
-  const [delegateNote, setDelegateNote] = useState('');
+  const [mode, setMode] = useState(null); // 'update' | 'help' | 'edit' | 'delete' | 'delegate'
   const { busy, error, setError, run } = useAction();
   // Back to the page underneath: the previous history entry when there is one, else Today (opened directly).
   // Unsaved edits are confirmed first.
@@ -258,7 +297,7 @@ export default function TaskPanel() {
       <div className="panel-body">
         <section aria-label="Task" className="stack">
           <div className="row-badges">
-            <StatusBadge status={task.status} />
+            <StatusBadge task={task} />
             <DueBadge item={task} />
             <FollowUpBadge item={task} />
             <PriorityBadge priority={task.priority} />
@@ -282,13 +321,9 @@ export default function TaskPanel() {
             </div>
           )}
 
-          {editable && (
-            <StatusPicker task={task} onError={setError} onDelegate={() => setDelegateNote(
-              // Recording an outside person needs a field the data model doesn't have yet (see categories.js).
-              'Delegating to someone outside Many Hands isn’t available yet: recording who is doing it needs a small data change that is waiting for approval. To hand the task to a Many Hands member, use Responsible.',
-            )} />
-          )}
-          {delegateNote && <p className="hint" role="status">{delegateNote}</p>}
+          <DelegationNote task={task} assigneeName={assigneeName} mine={mine} />
+          {editable && <StatusPicker task={task} onError={setError} onDelegate={() => { setError(''); setMode('delegate'); }} />}
+          {mode === 'delegate' && <DelegateForm task={task} onDone={() => setMode(null)} />}
           <StatusUndoBar inline taskId={task.id} />
           {editable && !mode && (
             <div className="action-bar" role="group" aria-label="Task actions">
@@ -313,11 +348,10 @@ export default function TaskPanel() {
               Created by {nameOf(task.createdBy)} · {formatWhen(task.createdAt)}
               {task.assignedBy && task.assigneeId && task.assignedBy !== task.assigneeId && ` · assigned by ${nameOf(task.assignedBy)}`}
               {task.followUpDate && ` · follow up ${formatDue(task.followUpDate)}`}
-              {delegatedToOf(task) && ` · delegated to ${delegatedToOf(task)} (outside Many Hands)`}
             </span>
           </div>
 
-          {canAssignOthers(can, task) && <AssignPicker task={task} selectId="task-assignee" />}
+          {canAssignOthers(can, task) && <AssignPicker task={task} />}
 
           {mode === 'edit' && <EditDetails task={task} onDone={() => setMode(null)} />}
           {mode === 'delete' && (

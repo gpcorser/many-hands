@@ -109,9 +109,12 @@ Use two organizations you own or administer, on the emulator or test accounts on
 
 ## Task status
 
-- [ ] A task panel shows the menu **To Do · Waiting · Delegated · Done** with no heading above it and no In progress option; exactly one button is pressed. An In progress task shows To Do pressed and keeps its "In progress" badge; tapping To Do changes nothing.
+- [ ] A task panel shows the menu **To Do · Waiting · Delegated · Done** with no heading above it and no In progress option; exactly one button is pressed. A legacy In progress task (emulator only) shows To Do pressed and no "In progress" badge or warning; tapping To Do changes nothing.
 - [ ] Tap **Waiting**: the bar says "To do → Waiting" with **Undo**; the history shows "Status: To do → Waiting". Undo puts it back and records that too. Tapping **To Do** on a Waiting or Done task sets To do.
-- [ ] Tap **Delegated**: a note says delegating outside Many Hands isn't available yet; nothing changes. Assigning the task to a member, or taking it, leaves Delegated unpressed and the task out of every Delegated list.
+- [ ] Tap **Delegated**: "Who is doing it?" opens and nothing changes until Save. Save a name: Delegated is pressed (not Waiting), the details say "Delegated to … (outside Many Hands)" and who is responsible for following up, the history shows "Status: To Do → Delegated to … (outside Many Hands)", and Undo restores To Do. The task is listed under Delegated, not To Do or Waiting, on My tasks, Projects and the project page.
+- [ ] Tap Delegated again to change the name. Tap Waiting: the name is cleared and the history says so. Tap Done on a delegated task: it says "Was delegated to …". Give the task back: the name is cleared.
+- [ ] Assigning the task to a member, or taking it, leaves Delegated unpressed and the task out of every Delegated list.
+- [ ] Ask the assistant to set a task to In progress: it says it can set To Do, Waiting or Done.
 - [ ] A sets Done; B then changes the same task (any field); A's Undo says "Not undone: the task changed after your update." and changes nothing.
 - [ ] **Post update** on a To do task keeps it To do. **Need help** keeps the status; ticking "Also set status to Waiting" sets Waiting.
 - [ ] In My tasks, **Mark done** on a row: the floating bar offers Undo, above the navigation, not covering it.
@@ -133,7 +136,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Me: New organization, New project and Invite members each open their form right there.
 - [ ] Me → **Tight display**: Today, My tasks, Projects and People become one-line rows, with no triangles and no Expand/Collapse. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
 - [ ] With Tight display at the largest text size: no sideways scrolling, and task names are readable.
-- [ ] Phone font size at its largest (Settings → Display → Font size and style): on Today and My tasks, **Mark done** is fully visible (below the task name if needed) and easy to tap. The Open/Waiting/Delegated/Done choices wrap instead of overlapping.
+- [ ] Phone font size at its largest (Settings → Display → Font size and style): on Today and My tasks, **Mark done** is fully visible (below the task name if needed) and easy to tap. The To Do/Waiting/Delegated/Done choices wrap instead of overlapping.
 
 ## Project short labels and profile photos
 

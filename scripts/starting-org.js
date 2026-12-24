@@ -46,7 +46,7 @@ export async function buildStartingOrg(dbFor, { owner, admin, member }, { orgNam
   const tasks = {
     bags: await createTask(o, owner.uid, { orgId, projectId: cleanup, title: 'Buy trash bags and gloves', assigneeId: member.uid, dueDate: day(0), priority: 'high' }),
     dumpster: await createTask(o, owner.uid, { orgId, projectId: cleanup, title: 'Reserve the dumpster', dueDate: day(5) }),
-    route: await createTask(a, admin.uid, { orgId, projectId: cleanup, title: 'Map the pickup route', assigneeId: admin.uid, dueDate: day(-1), status: 'doing' }),
+    route: await createTask(a, admin.uid, { orgId, projectId: cleanup, title: 'Map the pickup route', assigneeId: admin.uid, dueDate: day(-1), status: 'todo' }),
     draft: await createTask(a, admin.uid, { orgId, projectId: newsletter, title: 'Draft the March issue', assigneeId: admin.uid, dueDate: day(3) }),
     photos: await createTask(a, admin.uid, { orgId, projectId: newsletter, title: 'Collect photos', assigneeId: owner.uid, followUpDate: day(0) }),
   };

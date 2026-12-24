@@ -15,7 +15,7 @@ export const TOOLS = [
         properties: {
           query: { type: 'string', description: 'Words to match in a task or issue title or description.' },
           scope: { type: 'string', enum: ['needs_someone', 'mine', 'all'], description: 'needs_someone = nobody holds it; mine = held by the member.' },
-          status: { type: 'string', enum: ['todo', 'doing', 'done'] },
+          status: { type: 'string', enum: ['todo', 'waiting', 'delegated', 'done'], description: 'todo = To Do, waiting = Waiting, delegated = Delegated (outside Many Hands), done = Done.' },
         },
         additionalProperties: false,
       },
@@ -36,7 +36,7 @@ export const TOOLS = [
       description: "Change the status of a task the member holds. The member confirms first.",
       parameters: {
         type: 'object',
-        properties: { task_id: taskId, status: { type: 'string', enum: ['todo', 'doing', 'done'] } },
+        properties: { task_id: taskId, status: { type: 'string', enum: ['todo', 'waiting', 'done'], description: 'todo = To Do, waiting = Waiting, done = Done.' } },
         required: ['task_id', 'status'],
         additionalProperties: false,
       },

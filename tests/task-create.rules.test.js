@@ -11,7 +11,7 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { Timestamp, collection, deleteDoc, doc, getDocs, query, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore';
+import { Timestamp, collection, deleteDoc, disableNetwork, doc, enableNetwork, getDoc, getDocs, query, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore';
 import * as tasks from '../src/services/tasks.js';
 import { describeError, friendlyError } from '../src/lib/errors.js';
 import { taskProblems } from '../src/lib/taskInput.js';
@@ -243,3 +243,55 @@ test('access is still the rules\' job: valid content from someone not on the pro
   const err2 = await tasks.createTask(asUser('george'), 'george', { ...weekly('cs-233', 1), assigneeId: 'radar' }).then(() => null, (e) => e);
   assert.equal(err2?.code, 'permission-denied');
 });
+
+// ---- A saved task reported as a failure (Radar's audit found all four "failed" tasks saved) ----
+// When the connection drops after the server has applied a write but before the device hears back, the
+// Firestore SDK sends the same write again. The task and history ids were chosen on the device, so the
+// resend lands on the documents the first attempt created; the rules see an update that changes
+// createdAt and refuse it, and the SDK rejects the commit with permission-denied although the task is saved.
+test('a resent create (lost acknowledgement) is refused by the rules although the task was saved', async () => {
+  const db = asUser('radar');
+  const send = () => rawCreateWithIds(db, 'resent', stored(weekly('cs-233', 8)));
+  await send();
+  assert.equal(await send().then(() => 'ok', (e) => e.code), 'permission-denied');
+  assert.equal(await count('tasks', 'cs-233'), 1, 'saved once, never duplicated');
+  assert.equal(await count('activity', 'cs-233'), 1);
+});
+
+test('createTask never reports a saved task as failed when the connection drops mid-commit', async () => {
+  const db = asUser('radar');
+  const outcomes = [];
+  for (let i = 0; i < 60; i += 1) {
+    const title = `CS-233 week ${i} prep`;
+    const pending = tasks.createTask(db, 'radar', { ...weekly('cs-233', 1), title }).then((id) => ({ id }), (e) => ({ code: e.code }));
+    await new Promise((r) => setTimeout(r, Math.random() * 25));
+    await disableNetwork(db);
+    await new Promise((r) => setTimeout(r, 30));
+    await enableNetwork(db);
+    outcomes.push({ title, ...(await pending) });
+  }
+  let saved = [];
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    saved = (await getDocs(query(collection(ctx.firestore(), 'tasks'), where('projectId', '==', 'cs-233')))).docs.map((d) => ({ id: d.id, title: d.data().title }));
+  });
+  const savedTitles = new Set(saved.map((t) => t.title));
+  const reportedFailedButSaved = outcomes.filter((o) => !o.id && savedTitles.has(o.title));
+  assert.deepEqual(reportedFailedButSaved, [], 'a failure was reported for a task that exists');
+  for (const o of outcomes.filter((x) => x.id)) assert.ok(saved.some((t) => t.id === o.id && t.title === o.title), 'every returned id is the saved task');
+  assert.equal(saved.length, new Set(saved.map((t) => t.title)).size, 'no duplicates');
+  assert.equal(await count('activity', 'cs-233'), saved.length, 'one history entry per task');
+});
+
+test('after a refused create, createTask still reports permission-denied when nothing was saved', async () => {
+  // A contributor assigning someone else is refused outright; the follow-up check finds no task.
+  const err = await tasks.createTask(asUser('george'), 'george', { ...weekly('cs-233', 1), assigneeId: 'radar' }).then(() => null, (e) => e);
+  assert.equal(err?.code, 'permission-denied');
+  assert.equal(await count('tasks', 'cs-233'), 0);
+});
+
+function rawCreateWithIds(db, id, task) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'tasks', id), { ...task, assignedBy: task.assigneeId ? 'radar' : null, createdBy: 'radar', createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  batch.set(doc(db, 'activity', `${id}-created`), { taskId: id, projectId: task.projectId, orgId: task.orgId, actorId: 'radar', type: 'created', text: 'x', createdAt: serverTimestamp() });
+  return batch.commit();
+}

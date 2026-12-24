@@ -61,8 +61,28 @@ export async function createTask(db, uid, {
   const batch = writeBatch(db);
   batch.set(doc(db, 'tasks', id), task);
   addActivity(db, batch, uid, { id, orgId, projectId }, 'created', task.title);
-  await batch.commit();
+  try {
+    await batch.commit();
+  } catch (e) {
+    if (e?.code !== 'permission-denied' || !(await savedByMe(db, uid, id, { orgId, projectId }))) throw e;
+    // The write was applied, but its acknowledgement was lost and the SDK sent it again. The resend lands on
+    // the task this attempt already created, so the rules (rightly) refuse it as an update that changes
+    // createdAt. The batch is all-or-nothing, so the task and its history entry were saved exactly once.
+  }
   return id;
+}
+
+// True when the task this device just tried to create is on the server, created by this account in that
+// project. The id is a fresh random one chosen above, so only this attempt could have written it. Any
+// failure to check (offline, not readable) counts as "not saved", and the original error stands.
+async function savedByMe(db, uid, id, { orgId, projectId }) {
+  try {
+    const snap = await getDocFromServer(doc(db, 'tasks', id));
+    const data = snap.exists() ? snap.data() : null;
+    return Boolean(data && data.createdBy === uid && data.orgId === orgId && data.projectId === projectId);
+  } catch {
+    return false;
+  }
 }
 
 // Every update stamps updatedAt (the rules require it) and may log one activity entry.

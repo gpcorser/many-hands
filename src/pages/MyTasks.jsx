@@ -15,26 +15,24 @@ import {
 } from '../components/TaskTree.jsx';
 import { Icons } from '../components/ui.jsx';
 
-// The categories (src/lib/categories.js), applied to my own work by myTaskLists. Delegated: unfinished
-// tasks I assigned to someone else. Waiting is a task status (see TASK_STATUS).
-// Each visit starts fully collapsed, on Open, with Include done off.
+// The categories (src/lib/categories.js), applied to my own work by myTaskLists.
+// Each visit starts fully collapsed, on To Do, with Include done off.
 const FRESH = () => ({ view: collapsedView(), category: DEFAULT_CATEGORY, includeDone: false });
 const EMPTY = {
-  open: 'Nothing on your list. Add a task, or take one from a project.',
-  waiting: 'Nothing is waiting on someone right now.',
-  delegated: 'No open tasks delegated to other members.',
+  todo: 'Nothing on your list. Add a task, or take one from a project.',
+  waiting: 'Nothing is waiting on something right now.',
+  delegated: 'Nothing delegated to someone outside Many Hands.',
   done: 'Tasks you finish show up here.',
 };
 const EMPTY_WITH_DONE = {
-  open: 'Nothing on your list, open or done. Add a task, or take one from a project.',
-  delegated: 'No tasks delegated to other members, open or done.',
+  todo: 'Nothing on your list, to do or done. Add a task, or take one from a project.',
 };
 
 export default function MyTasks() {
   const { uid, tasks, orgs, projects, nameOf, can } = useData();
   const { tight } = useDisplay();
   const [{ view, category: tab, includeDone }, update] = useVisit('mytasks', uid, FRESH);
-  // Done always lists finished tasks and Waiting never does; only Open and Delegated follow the checkbox.
+  // Done always lists finished tasks, Waiting and Delegated never do; only To Do follows the checkbox.
   const withDone = includeDoneState(tab, includeDone).effective && tab !== 'done';
   const list = myTaskLists(tasks, uid, { includeDone: withDone })[tab];
   const listKey = list.map((t) => `${t.id}:${t.status}:${t.assigneeId}`).join('|');

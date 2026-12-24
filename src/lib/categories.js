@@ -1,86 +1,82 @@
-// Task categories shared by Today, My tasks, Projects and the task details: Open | Waiting | Delegated | Done.
+// Task categories shared by Today, My tasks, Projects and the task details: To Do | Waiting | Delegated | Done.
 // Pure JavaScript (no React, no Firebase), so every screen filters the same way and the tests cover it.
 //
-// Three of the four are task statuses; Delegated is not. It describes who is responsible relative to the
-// signed-in person: an unfinished task this person assigned to someone else. No status is stored for it and
-// none is added; a delegated task keeps its own status (To do, In progress, Waiting or Done).
+// The four are distinct: every task is in exactly one of them.
+//   To Do      not finished and not waiting: stored status To do, and also In progress (see below)
+//   Waiting    started, but progress depends on something else (mail, an appointment): status Waiting
+//   Delegated  a special case of waiting: someone OUTSIDE Many Hands is doing it. Status Waiting plus the
+//              outside person's name in `delegatedTo`
+//   Done       finished: status Done
 //
-//   Open       unfinished tasks: To do and In progress, and Waiting too (as My tasks has always listed them)
-//   Waiting    status Waiting
-//   Delegated  unfinished tasks I assigned to someone else (assignedBy is me, assignee is someone else)
-//   Done       status Done
+// Assigning a task to a Many Hands member (or someone taking it) never makes it Delegated: that is only the
+// assignee field. Delegated depends solely on `delegatedTo`, which no task has today. Storing it needs the
+// small rules change proposed in docs/development-journal.md (2026-12-24, revised), so until that is approved
+// the Delegated lists are empty and recording a delegation is unavailable. Nothing existing is reclassified.
+//
+// In progress ('doing') is an older stored status with no menu option. Those tasks are unfinished and not
+// waiting, so they are listed under To Do, keep their "In progress" badge, and are never rewritten: only an
+// explicit choice in the task details changes their status.
 //
 // Each screen applies these to its own set: Today to what needs me today, Projects to every task I can read,
-// My tasks to my own work (src/lib/today.js myTaskLists, which uses the same definitions).
-// They only ever see tasks the person may read, so filtering can't widen access.
+// My tasks to my own work (src/lib/today.js myTaskLists). They only ever see tasks the person may read.
 
-export const TASK_CATEGORIES = { open: 'Open', waiting: 'Waiting', delegated: 'Delegated', done: 'Done' };
+export const TASK_CATEGORIES = { todo: 'To Do', waiting: 'Waiting', delegated: 'Delegated', done: 'Done' };
 export const CATEGORY_KEYS = Object.keys(TASK_CATEGORIES);
-export const DEFAULT_CATEGORY = 'open';
+export const DEFAULT_CATEGORY = 'todo';
 
-/** Delegated: assigned by uid to someone other than uid. Any status; the category adds "unfinished". */
-export const isDelegatedBy = (uid) => (task) =>
-  Boolean(uid) && task.assignedBy === uid && Boolean(task.assigneeId) && task.assigneeId !== uid;
+/** The name of the outside person a task is delegated to, or '' (no task has one until the schema change). */
+export const delegatedToOf = (task) => (typeof task?.delegatedTo === 'string' ? task.delegatedTo.trim() : '');
 
-const isDone = (task) => task.status === 'done';
+/** Delegated to someone outside Many Hands: a waiting task with the outside person's name recorded. */
+export const isExternallyDelegated = (task) => task?.status === 'waiting' && Boolean(delegatedToOf(task));
+
+/** The one category a task is in. */
+export function categoryOf(task) {
+  if (task?.status === 'done') return 'done';
+  if (task?.status === 'waiting') return isExternallyDelegated(task) ? 'delegated' : 'waiting';
+  return 'todo'; // To do and In progress (and anything unrecognized, so nothing is ever hidden)
+}
 
 /**
  * How Include done works on each category, so the checkbox never contradicts the list:
- * - Open and Delegated: the person's choice. Ticked adds finished tasks after the unfinished ones.
- * - Waiting: never includes finished tasks (a finished task isn't waiting). Shown unticked and disabled.
- * - Done: always finished tasks only. Shown ticked and disabled, so Done is never empty because the box
- *   was left unticked on another category.
- * The person's own choice is kept and comes back on Open and Delegated.
+ * - To Do: the person's choice. Ticked adds finished tasks after the unfinished ones (the earlier meaning).
+ * - Waiting and Delegated: never include finished tasks (a finished task isn't waiting). Shown unticked, fixed.
+ * - Done: always finished tasks only. Shown ticked and fixed, so Done is never empty because the box was off.
+ * The person's own choice is kept and comes back on To Do.
  * @returns {{ applies: boolean, effective: boolean, note: string }}
  */
 export function includeDoneState(category, includeDone) {
-  if (category === 'waiting') return { applies: false, effective: false, note: 'Waiting lists only unfinished tasks with status Waiting' };
   if (category === 'done') return { applies: false, effective: true, note: 'Done always lists finished tasks' };
+  if (category === 'waiting' || category === 'delegated') {
+    return { applies: false, effective: false, note: `${TASK_CATEGORIES[category]} lists only unfinished tasks` };
+  }
   return { applies: true, effective: Boolean(includeDone), note: '' };
 }
 
 /** Which categories Include done can be changed on. */
 export const INCLUDE_DONE_CATEGORIES = CATEGORY_KEYS.filter((c) => includeDoneState(c, false).applies);
 
-/**
- * Is this task in the category, for the person uid? includeDone is the person's checkbox; it is applied
- * through includeDoneState, so Done and Waiting ignore it.
- */
-export function inCategory(task, category, uid, { includeDone = false } = {}) {
-  const { effective } = includeDoneState(category, includeDone);
-  switch (category) {
-    case 'open': return !isDone(task) || effective;
-    case 'waiting': return task.status === 'waiting';
-    case 'delegated': return isDelegatedBy(uid)(task) && (!isDone(task) || effective);
-    case 'done': return isDone(task);
-    default: return false;
-  }
+/** Is this task in the category? includeDone is the person's checkbox, applied through includeDoneState. */
+export function inCategory(task, category, { includeDone = false } = {}) {
+  if (!CATEGORY_KEYS.includes(category)) return false;
+  const own = categoryOf(task);
+  if (own === category) return true;
+  return category === 'todo' && own === 'done' && includeDoneState(category, includeDone).effective;
 }
 
 /** The tasks in one category, in their given order. */
-export const filterByCategory = (tasks, category, uid, opts) => tasks.filter((t) => inCategory(t, category, uid, opts));
+export const filterByCategory = (tasks, category, opts) => tasks.filter((t) => inCategory(t, category, opts));
 
 /**
- * The task details control: which buttons show as pressed for this task. Open covers To do and In progress;
- * Waiting and Done follow the status; Delegated follows the assignment and can be pressed alongside one of the
- * others, because a delegated task still has a status.
- */
-export function categoryPressed(task, uid) {
-  return {
-    open: task.status === 'todo' || task.status === 'doing',
-    waiting: task.status === 'waiting',
-    delegated: isDelegatedBy(uid)(task) && !isDone(task),
-    done: isDone(task),
-  };
-}
-
-/**
- * What tapping a status category in the task details does: the status to write, or null for no change.
- * Open keeps To do or In progress as they are and reopens Waiting or Done tasks as To do. Delegated never
- * writes a status (it isn't one): it goes through the existing assignment workflow instead.
+ * What tapping To Do, Waiting or Done in the task details writes: the status, or null for no change.
+ * To Do on a To do or In progress task changes nothing (In progress is never silently rewritten).
+ * Delegated is handled separately: it needs the outside person's name (see isExternallyDelegated).
  */
 export function statusForCategory(task, category) {
-  if (category === 'open') return task.status === 'todo' || task.status === 'doing' ? null : 'todo';
-  if (category === 'waiting' || category === 'done') return task.status === category ? null : category;
+  if (category === 'todo') return categoryOf(task) === 'todo' ? null : 'todo';
+  // A delegated task is already status Waiting; turning it back into plain Waiting means clearing the outside
+  // person's name, which belongs with the schema change.
+  if (category === 'waiting') return task.status === 'waiting' ? null : 'waiting';
+  if (category === 'done') return task.status === 'done' ? null : 'done';
   return null;
 }

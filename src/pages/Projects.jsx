@@ -219,10 +219,9 @@ function OrgNotice({ state, group, searching }) {
   return null;
 }
 
-// What an empty project says, for the category shown. Open keeps its earlier wording.
+// What an empty project says, for the category shown.
 const emptyText = (category, includeDone) => {
-  if (category === 'open') return includeDone ? 'No tasks' : 'No active tasks';
-  if (category === 'delegated') return includeDone ? 'No delegated tasks' : 'No open delegated tasks';
+  if (category === 'todo') return includeDone ? 'No to-do or done tasks' : 'No tasks to do';
   return `No ${TASK_CATEGORIES[category].toLowerCase()} tasks`;
 };
 
@@ -285,7 +284,7 @@ function TreeTable({ board, isOpen, toggle, stateOf, searching, empty, sort, set
   );
 }
 
-// What a visit to Projects starts with: fully collapsed, Open, no done tasks or archived projects. Entering
+// What a visit to Projects starts with: fully collapsed, To Do, no done tasks or archived projects. Entering
 // from the navigation always starts here; coming back from a project or task restores the visit
 // (src/lib/board.js, readVisit / startVisit).
 const FRESH = () => ({
@@ -348,10 +347,10 @@ export default function Projects() {
   const withDone = includeDoneState(category, includeDone).effective;
   const board = useMemo(
     () => buildBoard({
-      orgs, projects, tasks: filterByCategory(tasks, category, uid, { includeDone }), personName: nameOf,
+      orgs, projects, tasks: filterByCategory(tasks, category, { includeDone }), personName: nameOf,
       includeDone: true, includeArchived: showArchived, query, sort,
     }),
-    [orgs, projects, tasks, category, uid, includeDone, nameOf, showArchived, query, sort],
+    [orgs, projects, tasks, category, includeDone, nameOf, showArchived, query, sort],
   );
   const mayInvite = invitableOrgs(orgs, can).length > 0;
 
@@ -398,7 +397,7 @@ export default function Projects() {
     else if (!board.groups.length) {
       status = (
         <p className="search-status" role="status">
-          No results for “{query.trim()}”{category !== 'open' ? ` in ${TASK_CATEGORIES[category]}` : ''}{!withDone || !showArchived ? ` (${[!withDone && 'done tasks', !showArchived && 'archived projects'].filter(Boolean).join(' and ')} not included)` : ''}.{' '}
+          No results for “{query.trim()}”{` in ${TASK_CATEGORIES[category]}`}{!withDone || !showArchived ? ` (${[!withDone && 'done tasks', !showArchived && 'archived projects'].filter(Boolean).join(' and ')} not included)` : ''}.{' '}
           <button type="button" className="textlink" onClick={() => setQuery('')}>Clear search</button>
         </p>
       );

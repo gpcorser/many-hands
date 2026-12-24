@@ -57,15 +57,15 @@ const listTasks = [
   task({ title: 'not mine done', assigneeId: 'lee', assignedBy: 'lee', status: 'done' }),
 ];
 
-test('My tasks: Include done adds finished tasks to Open and Delegated only, after the unfinished ones', () => {
+test('My tasks: Include done adds my finished tasks to To Do only, after the unfinished ones', () => {
   const off = myTaskLists(listTasks, 'me');
   const on = myTaskLists(listTasks, 'me', { includeDone: true });
-  assert.deepEqual(INCLUDE_DONE_TABS, ['open', 'delegated']);
-  assert.deepEqual(titles(off.open), ['mine open', 'mine waiting']);
-  assert.deepEqual(titles(on.open), ['mine open', 'mine waiting', 'mine done']);
-  assert.deepEqual(titles(off.delegated), ['delegated open']);
-  assert.deepEqual(titles(on.delegated), ['delegated open', 'delegated done']);
+  assert.deepEqual(INCLUDE_DONE_TABS, ['todo']);
+  assert.deepEqual(titles(off.todo), ['mine open']);
+  assert.deepEqual(titles(on.todo), ['mine open', 'mine done']);
   assert.deepEqual(titles(on.waiting), titles(off.waiting), 'Waiting is unchanged');
+  assert.deepEqual(titles(off.waiting), ['mine waiting']);
+  assert.deepEqual(titles(on.delegated), [], 'tasks assigned to members are not delegated');
   assert.deepEqual(titles(on.done), titles(off.done), 'Done is unchanged');
   assert.deepEqual(titles(on.done), ['mine done']);
 });

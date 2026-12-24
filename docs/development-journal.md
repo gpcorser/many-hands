@@ -555,3 +555,39 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
 - `tests/ui-cleanup.test.js`: the three-step cycle, labels after manual triangle changes, late-arriving organizations, and the same steps during search.
 - `tests/board.test.js`: per-screen, per-account visits for Today and My tasks.
 - e2e: the cycle on Projects (and during search), the Done/Waiting checkbox states on My tasks and Projects, the new task details control including Delegated, and a new test that scrolls each screen at phone and desktop widths and checks the toolbar position, opacity, order and wrapping at 320px.
+
+## 2026-12-24 (revised): To Do · Waiting · Delegated · Done, and a proposal for outside delegation
+
+### The revised meanings
+- **To Do**: not started. **Waiting**: started, but progress depends on something else (mail, an appointment). **Delegated**: someone outside Many Hands is doing it, a special case of waiting. **Done**: complete.
+- The categories are distinct (`categoryOf()` puts every task in exactly one). Waiting and Delegated tasks are no longer listed under To Do.
+- Assignment to a Many Hands member, or someone taking a task, is not delegation. The earlier "assigned by me to someone else" meaning of Delegated is gone everywhere, including My tasks.
+- Include done now applies only to To Do. It is fixed off on Waiting and Delegated and fixed on for Done.
+- The task details menu has no heading and no In progress option.
+
+### In progress
+- `doing` is still a valid stored status: the rules allow it and the assistant's set-status tool can still write it. Tasks with it are unfinished and not waiting, so they are listed under **To Do**, keep their "In progress" badge, and show To Do pressed in task details.
+- Tapping To Do on one writes nothing. Only an explicit Waiting or Done changes it. Nothing is migrated.
+- I could not count production In progress tasks: this session has no read access to production. The emulator seed has some.
+- Open choices for later: leave them as they are; run a reviewed one-time change from In progress to To do (with a backup, only on approval); or stop the assistant offering In progress.
+
+### Outside delegation needs a schema and rules change (proposal, not implemented)
+- **What exists:** `validTask()` in `firestore.rules` allows only a fixed list of task fields (`hasOnly`) and the statuses `todo`, `doing`, `waiting`, `done`. There is nowhere to record an outside person, so the app can't store a delegation today.
+- **For now:** the app reads `delegatedTo` (absent on every task, so Delegated lists are empty) and the Delegated button explains that the change is pending.
+- **Minimal proposal:**
+  - One optional task field, `delegatedTo`: null, or text of 1 to 80 characters (the outside person's or business's name, as typed). No contact details.
+  - No new status. Delegated = status `waiting` + `delegatedTo`. Versions of the app without this change show such tasks as Waiting, which is still correct.
+  - Rules:
+    - add `delegatedTo` to `validTask()`'s allowed fields;
+    - validate it: absent, null, or text of 1 to 80 characters, and non-null only when the status is `waiting` or `done`;
+    - add it to `contentFields()` and to the assignee's allowed-change list, so exactly the people who can already change a task's status (project managers, the assignee, the creator of an unassigned task) can set or clear it.
+    - Nothing else changes: assignee, identity, moves and reading are untouched.
+  - App:
+    - Delegated asks "Who is doing it?" and writes status Waiting + the name, with a history entry ("Delegated to … (outside Many Hands)") and Undo.
+    - To Do or Waiting clears the name. Done keeps it as a record.
+    - Task details show "Delegated to …".
+    - `src/lib/taskInput.js` mirrors the new check.
+  - The Many Hands assignee stays responsible for following up with the outside person.
+  - **Privacy:** the name is visible to everyone in the organization, like the description.
+  - **Release order:** deploy the rules first (existing tasks remain valid), then the app. Rules deploy manually (docs/deploying-rules.md).
+  - **Tests:** rules tests for who may set and clear it, length, and status coupling; unit and UI tests for the menu.

@@ -6,7 +6,7 @@ import { db } from '../firebase.js';
 import { useData } from '../lib/data.jsx';
 import { friendlyError } from '../lib/errors.js';
 import { TASK_STATUS } from '../lib/model.js';
-import { TASK_CATEGORIES, categoryPressed, statusForCategory } from '../lib/categories.js';
+import { TASK_CATEGORIES, categoryOf, statusForCategory } from '../lib/categories.js';
 import { setStatus, undoStatusChange } from '../services/tasks.js';
 
 const StatusUndoContext = createContext(null);
@@ -90,26 +90,24 @@ export function StatusUndoBar({ inline = false, taskId }) {
 }
 
 /**
- * The task's category control: Open | Waiting | Delegated | Done, the same words as the lists. Buttons (not
- * radio buttons), so arrow keys and scrolling can never change a task by accident: each change is one
- * deliberate tap, with Undo.
- * - Open is pressed for To do and In progress. Tapping it reopens a Waiting or Done task as To do; on a task
- *   that is already open it changes nothing (In progress stays In progress).
+ * The task's menu: To Do | Waiting | Delegated | Done, the same words as the lists, with no heading. Buttons
+ * (not radio buttons), so arrow keys and scrolling can never change a task by accident: each change is one
+ * deliberate tap, with Undo. Exactly one button is pressed: the task's category (src/lib/categories.js).
+ * - To Do is pressed for To do and for In progress tasks (an older status with no menu option); tapping it on
+ *   either changes nothing, so In progress is never rewritten. On Waiting or Done tasks it sets To do.
  * - Waiting and Done set those statuses.
- * - Delegated is not a status: it is pressed when the signed-in person assigned this unfinished task to someone
- *   else, alongside the task's status. Tapping it never writes a status; it calls onDelegate, which hands over
- *   to the existing Responsible picker (project managers) or explains who can delegate.
+ * - Delegated (someone outside Many Hands is doing it) needs the outside person's name, which the data model
+ *   can't store yet, so it calls onDelegate instead of writing anything.
  */
-export function StatusPicker({ task, uid, disabled = false, onError, onDelegate }) {
+export function StatusPicker({ task, disabled = false, onError, onDelegate }) {
   const { changeStatus, busy } = useStatusChange();
-  const pressed = categoryPressed(task, uid);
-  const tone = (key) => (key === 'open' ? (task.status === 'doing' ? 'doing' : 'todo') : key);
+  const current = categoryOf(task);
+  const tone = (key) => (key === 'todo' && task.status === 'doing' ? 'doing' : key);
   return (
-    <div className="status-picker" role="group" aria-label="Status">
-      <span className="field-label" aria-hidden="true">Status</span>
+    <div className="status-picker" role="group" aria-label="Category">
       <div className="status-options">
         {Object.entries(TASK_CATEGORIES).map(([key, label]) => {
-          const on = pressed[key];
+          const on = current === key;
           const delegate = key === 'delegated';
           return (
             <button key={key} type="button" className={`status-option status-${tone(key)} cat-${key}${on ? ' is-on' : ''}`}

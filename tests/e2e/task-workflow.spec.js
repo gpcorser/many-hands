@@ -86,40 +86,41 @@ test('a new person sets up a project and works a task: add, take, ask for help, 
   // Need help: a visible request that leaves the status alone unless Waiting is chosen.
   await page.getByRole('link', { name: 'Call the caterer' }).click();
   const panel = page.getByRole('dialog', { name: 'Call the caterer' });
-  const statusButton = (name) => panel.getByRole('group', { name: 'Status' }).getByRole('button', { name, exact: true });
-  await expect(statusButton('Open')).toHaveAttribute('aria-pressed', 'true');
+  const menu = panel.getByRole('group', { name: 'Category' });
+  const statusButton = (name) => menu.getByRole('button', { name, exact: true });
+  await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'true');
   await panel.getByRole('button', { name: 'Need help' }).click();
   await panel.getByLabel('What do you need help with?').fill('Need their phone number');
   await panel.getByRole('button', { name: 'Ask for help' }).click();
   await expect(panel.getByLabel('What do you need help with?')).toBeHidden();
   await expect(panel.getByText(/asked for help: Need their phone number/)).toBeVisible();
-  await expect(statusButton('Open')).toHaveAttribute('aria-pressed', 'true');
+  await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'true');
 
   // Posting an update keeps the status too.
   await panel.getByRole('button', { name: 'Post update' }).click();
   await panel.getByLabel("What's the latest?").fill('Left a voicemail');
   await panel.getByRole('button', { name: 'Post update' }).click();
   await expect(panel.getByText(/posted an update: Left a voicemail/)).toBeVisible();
-  await expect(statusButton('Open')).toHaveAttribute('aria-pressed', 'true');
+  await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'true');
 
-  // Open | Waiting | Delegated | Done. An explicit status change, recorded with old and new status, and undone.
-  for (const name of ['Open', 'Waiting', 'Delegated', 'Done']) await expect(statusButton(name)).toBeVisible();
-  await expect(panel.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'In progress' })).toHaveCount(0);
-  await statusButton('Open').click(); // already open: nothing changes
-  await expect(statusButton('Open')).toHaveAttribute('aria-pressed', 'true');
+  // To Do | Waiting | Delegated | Done, no heading and no In progress. A change is recorded and can be undone.
+  expect(await menu.getByRole('button').allTextContents()).toEqual(['To Do', 'Waiting', 'Delegated', 'Done']);
+  await expect(menu.getByText('Status', { exact: true })).toHaveCount(0);
+  await statusButton('To Do').click(); // already To Do: nothing changes
   await expect(panel.getByText(/Status: To do →/)).toHaveCount(0);
   await statusButton('Waiting').click();
   await expect(statusButton('Waiting')).toHaveAttribute('aria-pressed', 'true');
+  await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'false'); // distinct: one pressed at a time
   await expect(panel.getByText('Status: To do → Waiting')).toBeVisible();
   await panel.getByRole('button', { name: 'Undo' }).click();
   await expect(panel.getByText(/Undone/)).toBeVisible();
-  await expect(statusButton('Open')).toHaveAttribute('aria-pressed', 'true');
-  // Delegated is an assignment, not a status: it hands over to Responsible and writes nothing.
+  await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'true');
+  // Delegated (someone outside Many Hands) isn't available until the data change is approved: it explains
+  // and writes nothing. Taking the task (above) did not make it Delegated.
   await expect(statusButton('Delegated')).toHaveAttribute('aria-pressed', 'false');
   await statusButton('Delegated').click();
-  await expect(panel.getByText('To delegate, choose who is responsible under Responsible.')).toBeVisible();
-  await expect(panel.getByLabel('Responsible')).toBeFocused();
-  await expect(statusButton('Open')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByText(/Delegating to someone outside Many Hands isn’t available yet/)).toBeVisible();
+  await expect(statusButton('To Do')).toHaveAttribute('aria-pressed', 'true');
 
   await statusButton('Done').click();
   await expect(statusButton('Done')).toHaveAttribute('aria-pressed', 'true');
@@ -383,7 +384,7 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(taskRow).not.toContainText('MLEHOA');
   // An empty project is still listed.
   await page.getByRole('button', { name: 'Expand Quarterly review' }).click();
-  await expect(page.getByText('No active tasks')).toBeVisible();
+  await expect(page.getByText('No tasks to do')).toBeVisible();
 
   // Colors: organizations blue, projects orange; the Projects tab is left alone.
   c = await entity('.tree-org .tree-name', '--org-fg');
@@ -401,7 +402,7 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(page.getByRole('heading', { level: 1, name: 'Pool opening' })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Projects' }).click();
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
-  await expect(page.getByText('No active tasks')).toBeVisible();
+  await expect(page.getByText('No tasks to do')).toBeVisible();
 
   // Entering from the navigation starts fresh, fully collapsed, even after Expand All.
   const nav = page.getByRole('navigation', { name: 'Main' });
@@ -468,7 +469,7 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await search.fill('zzz nothing');
   // The status sits right under the field: "No results", saying which filters are off.
   await expect(page.getByRole('heading', { level: 1, name: 'Projects › Search' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'No results for “zzz nothing” (done tasks and archived projects not included).' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'No results for “zzz nothing” in To Do (done tasks and archived projects not included).' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeHidden();
@@ -515,7 +516,7 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await page.locator('label.seg-item', { hasText: 'Waiting' }).click();
   await expect(includeDone).not.toBeChecked();
   await expect(page.getByRole('link', { name: 'Clean the deck' })).toHaveCount(0);
-  await page.locator('label.seg-item', { hasText: 'Open' }).click();
+  await page.locator('label.seg-item', { hasText: 'To Do' }).click();
   await expect(includeDone).toBeEnabled();
   await expect(includeDone).not.toBeChecked(); // the person's own choice is back
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
@@ -557,7 +558,7 @@ test('Projects tree: organization → project → task, expand/collapse, search,
 
   // My tasks: the four views, no separate title, a compact Add task.
   await page.goto('./#/tasks');
-  for (const name of ['Open', 'Waiting', 'Delegated', 'Done']) await expect(page.getByRole('radio', { name })).toBeAttached();
+  for (const name of ['To Do', 'Waiting', 'Delegated', 'Done']) await expect(page.getByRole('radio', { name })).toBeAttached();
   await expect(page.getByRole('heading', { level: 1, name: 'My tasks' })).toHaveCount(1);
   await expect(page.getByText('Show', { exact: true })).toHaveCount(0);
 

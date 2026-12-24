@@ -39,7 +39,7 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 - [ ] A project's ▸ shows its tasks; an organization's ▾ hides its projects. Names open details pages. Counts match.
 - [ ] Open a task, then ‹ Back: the same rows are open and the list is at the same scroll position. Same from a project page's ‹ back arrow.
 - [ ] Tap Projects in the navigation while already on Projects: back to the starting view.
-- [ ] The toolbar reads, left to right: the expansion button, **Include done**, **Include archived** (no menu), under the Open · Waiting · Delegated · Done bar. Include done shows finished tasks; their projects never disappear when it's off.
+- [ ] The toolbar reads, left to right: the expansion button, **Include done**, **Include archived** (no menu), under the To Do · Waiting · Delegated · Done bar. Include done shows finished tasks; their projects never disappear when it's off.
 - [ ] **Include archived** shows archived projects (with "· archived"); Include done does not show them, and either works without the other.
 - [ ] There is no Sort by control. On desktop, the Task / Person / Status / Due headings still sort the tasks inside each project.
 - [ ] **Search**: matches open their organization and project; clearing the search restores what was open.
@@ -50,7 +50,7 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 ## Today and My tasks trees
 
 - [ ] Today groups overdue, due-today and follow-up tasks by organization → project. Each task appears once, with every badge that applies (e.g. "Overdue · Dec 18" and "Follow-up"). Only groups with such a task appear. Tasks start collapsed; Expand all shows them. "Nothing overdue or due today." when empty; no Add task.
-- [ ] My tasks: each tab (Open · Waiting · Delegated · Done) grouped the same way, empty groups hidden, Expand all / Collapse all. Mark done → Undo works from a row; Take it on unassigned tasks; tapping a task opens it.
+- [ ] My tasks: each tab (To Do · Waiting · Delegated · Done) grouped the same way, empty groups hidden, Expand all / Collapse all. Mark done → Undo works from a row; Take it on unassigned tasks; tapping a task opens it.
 - [ ] Today and My tasks each remember their own open/closed rows after closing the app; a second account on the same device starts fresh.
 - [ ] **My tasks → +**: Organization shows **Personal (only you)** and Project **Personal tasks** (marked "(new)" the very first time). Save: the task appears under Personal → Personal tasks. Open + again: Personal again.
 - [ ] In the same form choose a shared organization with several projects: Project says "Choose a project", Add task is disabled until one is picked. With exactly one project it is picked for you.
@@ -82,7 +82,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 
 - [ ] Every screen shows its title once, in the top bar; no "Hi, …" greeting. Detail screens (project, organization, person, conversation, invitations) have a ‹ back button and don't repeat the name below.
 - [ ] Today: a short date beside the title, a calendar icon, and only overdue / due today / follow-ups. Rows in "Due today" don't also say "Due Today".
-- [ ] My tasks: the count beside the title, a small Add task button, tabs Open · Waiting · Delegated · Done with no "Show" label. Mark done and Undo still work.
+- [ ] My tasks: the count beside the title, a small Add task button, tabs To Do · Waiting · Delegated · Done with no "Show" label. Mark done and Undo still work.
 - [ ] Me: small avatar, name, Edit, email and phone rows; one row per organization (blue name, role, ›); invitations, calendar, theme and Log out still there.
 - [ ] Organization page: name once (blue), "You: role", a compact switcher; member rows "Name · Role"; **Invite member** opens the form; "Pending invitations" shows a count.
 - [ ] Small **ⓘ** buttons (short label, new organization/project, members, invitations, messages, calendar, logging out, archiving): a tap opens the explanation, a second tap, Close or Escape closes it. Works with no mouse. Errors, warnings and confirmations are never inside one.
@@ -109,9 +109,9 @@ Use two organizations you own or administer, on the emulator or test accounts on
 
 ## Task status
 
-- [ ] A task panel shows **Status** with Open · Waiting · Delegated · Done; Open is pressed for a To do or In progress task, and announced as pressed. An In progress task stays In progress (its badge says so) until you choose another.
-- [ ] Tap **Waiting**: the bar says "To do → Waiting" with **Undo**; the history shows "Status: To do → Waiting". Undo puts it back and records that too. Tapping **Open** on an open task changes nothing; on a Waiting or Done task it sets To do.
-- [ ] As a project manager, tap **Delegated**: the Responsible picker is focused with a short note; choose someone else and Delegated shows pressed alongside the status. No status change is recorded. As a contributor, Delegated explains that only a project manager can delegate.
+- [ ] A task panel shows the menu **To Do · Waiting · Delegated · Done** with no heading above it and no In progress option; exactly one button is pressed. An In progress task shows To Do pressed and keeps its "In progress" badge; tapping To Do changes nothing.
+- [ ] Tap **Waiting**: the bar says "To do → Waiting" with **Undo**; the history shows "Status: To do → Waiting". Undo puts it back and records that too. Tapping **To Do** on a Waiting or Done task sets To do.
+- [ ] Tap **Delegated**: a note says delegating outside Many Hands isn't available yet; nothing changes. Assigning the task to a member, or taking it, leaves Delegated unpressed and the task out of every Delegated list.
 - [ ] A sets Done; B then changes the same task (any field); A's Undo says "Not undone: the task changed after your update." and changes nothing.
 - [ ] **Post update** on a To do task keeps it To do. **Need help** keeps the status; ticking "Also set status to Waiting" sets Waiting.
 - [ ] In My tasks, **Mark done** on a row: the floating bar offers Undo, above the navigation, not covering it.
@@ -124,7 +124,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 
 ## Include done, dates, navigation and Tight display (phone first)
 
-- [ ] Today, My tasks and Projects: **Include done** is off when you arrive. On Today, turning it on adds only tasks finished today or due today, each once. On every screen it is greyed out on Waiting (unticked) and Done (ticked); **Done** lists finished tasks even when you had left the box off, and going back to Open brings your own choice back.
+- [ ] Today, My tasks and Projects: **Include done** is off when you arrive and adds finished tasks to To Do. It is greyed out on Waiting and Delegated (unticked) and Done (ticked); **Done** lists finished tasks even when you had left the box off, and going back to To Do brings your own choice back. Waiting tasks never appear under To Do.
 - [ ] Edit a task: **Clear** next to Due date and Follow up on empties the field. Save, close and reopen: still empty. The task leaves Today and Calendar, and its status is unchanged.
 - [ ] Open a task and Edit profile: the bottom tabs are still there and work. Change a field, then tap a tab: "Discard your unsaved changes?" appears. **Cancel** keeps the text.
 - [ ] Calendar: ‹ Back returns to the screen you came from. Opened from a saved link, it goes to Today. The tabs stay visible.

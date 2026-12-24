@@ -35,17 +35,17 @@ function ReasonBadges({ task, reasons, short = false }) {
   );
 }
 
-// Each visit starts fully collapsed, on Open, with Include done off.
+// Each visit starts fully collapsed, on To Do, with Include done off.
 const FRESH = () => ({ view: collapsedView(), category: DEFAULT_CATEGORY, includeDone: false });
 
 // What Today says when a category has nothing today.
 const EMPTY = {
-  open: 'Nothing overdue or due today.',
+  todo: 'Nothing overdue or due today.',
   waiting: 'Nothing waiting is due today.',
-  delegated: 'Nothing you delegated is due for follow-up today.',
+  delegated: 'Nothing delegated outside Many Hands is due today.',
   done: 'Nothing finished today.',
 };
-const EMPTY_WITH_DONE = { open: 'Nothing overdue, due today or finished today.', delegated: 'Nothing you delegated is due or finished today.' };
+const EMPTY_WITH_DONE = { todo: 'Nothing overdue, due today or finished today.' };
 
 export default function Today() {
   const { uid, tasks, projects, orgs, nameOf } = useData();
@@ -58,7 +58,7 @@ export default function Today() {
   // the same date criteria (src/lib/today.js); Done lists only those, whatever the checkbox says.
   const withDone = includeDoneState(category, includeDone).effective;
   const items = todayItems(tasks, uid, { now, includeDone: withDone })
-    .filter((i) => inCategory(i.task, category, uid, { includeDone }));
+    .filter((i) => inCategory(i.task, category, { includeDone }));
   const reasonsById = new Map(items.map((i) => [i.task.id, i.reasons]));
   const itemKey = items.map((i) => `${i.task.id}:${i.task.status}:${i.reasons.join(',')}`).join('|');
   const board = useMemo(
@@ -80,8 +80,7 @@ export default function Today() {
   const isOpen = openChecker({ view });
   const name = TASK_CATEGORIES[category].toLowerCase();
   const countText = category === 'done' ? `${doneCount} done`
-    : category === 'open' ? `${items.length - doneCount} to do${withDone ? ` · ${doneCount} done` : ''}`
-      : `${items.length - doneCount} ${name}${withDone ? ` · ${doneCount} done` : ''}`;
+    : `${items.length - doneCount} ${name}${withDone ? ` · ${doneCount} done` : ''}`;
   return (
     <>
       <PageBar title="Today" sub={<>{day} · <span aria-live="polite" className="bar-count">{countText}</span></>}>
@@ -95,7 +94,7 @@ export default function Today() {
           </TreeTools>
         </ListToolbar>
         {!items.length ? (
-          <p className={category === 'open' ? 'all-clear' : 'empty'} role="status">{category === 'open' && <Icons.check />} {(withDone && EMPTY_WITH_DONE[category]) || EMPTY[category]}</p>
+          <p className={category === 'todo' ? 'all-clear' : 'empty'} role="status">{category === 'todo' && <Icons.check />} {(withDone && EMPTY_WITH_DONE[category]) || EMPTY[category]}</p>
         ) : tight ? (
           <FlatBoard board={board} label={`Today's ${name} tasks`} resetKey={`${category}:${withDone}`}
             extra={(row) => <span className="flat-badges"><ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} short /></span>} />

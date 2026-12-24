@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isDelegatedBy } from '../lib/categories.js';
+import { delegatedToOf } from '../lib/categories.js';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../firebase.js';
 import { useActivity, useComments, useData } from '../lib/data.jsx';
@@ -283,19 +283,10 @@ export default function TaskPanel() {
           )}
 
           {editable && (
-            <StatusPicker task={task} uid={uid} onError={setError} onDelegate={() => {
-              // Delegated is an assignment, not a status: hand over to the Responsible picker below.
-              if (!canAssignOthers(can, task)) {
-                setDelegateNote('Only a project manager can delegate this task. You can still post an update or ask for help.');
-                return;
-              }
-              setDelegateNote(isDelegatedBy(uid)(task)
-                ? `You delegated this to ${assigneeName}. To hand it to someone else, choose them under Responsible.`
-                : 'To delegate, choose who is responsible under Responsible.');
-              const select = document.getElementById('task-assignee');
-              select?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-              select?.focus({ preventScroll: true });
-            }} />
+            <StatusPicker task={task} onError={setError} onDelegate={() => setDelegateNote(
+              // Recording an outside person needs a field the data model doesn't have yet (see categories.js).
+              'Delegating to someone outside Many Hands isn’t available yet: recording who is doing it needs a small data change that is waiting for approval. To hand the task to a Many Hands member, use Responsible.',
+            )} />
           )}
           {delegateNote && <p className="hint" role="status">{delegateNote}</p>}
           <StatusUndoBar inline taskId={task.id} />
@@ -322,6 +313,7 @@ export default function TaskPanel() {
               Created by {nameOf(task.createdBy)} · {formatWhen(task.createdAt)}
               {task.assignedBy && task.assigneeId && task.assignedBy !== task.assigneeId && ` · assigned by ${nameOf(task.assignedBy)}`}
               {task.followUpDate && ` · follow up ${formatDue(task.followUpDate)}`}
+              {delegatedToOf(task) && ` · delegated to ${delegatedToOf(task)} (outside Many Hands)`}
             </span>
           </div>
 

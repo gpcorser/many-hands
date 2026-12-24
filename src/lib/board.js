@@ -131,77 +131,113 @@ export function groupSummary(group) {
 export const projectSummary = (p) => (p.taskCount ? plural(p.taskCount, 'task') : 'No tasks');
 
 // ---- expansion ----------------------------------------------------------------------------------
-// One model for all three task screens: organizations are open unless closed, projects are closed
-// unless opened. So the starting view ("entry view") shows organization and project rows with tasks
-// hidden, and an organization that appears later starts open like the rest.
+// One model for all three task screens, with three levels: organizations, projects, tasks.
+//   Fully collapsed:  organization rows only.
+//   First level:      organization and project rows, tasks hidden.
+//   All expanded:     every organization and project open, so every task shows.
+// A view keeps the default for organizations plus the exceptions, so an organization whose data arrives
+// later (tasks load per organization) follows the level the person chose instead of popping open:
+//   orgsClosed false: organizations are open unless listed in closedOrgs.
+//   orgsClosed true:  organizations are closed unless listed in openOrgs.
+// Projects are closed unless listed in openProjects. Data updates never rewrite a view.
 
-/** @returns {{ closedOrgs: Set<string>, openProjects: Set<string> }} organizations and projects rows, tasks hidden */
-export const entryView = () => ({ closedOrgs: new Set(), openProjects: new Set() });
+const view = (orgsClosed, openProjects = new Set()) => ({ orgsClosed, closedOrgs: new Set(), openOrgs: new Set(), openProjects });
+
+/** Fully collapsed: organization rows only. Every screen starts here. */
+export const collapsedView = () => view(true);
+
+/** First level: organization and project rows, tasks hidden. */
+export const firstLevelView = () => view(false);
+
+/** The view before this release called "entry view" (organizations open, projects closed): the first level. */
+export const entryView = firstLevelView;
 
 /** Expand all: every organization and project in this board open, so every task shows. */
 export function expandedView(board) {
-  return { closedOrgs: new Set(), openProjects: new Set(board.groups.flatMap((g) => g.projects.map((p) => p.project.id))) };
-}
-
-/** Collapse all: only organization rows. */
-export function collapsedView(board) {
-  return { closedOrgs: new Set(board.groups.map((g) => g.org.id)), openProjects: new Set() };
+  return view(false, new Set(board.groups.flatMap((g) => g.projects.map((p) => p.project.id))));
 }
 
 /** Toggle one organization or project, returning a new state. */
-export function toggled(view, kind, id) {
-  const field = kind === 'org' ? 'closedOrgs' : 'openProjects';
-  const next = new Set(view[field]);
+export function toggled(current, kind, id) {
+  const field = kind !== 'org' ? 'openProjects' : current.orgsClosed ? 'openOrgs' : 'closedOrgs';
+  const next = new Set(current[field] || []);
   if (next.has(id)) next.delete(id);
   else next.add(id);
-  return { ...view, [field]: next };
+  return { ...current, [field]: next };
 }
+
+const orgOpenIn = (v, id) => (v.orgsClosed ? Boolean(v.openOrgs?.has(id)) : !v.closedOrgs?.has(id));
 
 /**
  * Is this organization or project open? While searching, every match is shown with its organization and
  * project open, except the ones closed during this search (searchClosed). The view itself is untouched,
  * so clearing the search brings it back.
  */
-export function openChecker({ view, searching = false, searchClosed = new Set() }) {
+export function openChecker({ view: v, searching = false, searchClosed = new Set() }) {
   if (searching) return (kind, id) => !searchClosed.has(`${kind}:${id}`);
-  return (kind, id) => (kind === 'org' ? !view.closedOrgs.has(id) : view.openProjects.has(id));
+  return (kind, id) => (kind === 'org' ? orgOpenIn(v, id) : v.openProjects.has(id));
 }
 
 /**
- * How open the tree on screen is, for the single Expand / Expand all / Collapse all button.
- * Only rows that can open count: an organization with projects, and a project with tasks (task rows,
- * empty projects and organizations showing a notice are leaves). A project inside a closed organization
- * counts as closed, because it isn't visible. Pass the same isOpen the tree uses, so manual triangle
- * changes, filters and search are all reflected.
- * @returns {'none'|'collapsed'|'partial'|'expanded'} 'none' = nothing can open (hide the button)
+ * How open the tree on screen is, for the single three-step button. Only rows that can open count: an
+ * organization with projects, and a project with tasks (task rows, empty projects and organizations showing
+ * a notice are leaves). A project inside a closed organization counts as closed, because it isn't visible.
+ * Pass the same isOpen the tree uses, so manual triangle changes, filters and search are all reflected.
+ *   'collapsed': no project open and not every organization open  -> Expand One Level
+ *   'partial':   every organization open, or some project open     -> Expand All
+ *   'expanded':  everything that can open is open                  -> Collapse All
+ *   'none':      nothing can open (the button is hidden)
  */
 export function treeExpansion(board, isOpen) {
   let total = 0;
   let open = 0;
+  let orgs = 0;
+  let orgsOpen = 0;
+  let projectsOpen = 0;
   for (const group of board.groups) {
     if (!group.projects.length) continue;
     total += 1;
+    orgs += 1;
     const orgOpen = isOpen('org', group.org.id);
-    if (orgOpen) open += 1;
+    if (orgOpen) { open += 1; orgsOpen += 1; }
     for (const item of group.projects) {
       if (!item.tasks.length) continue;
       total += 1;
-      if (orgOpen && isOpen('project', item.project.id)) open += 1;
+      if (orgOpen && isOpen('project', item.project.id)) { open += 1; projectsOpen += 1; }
     }
   }
   if (!total) return 'none';
-  if (!open) return 'collapsed';
-  return open === total ? 'expanded' : 'partial';
+  if (open === total) return 'expanded';
+  if (projectsOpen || orgsOpen === orgs) return 'partial';
+  return 'collapsed';
 }
 
-/** The button's label for each state; Expand and Expand all open everything, Collapse all closes everything. */
-export const EXPAND_LABEL = { collapsed: 'Expand', partial: 'Expand all', expanded: 'Collapse all' };
+/** The button shows the next action: one level, then everything, then back to fully collapsed. */
+export const EXPAND_LABEL = { collapsed: 'Expand One Level', partial: 'Expand All', expanded: 'Collapse All' };
+/** What the button does from each state: 'first' (first level), 'all' (expand all) or 'collapse'. */
+export const EXPAND_ACTION = { collapsed: 'first', partial: 'all', expanded: 'collapse' };
+
+/** The view each action leads to (outside a search). */
+export function viewFor(action, board) {
+  if (action === 'first') return firstLevelView();
+  if (action === 'all') return expandedView(board);
+  return collapsedView();
+}
 
 /** People's simpler rule: Collapse only when every group is open, otherwise Expand (null = no groups). */
 export const peopleExpansion = (groupIds, isOpen) => (!groupIds.length ? null : groupIds.every(isOpen) ? 'Collapse' : 'Expand');
 
 /** Keys for searchClosed: closing every level during a search (organizations and projects). */
 export const allClosedDuringSearch = (board) => new Set(board.groups.flatMap((g) => [`org:${g.org.id}`, ...g.projects.map((p) => `project:${p.project.id}`)]));
+/** Keys for searchClosed at the first level during a search: organizations open, projects closed. */
+export const firstLevelDuringSearch = (board) => new Set(board.groups.flatMap((g) => g.projects.map((p) => `project:${p.project.id}`)));
+
+/** The searchClosed set each action leads to during a search. */
+export function searchClosedFor(action, board) {
+  if (action === 'first') return firstLevelDuringSearch(board);
+  if (action === 'all') return new Set();
+  return allClosedDuringSearch(board);
+}
 
 /**
  * The rows on screen, in order, with their depth: what the person sees for a given open state.
@@ -224,38 +260,10 @@ export function visibleRows(board, isOpen) {
   return out;
 }
 
-// ---- remembered views, per screen and per signed-in account, on this device ----------------------
-// Today and My tasks keep their view between visits (localStorage). Each screen has its own keys, and
-// every key ends in the account's uid, so one account never reads another's.
-export const VIEW_SCOPES = ['today', 'mytasks'];
-const keysFor = (scope, uid) => [`mh-${scope}-closed-orgs:${uid}`, `mh-${scope}-open-projects:${uid}`];
-const readSet = (storage, key) => {
-  try {
-    const list = JSON.parse(storage?.getItem(key) || '[]');
-    return new Set(Array.isArray(list) ? list.filter((x) => typeof x === 'string') : []);
-  } catch {
-    return new Set();
-  }
-};
-export function loadView(scope, uid, storage = globalThis.localStorage) {
-  if (!uid) return entryView();
-  const [orgsKey, projectsKey] = keysFor(scope, uid);
-  return { closedOrgs: readSet(storage, orgsKey), openProjects: readSet(storage, projectsKey) };
-}
-export function saveView(scope, uid, view, storage = globalThis.localStorage) {
-  if (!uid) return;
-  const [orgsKey, projectsKey] = keysFor(scope, uid);
-  try {
-    storage?.setItem(orgsKey, JSON.stringify([...view.closedOrgs].sort()));
-    storage?.setItem(projectsKey, JSON.stringify([...view.openProjects].sort()));
-  } catch {
-    // Storage can be blocked; the choice still holds for this visit.
-  }
-}
-
-// Projects and People keep their view only for the current visit: entering from the navigation starts
-// fresh, while coming back from a detail page (which unmounts the screen) restores it, scroll included.
-// In memory only, keyed by screen and uid.
+// ---- remembered views: one visit per screen and per signed-in account ---------------------------------
+// Today, My tasks, Projects and People keep their view only for the current visit: entering from the
+// navigation starts fresh (fully collapsed), while coming back from a detail page restores it.
+// In memory only, keyed by screen and uid, so one account never sees another's.
 const visits = new Map();
 const visitKey = (scope, uid) => `${scope}:${uid}`;
 export const readVisit = (scope, uid) => visits.get(visitKey(scope, uid)) || null;

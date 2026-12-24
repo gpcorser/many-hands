@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_SORT, UNASSIGNED, allClosedDuringSearch, ariaSort, buildBoard, collapsedView, entryView, expandedView, groupSummary,
-  loadView, nextSort, openChecker, projectSummary, readVisit, saveView, startVisit, toggled, visibleRows, writeVisit,
+  nextSort, openChecker, projectSummary, readVisit, startVisit, toggled, visibleRows, writeVisit,
 } from '../src/lib/board.js';
 import { orgCompactName, orgFullName, shortLabelProblem } from '../src/lib/model.js';
 
@@ -129,11 +129,11 @@ test('Expand all reveals organizations, projects and tasks; Collapse all returns
   assert.equal(rows.filter((r) => r.kind === 'org').length, 4);
   assert.equal(rows.filter((r) => r.kind === 'project').length, 4);
   assert.equal(rows.filter((r) => r.kind === 'task').length, 5);
-  assert.deepEqual(shape(visibleRows(b, openChecker({ view: collapsedView(b) }))), ['org:alano', 'org:cp', 'org:personal-me', 'org:hoa']);
+  assert.deepEqual(shape(visibleRows(b, openChecker({ view: collapsedView() }))), ['org:alano', 'org:cp', 'org:personal-me', 'org:hoa']);
 });
 
 test('search opens the ancestors of matches without changing the view; clearing restores it', () => {
-  const view = collapsedView(board()); // everything closed before searching
+  const view = collapsedView(); // everything closed before searching
   const found = board({ query: 'coffee' });
   const during = visibleRows(found, openChecker({ view, searching: true }));
   assert.deepEqual(shape(during), ['org:alano', '  project:meet', '    task:t2']);
@@ -142,30 +142,24 @@ test('search opens the ancestors of matches without changing the view; clearing 
   assert.deepEqual(shape(visibleRows(found, openChecker({ view, searching: true, searchClosed }))), ['org:alano', '  project:meet']);
   assert.deepEqual([...allClosedDuringSearch(found)], ['org:alano', 'project:meet']);
   // After the search, the view is exactly what it was.
-  assert.equal(view.closedOrgs.size, 4);
-  assert.equal(view.openProjects.size, 0);
+  assert.equal(view.orgsClosed, true);
+  assert.equal(view.openOrgs.size + view.openProjects.size, 0);
   assert.equal(visibleRows(board(), openChecker({ view })).length, 4);
 });
 
-test('Today and My tasks views are remembered per screen and per account', () => {
-  const store = new Map();
-  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-  saveView('today', 'me', { closedOrgs: new Set(['hoa']), openProjects: new Set(['meet']) }, storage);
-  saveView('mytasks', 'me', { closedOrgs: new Set(), openProjects: new Set(['pool']) }, storage);
-  saveView('today', 'sam', { closedOrgs: new Set(['cp']), openProjects: new Set() }, storage);
-  const today = loadView('today', 'me', storage);
-  assert.deepEqual([...today.closedOrgs], ['hoa']);
-  assert.deepEqual([...today.openProjects], ['meet']);
-  assert.deepEqual([...loadView('mytasks', 'me', storage).openProjects], ['pool'], 'each screen keeps its own view');
-  assert.deepEqual([...loadView('today', 'sam', storage).closedOrgs], ['cp'], 'another account keeps its own choices');
-  assert.equal(loadView('today', 'sam', storage).openProjects.size, 0);
-  const fresh = loadView('today', 'lee', storage);
-  assert.equal(fresh.closedOrgs.size + fresh.openProjects.size, 0, 'a new account starts at the entry view');
-  const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
-  assert.equal(loadView('today', 'me', blocked).closedOrgs.size, 0);
-  assert.doesNotThrow(() => saveView('today', 'me', entryView(), blocked));
-  store.set('mh-today-closed-orgs:me', 'not json');
-  assert.equal(loadView('today', 'me', storage).closedOrgs.size, 0);
+test('Today and My tasks remember a visit in memory per screen and account; the navigation starts them fresh', () => {
+  writeVisit('today', 'me', { view: expandedView(board()), category: 'waiting' });
+  writeVisit('mytasks', 'me', { category: 'done' });
+  writeVisit('today', 'sam', { category: 'delegated' });
+  assert.equal(readVisit('today', 'me').category, 'waiting', 'coming back from a task restores it');
+  assert.equal(readVisit('mytasks', 'me').category, 'done', 'each screen keeps its own visit');
+  assert.equal(readVisit('today', 'sam').category, 'delegated', 'accounts are kept apart');
+  startVisit('today');
+  assert.equal(readVisit('today', 'me'), null);
+  assert.equal(readVisit('today', 'sam'), null);
+  assert.equal(readVisit('mytasks', 'me').category, 'done', 'other screens are not reset');
+  startVisit('mytasks');
+  assert.equal(readVisit('mytasks', 'me'), null);
 });
 
 test('Projects and People remember a visit in memory per account; entering from the navigation starts fresh', () => {

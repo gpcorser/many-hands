@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isDelegatedBy } from '../lib/categories.js';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../firebase.js';
 import { useActivity, useComments, useData } from '../lib/data.jsx';
@@ -188,7 +189,7 @@ function EditDetails({ task, onDone }) {
   );
 }
 
-function AssignPicker({ task }) {
+function AssignPicker({ task, selectId }) {
   const { uid, roster } = useData();
   const members = roster(task.projectId);
   const { busy, error, run } = useAction();
@@ -197,6 +198,7 @@ function AssignPicker({ task }) {
     <div className="stack-xs">
       <label className="lbl">Responsible
         <select
+          id={selectId}
           className="field select"
           value={task.assigneeId || ''}
           disabled={busy}
@@ -223,6 +225,7 @@ export default function TaskPanel() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mode, setMode] = useState(null); // 'update' | 'help' | 'edit' | 'delete'
+  const [delegateNote, setDelegateNote] = useState('');
   const { busy, error, setError, run } = useAction();
   // Back to the page underneath: the previous history entry when there is one, else Today (opened directly).
   // Unsaved edits are confirmed first.
@@ -279,7 +282,22 @@ export default function TaskPanel() {
             </div>
           )}
 
-          {editable && <StatusPicker task={task} onError={setError} />}
+          {editable && (
+            <StatusPicker task={task} uid={uid} onError={setError} onDelegate={() => {
+              // Delegated is an assignment, not a status: hand over to the Responsible picker below.
+              if (!canAssignOthers(can, task)) {
+                setDelegateNote('Only a project manager can delegate this task. You can still post an update or ask for help.');
+                return;
+              }
+              setDelegateNote(isDelegatedBy(uid)(task)
+                ? `You delegated this to ${assigneeName}. To hand it to someone else, choose them under Responsible.`
+                : 'To delegate, choose who is responsible under Responsible.');
+              const select = document.getElementById('task-assignee');
+              select?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              select?.focus({ preventScroll: true });
+            }} />
+          )}
+          {delegateNote && <p className="hint" role="status">{delegateNote}</p>}
           <StatusUndoBar inline taskId={task.id} />
           {editable && !mode && (
             <div className="action-bar" role="group" aria-label="Task actions">
@@ -307,7 +325,7 @@ export default function TaskPanel() {
             </span>
           </div>
 
-          {canAssignOthers(can, task) && <AssignPicker task={task} />}
+          {canAssignOthers(can, task) && <AssignPicker task={task} selectId="task-assignee" />}
 
           {mode === 'edit' && <EditDetails task={task} onDone={() => setMode(null)} />}
           {mode === 'delete' && (

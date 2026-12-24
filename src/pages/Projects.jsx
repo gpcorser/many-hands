@@ -6,13 +6,14 @@ import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { PROJECT_LABEL_HELP, SHORT_LABEL_HELP, SHORT_LABEL_MAX, orgFullName, personalOrgId, personalTasksProjectId, shortLabelProblem } from '../lib/model.js';
 import {
-  BOARD_COLUMNS, DEFAULT_SORT, allClosedDuringSearch, ariaSort, buildBoard, collapsedView, entryView, expandedView, nextSort,
-  openChecker, plural, readVisit, toggled, visibleRows, writeVisit,
+  BOARD_COLUMNS, DEFAULT_SORT, ariaSort, buildBoard, collapsedView, nextSort, openChecker, plural, readVisit, searchClosedFor,
+  toggled, viewFor, visibleRows, writeVisit,
 } from '../lib/board.js';
+import { DEFAULT_CATEGORY, TASK_CATEGORIES, filterByCategory, includeDoneState } from '../lib/categories.js';
 import { createOrganization } from '../services/orgs.js';
 import { createProject, ensurePersonalTasks } from '../services/projects.js';
 import { TaskLink } from '../components/cards.jsx';
-import { Due, ExpandButton, IncludeDone, OrgLine, ProjectLine, ToolCheck, TreeList, TreeTools } from '../components/TaskTree.jsx';
+import { CategoryBar, Due, IncludeDone, ListToolbar, OrgLine, ProjectLine, ToolCheck, TreeList, TreeTools } from '../components/TaskTree.jsx';
 import FlatBoard from '../components/FlatBoard.jsx';
 import { InvitePanel, invitableOrgs } from '../components/Invite.jsx';
 import { useDisplay } from '../lib/display.jsx';
@@ -218,11 +219,16 @@ function OrgNotice({ state, group, searching }) {
   return null;
 }
 
-const emptyText = (includeDone) => (includeDone ? 'No tasks' : 'No active tasks');
+// What an empty project says, for the category shown. Open keeps its earlier wording.
+const emptyText = (category, includeDone) => {
+  if (category === 'open') return includeDone ? 'No tasks' : 'No active tasks';
+  if (category === 'delegated') return includeDone ? 'No delegated tasks' : 'No open delegated tasks';
+  return `No ${TASK_CATEGORIES[category].toLowerCase()} tasks`;
+};
 
 // Desktop: one table, rows indented by level. The column headings sort the tasks inside each project.
 const TABLE_COLUMNS = BOARD_COLUMNS.filter((c) => c.level === 'task');
-function TreeTable({ board, isOpen, toggle, stateOf, searching, includeDone, sort, setSort }) {
+function TreeTable({ board, isOpen, toggle, stateOf, searching, empty, sort, setSort }) {
   const rows = visibleRows(board, isOpen);
   const body = [];
   for (const r of rows) {
@@ -245,7 +251,7 @@ function TreeTable({ board, isOpen, toggle, stateOf, searching, includeDone, sor
         </tr>,
       );
     } else if (r.kind === 'empty') {
-      body.push(<tr key={`e:${r.id}`} className="tr-task"><td colSpan={4} className="c-name tree-empty">{emptyText(includeDone)}</td></tr>);
+      body.push(<tr key={`e:${r.id}`} className="tr-task"><td colSpan={4} className="c-name tree-empty">{empty}</td></tr>);
     } else {
       const row = r.row;
       body.push(
@@ -279,9 +285,12 @@ function TreeTable({ board, isOpen, toggle, stateOf, searching, includeDone, sor
   );
 }
 
-// What a visit to Projects starts with. Entering from the navigation always starts here; coming back from
-// a project or task restores the visit (src/lib/board.js, readVisit / startVisit).
-const FRESH = () => ({ view: entryView(), includeDone: false, showArchived: false, sort: DEFAULT_SORT, scrollY: 0 });
+// What a visit to Projects starts with: fully collapsed, Open, no done tasks or archived projects. Entering
+// from the navigation always starts here; coming back from a project or task restores the visit
+// (src/lib/board.js, readVisit / startVisit).
+const FRESH = () => ({
+  view: collapsedView(), category: DEFAULT_CATEGORY, includeDone: false, showArchived: false, sort: DEFAULT_SORT, scrollY: 0,
+});
 
 export default function Projects() {
   const { uid, orgs, projects, tasks, nameOf, orgLoadState, currentOrg, can } = useData();
@@ -291,7 +300,7 @@ export default function Projects() {
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [visit, setVisit] = useState(() => ({ ...FRESH(), ...readVisit('projects', uid) }));
-  const { view, includeDone, showArchived, sort } = visit;
+  const { view, category, includeDone, showArchived, sort } = visit;
   const update = (patch) => setVisit((v) => ({ ...v, ...patch }));
   // Search keeps its own temporary open/closed state and never writes the view, so closing the search
   // brings back exactly the expansion the person had.
@@ -300,7 +309,7 @@ export default function Projects() {
   useEffect(() => { if (!searching) setSearchClosed(new Set()); }, [searching]);
 
   // Remember this visit (in memory, for this account) so Back from a project or task restores it.
-  useEffect(() => { writeVisit('projects', uid, { view, includeDone, showArchived, sort }); }, [uid, view, includeDone, showArchived, sort]);
+  useEffect(() => { writeVisit('projects', uid, { view, category, includeDone, showArchived, sort }); }, [uid, view, category, includeDone, showArchived, sort]);
   useEffect(() => {
     let frame = 0;
     const onScroll = () => {
@@ -334,10 +343,15 @@ export default function Projects() {
     return () => window.removeEventListener('mh-visit', onVisit);
   }, []);
 
-  // Include done and Include archived are independent: either can be on without the other.
+  // Include done and Include archived are independent: either can be on without the other. The category
+  // picks the tasks (src/lib/categories.js); every project is still listed, as before.
+  const withDone = includeDoneState(category, includeDone).effective;
   const board = useMemo(
-    () => buildBoard({ orgs, projects, tasks, personName: nameOf, includeDone, includeArchived: showArchived, query, sort }),
-    [orgs, projects, tasks, nameOf, includeDone, showArchived, query, sort],
+    () => buildBoard({
+      orgs, projects, tasks: filterByCategory(tasks, category, uid, { includeDone }), personName: nameOf,
+      includeDone: true, includeArchived: showArchived, query, sort,
+    }),
+    [orgs, projects, tasks, category, uid, includeDone, nameOf, showArchived, query, sort],
   );
   const mayInvite = invitableOrgs(orgs, can).length > 0;
 
@@ -361,12 +375,13 @@ export default function Projects() {
       return next;
     });
   };
-  const expandAll = () => (searching ? setSearchClosed(new Set()) : update({ view: expandedView(board) }));
-  const collapseAll = () => (searching ? setSearchClosed(allClosedDuringSearch(board)) : update({ view: collapsedView(board) }));
+  // One level, everything, or back to organization rows. During a search only the search's own state changes.
+  const onAction = (action) => (searching ? setSearchClosed(searchClosedFor(action, board)) : update({ view: viewFor(action, board) }));
   // Tight display is flat: no expansion button there.
-  const expand = tight ? null : { board, isOpen, onExpand: expandAll, onCollapse: collapseAll };
+  const expand = tight ? null : { board, isOpen, onAction };
+  const empty = emptyText(category, withDone);
 
-  const shared = { board, isOpen, toggle, stateOf: orgLoadState, searching, includeDone, sort, setSort: (next) => update({ sort: next }) };
+  const shared = { board, isOpen, toggle, stateOf: orgLoadState, searching, empty, sort, setSort: (next) => update({ sort: next }) };
   const openPanel = (name) => setPanel(panel === name ? null : name);
   const showSearch = searchOpen || searching;
   const closeSearch = () => { setQuery(''); setSearchOpen(false); };
@@ -374,7 +389,7 @@ export default function Projects() {
   const states = orgs.map((o) => orgLoadState(o.id));
   const loadingAny = states.includes('loading');
   const failedAny = states.includes('failed');
-  const resetKey = `${query}|${includeDone}|${showArchived}|${sort.key}${sort.dir}`;
+  const resetKey = `${query}|${category}|${withDone}|${showArchived}|${sort.key}${sort.dir}`;
 
   // Right under the search field: loading, error, "No results", or the result count.
   let status = null;
@@ -383,7 +398,7 @@ export default function Projects() {
     else if (!board.groups.length) {
       status = (
         <p className="search-status" role="status">
-          No results for “{query.trim()}”{!includeDone || !showArchived ? ` (${[!includeDone && 'done tasks', !showArchived && 'archived projects'].filter(Boolean).join(' and ')} not included)` : ''}.{' '}
+          No results for “{query.trim()}”{category !== 'open' ? ` in ${TASK_CATEGORIES[category]}` : ''}{!withDone || !showArchived ? ` (${[!withDone && 'done tasks', !showArchived && 'archived projects'].filter(Boolean).join(' and ')} not included)` : ''}.{' '}
           <button type="button" className="textlink" onClick={() => setQuery('')}>Clear search</button>
         </p>
       );
@@ -415,12 +430,14 @@ export default function Projects() {
         </PopMenu>
       </PageBar>
       <div className="page-body page-body-wide proj-body">
-        {/* Not searching: one toolbar with the filters and the expansion button. Searching: the filters on
-            their own line above the field, the result message right under it, then the expansion button. */}
-        <TreeTools label="Filters" expand={!showSearch ? expand : null}>
-          <IncludeDone checked={includeDone} onChange={(v) => update({ includeDone: v })} />
-          <ToolCheck label="Include archived" checked={showArchived} onChange={(v) => update({ showArchived: v })} />
-        </TreeTools>
+        {/* The sticky toolbar: categories, then the expansion button, Include done and Include archived. */}
+        <ListToolbar>
+          <CategoryBar name="projects-view" value={category} onChange={(next) => update({ category: next })} />
+          <TreeTools label="Filters" expand={expand && board.groups.length ? expand : null}>
+            <IncludeDone category={category} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
+            <ToolCheck label="Include archived" checked={showArchived} onChange={(v) => update({ showArchived: v })} />
+          </TreeTools>
+        </ListToolbar>
         {showSearch && (
           <div className="board-search" id="board-search" role="search">
             <label className="sr-only" htmlFor="board-search-field">Search organizations, projects, tasks and people</label>
@@ -429,7 +446,6 @@ export default function Projects() {
           </div>
         )}
         {status}
-        {showSearch && expand && board.groups.length > 0 && <div className="tree-tools"><ExpandButton {...expand} /></div>}
         {/* Close only if this panel is still the open one: the save can finish after another was opened. */}
         {panel === 'org' && <NewOrgForm onDone={() => setPanel((p) => (p === 'org' ? null : p))} onCancel={() => setPanel(null)} />}
         {panel === 'project' && <NewProjectForm orgs={orgs} defaultOrgId={currentOrg?.id} onCancel={() => setPanel(null)} />}
@@ -445,10 +461,10 @@ export default function Projects() {
               </p>
             ))}
             <FlatBoard board={board} label="Projects and tasks" withEmpty sort={sort} setSort={(next) => update({ sort: next })}
-              emptyText={emptyText(includeDone)} resetKey={resetKey} />
+              emptyText={empty} resetKey={resetKey} />
           </>
         ) : wide ? <TreeTable {...shared} /> : (
-          <TreeList {...shared} label="Organizations, projects and tasks" emptyText={emptyText(includeDone)}
+          <TreeList {...shared} label="Organizations, projects and tasks" emptyText={empty}
             notice={(g, state) => (state !== 'ready' || !g.projects.length ? <OrgNotice state={state} group={g} searching={searching} /> : null)} />
         )}
       </div>

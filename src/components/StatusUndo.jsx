@@ -6,6 +6,7 @@ import { db } from '../firebase.js';
 import { useData } from '../lib/data.jsx';
 import { friendlyError } from '../lib/errors.js';
 import { TASK_STATUS } from '../lib/model.js';
+import { TASK_CATEGORIES, categoryPressed, statusForCategory } from '../lib/categories.js';
 import { setStatus, undoStatusChange } from '../services/tasks.js';
 
 const StatusUndoContext = createContext(null);
@@ -89,21 +90,35 @@ export function StatusUndoBar({ inline = false, taskId }) {
 }
 
 /**
- * The status selector: four labeled buttons, the current one pressed. Buttons (not radio buttons),
- * so arrow keys and scrolling can never change a status by accident: each change is one deliberate tap.
+ * The task's category control: Open | Waiting | Delegated | Done, the same words as the lists. Buttons (not
+ * radio buttons), so arrow keys and scrolling can never change a task by accident: each change is one
+ * deliberate tap, with Undo.
+ * - Open is pressed for To do and In progress. Tapping it reopens a Waiting or Done task as To do; on a task
+ *   that is already open it changes nothing (In progress stays In progress).
+ * - Waiting and Done set those statuses.
+ * - Delegated is not a status: it is pressed when the signed-in person assigned this unfinished task to someone
+ *   else, alongside the task's status. Tapping it never writes a status; it calls onDelegate, which hands over
+ *   to the existing Responsible picker (project managers) or explains who can delegate.
  */
-export function StatusPicker({ task, disabled = false, onError }) {
+export function StatusPicker({ task, uid, disabled = false, onError, onDelegate }) {
   const { changeStatus, busy } = useStatusChange();
+  const pressed = categoryPressed(task, uid);
+  const tone = (key) => (key === 'open' ? (task.status === 'doing' ? 'doing' : 'todo') : key);
   return (
     <div className="status-picker" role="group" aria-label="Status">
       <span className="field-label" aria-hidden="true">Status</span>
       <div className="status-options">
-        {Object.entries(TASK_STATUS).map(([key, label]) => {
-          const on = task.status === key;
+        {Object.entries(TASK_CATEGORIES).map(([key, label]) => {
+          const on = pressed[key];
+          const delegate = key === 'delegated';
           return (
-            <button key={key} type="button" className={`status-option status-${key}${on ? ' is-on' : ''}`}
-              aria-pressed={on} disabled={disabled || busy}
-              onClick={() => { if (!on) changeStatus(task, key).catch((e) => { console.error(e); onError?.(friendlyError(e)); }); }}>
+            <button key={key} type="button" className={`status-option status-${tone(key)} cat-${key}${on ? ' is-on' : ''}`}
+              aria-pressed={on} disabled={disabled || (busy && !delegate)}
+              onClick={() => {
+                if (delegate) { onDelegate?.(); return; }
+                const to = statusForCategory(task, key);
+                if (to) changeStatus(task, to).catch((e) => { console.error(e); onError?.(friendlyError(e)); });
+              }}>
               {label}
             </button>
           );

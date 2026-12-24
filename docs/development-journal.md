@@ -532,3 +532,26 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
   - comments and chat messages;
   - the history entry written with every task update (claim, give back, edit, progress note, help).
 - A general fix would confirm, the same way, that the batch's new history entry or comment exists.
+
+## 2026-12-24: Consistent categories, a three-step expansion button and a sticky toolbar
+
+### What changed
+- **Categories.** Today, My tasks and Projects share one bar, Open · Waiting · Delegated · Done, and the task details use the same four words. The definitions live in `src/lib/categories.js`; My tasks' lists (`myTaskLists`) use them.
+- **Expansion.** One button, leftmost in the toolbar, cycles Expand One Level → Expand All → Collapse All. Every visit starts fully collapsed.
+- **Sticky toolbar.** The category bar and the tools row stick under the page bar on phones and at the top on desktop, and wrap on narrow screens.
+
+### Decisions on the ambiguities
+- **Delegated is not a status.** My tasks already defined it as "unfinished tasks I assigned to someone else" (`assignedBy` is me, the assignee is someone else). It stays that, on every screen. No status was added or renamed, and no task data changes.
+- **Open includes Waiting in the lists.** My tasks' Open has always listed my unfinished tasks, Waiting ones included, so Open means "unfinished" everywhere. Projects' Open with Include done off is therefore exactly the earlier Projects list. In the task details, Open is pressed only for To do and In progress, because there the Waiting button is the more specific match.
+- **Task details control.** Open, Waiting and Done write statuses through the existing Undo-able status change. Open on a Waiting or Done task writes To do; on a To do or In progress task it writes nothing, so In progress is never silently downgraded. Delegated writes nothing: for a project manager it focuses the existing Responsible picker (the assignment workflow, with its own history entry); for others it explains that only a project manager can delegate. It shows pressed alongside the status when I delegated the unfinished task.
+- **In progress can no longer be chosen** from task details. Existing In progress tasks keep that status and badge, and it can still be stored by other paths (nothing in the rules changed). Choosing it from the details would need a fifth button, which the request ruled out.
+- **Include done and Done.** On Done the checkbox shows ticked and fixed; on Waiting unticked and fixed. The person's own choice is kept and returns on Open and Delegated. So Done is never empty because the box was off, and the checkbox never contradicts the list.
+- **Expansion state model.** A view now records the default for organizations (`orgsClosed`) plus exceptions. Fully collapsed means organizations are closed unless opened, so an organization whose tasks load later starts closed too. The label rule: everything open → Collapse All; every organization open or any project open → Expand All; otherwise Expand One Level.
+- **Visits instead of saved views.** Today and My tasks used to keep their open rows in `localStorage`. Since every view must now start fully collapsed, they use the same in-memory visit as Projects and People: the navigation starts a new visit, Back from a task or project restores it, and data updates never reset it. Old `mh-today-*` / `mh-mytasks-*` keys are simply no longer read.
+- **Sticky offsets.** The window is the scrolling container. The page bar publishes its measured height (`--page-bar-h`), because it can wrap; the toolbar publishes `--list-tools-h`, so table and Tight headings stick below it and `scroll-padding-top` keeps focused rows visible.
+
+### Tests
+- `tests/categories.test.js`: the four categories over synthetic tasks; My tasks' lists agree with the shared definitions; Include done states; Today's Done with the box off; the task details' pressed states and the statuses each tap may write (Delegated never writes one).
+- `tests/ui-cleanup.test.js`: the three-step cycle, labels after manual triangle changes, late-arriving organizations, and the same steps during search.
+- `tests/board.test.js`: per-screen, per-account visits for Today and My tasks.
+- e2e: the cycle on Projects (and during search), the Done/Waiting checkbox states on My tasks and Projects, the new task details control including Delegated, and a new test that scrolls each screen at phone and desktop widths and checks the toolbar position, opacity, order and wrapping at 320px.

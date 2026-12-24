@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  EXPAND_LABEL, allClosedDuringSearch, buildBoard, collapsedView, entryView, expandedView, openChecker, peopleExpansion,
-  toggled, treeExpansion,
+  EXPAND_ACTION, EXPAND_LABEL, allClosedDuringSearch, buildBoard, collapsedView, entryView, expandedView, firstLevelView, openChecker,
+  peopleExpansion, searchClosedFor, toggled, treeExpansion, viewFor,
 } from '../src/lib/board.js';
 import { filterMembers } from '../src/lib/filter.js';
 import { peopleByOrg } from '../src/lib/people.js';
@@ -26,44 +26,72 @@ const tasks = [
 const board = (extra = {}) => buildBoard({ orgs, projects, tasks, personName: () => 'Someone', ...extra });
 const label = (b, isOpen) => EXPAND_LABEL[treeExpansion(b, isOpen)] ?? null;
 
-test('one button: Expand when fully collapsed, Expand all when partly open, Collapse all when fully open', () => {
+test('one button, three steps: Expand One Level, Expand All, Collapse All, then back', () => {
   const b = board();
-  assert.equal(label(b, openChecker({ view: collapsedView(b) })), 'Expand');
-  assert.equal(label(b, openChecker({ view: entryView() })), 'Expand all', 'organizations open, projects closed');
-  assert.equal(label(b, openChecker({ view: expandedView(b) })), 'Collapse all');
-  // Expand and Expand all lead to the fully open view; Collapse all to the fully closed one.
-  assert.equal(treeExpansion(b, openChecker({ view: expandedView(b) })), 'expanded');
-  assert.equal(treeExpansion(b, openChecker({ view: collapsedView(b) })), 'collapsed');
+  assert.equal(label(b, openChecker({ view: collapsedView() })), 'Expand One Level', 'organization rows only');
+  assert.equal(label(b, openChecker({ view: firstLevelView() })), 'Expand All', 'organizations open, projects closed');
+  assert.equal(label(b, openChecker({ view: expandedView(b) })), 'Collapse All');
+  // Each step's action leads to the next state, and the cycle returns to the start.
+  let view = collapsedView();
+  const steps = [];
+  for (let i = 0; i < 4; i += 1) {
+    const state = treeExpansion(b, openChecker({ view }));
+    steps.push(EXPAND_LABEL[state]);
+    view = viewFor(EXPAND_ACTION[state], b);
+  }
+  assert.deepEqual(steps, ['Expand One Level', 'Expand All', 'Collapse All', 'Expand One Level']);
+  assert.equal(entryView, firstLevelView, 'the old entry view is the first level');
 });
 
 test('the label follows each triangle, and leaves (task rows, empty projects, organizations without projects) never count', () => {
   const b = board();
   let view = expandedView(b);
   view = toggled(view, 'project', 'meet'); // close one project by hand
-  assert.equal(label(b, openChecker({ view })), 'Expand all');
+  assert.equal(label(b, openChecker({ view })), 'Expand All');
   view = toggled(view, 'project', 'meet'); // open it again
-  assert.equal(label(b, openChecker({ view })), 'Collapse all');
+  assert.equal(label(b, openChecker({ view })), 'Collapse All');
   // Opening or closing the empty Fundraiser project changes nothing: it has nothing to show.
-  assert.equal(label(b, openChecker({ view: toggled(view, 'project', 'fund') })), 'Collapse all');
-  // From fully closed, opening one organization makes it partial.
-  assert.equal(label(b, openChecker({ view: toggled(collapsedView(b), 'org', 'alano') })), 'Expand all');
+  assert.equal(label(b, openChecker({ view: toggled(view, 'project', 'fund') })), 'Collapse All');
+  // From fully closed, opening one of two organizations by hand: still one level to go for the other.
+  const oneOrg = toggled(collapsedView(), 'org', 'alano');
+  assert.equal(label(b, openChecker({ view: oneOrg })), 'Expand One Level');
+  // ...and opening the other one too completes the first level.
+  assert.equal(label(b, openChecker({ view: toggled(oneOrg, 'org', 'hoa') })), 'Expand All');
+  // Any project opened by hand means part of the next level is open: Expand All.
+  assert.equal(label(b, openChecker({ view: toggled(oneOrg, 'project', 'meet') })), 'Expand All');
+  // Closing every organization by hand from the first level is fully collapsed again.
+  let closing = firstLevelView();
+  for (const id of ['alano', 'hoa', 'cp']) closing = toggled(closing, 'org', id);
+  assert.equal(label(b, openChecker({ view: closing })), 'Expand One Level');
   // A project that is "open" inside a closed organization isn't visible, so it counts as closed.
   const hidden = { closedOrgs: new Set(['alano', 'hoa', 'cp']), openProjects: new Set(['meet', 'pool']) };
-  assert.equal(label(b, openChecker({ view: hidden })), 'Expand');
+  assert.equal(label(b, openChecker({ view: hidden })), 'Expand One Level');
+});
+
+test('fully collapsed stays collapsed when data arrives later; the first level keeps new organizations open', () => {
+  const later = buildBoard({ orgs: [...orgs, { id: 'late', name: 'Late Org', kind: 'org' }], projects: [...projects, { id: 'lp', orgId: 'late', name: 'Late project', status: 'active' }],
+    tasks: [...tasks, { id: 't3', projectId: 'lp', title: 'Late task', status: 'todo' }], personName: () => 'Someone' });
+  assert.equal(label(later, openChecker({ view: collapsedView() })), 'Expand One Level', 'the new organization starts closed too');
+  assert.equal(label(later, openChecker({ view: firstLevelView() })), 'Expand All', 'and open at the first level');
+  // Expand All was computed before the new project existed: it now has something left to open.
+  assert.equal(label(later, openChecker({ view: expandedView(board()) })), 'Expand All');
 });
 
 test('nothing to expand hides the button; filters and search change what counts', () => {
   assert.equal(treeExpansion(board({ query: 'nothing matches this' }), () => true), 'none');
   assert.equal(treeExpansion(buildBoard({ orgs: [orgs[2]], projects: [], tasks: [], personName: () => '' }), () => true), 'none');
-  // Search: everything with a match starts open; closing every level during the search is fully collapsed.
+  // Search: everything with a match starts open; the same three steps work on the search's own state.
   const found = board({ query: 'lifeguard' });
-  const view = collapsedView(board()); // the remembered view stays closed and untouched
-  assert.equal(label(found, openChecker({ view, searching: true })), 'Collapse all');
-  const searchClosed = allClosedDuringSearch(found);
+  const view = collapsedView(); // the remembered view stays closed and untouched
+  assert.equal(label(found, openChecker({ view, searching: true })), 'Collapse All');
+  const searchClosed = searchClosedFor('collapse', found);
   assert.deepEqual([...searchClosed], ['org:hoa', 'project:pool'], 'every level, so reopening the organization shows its project closed');
-  assert.equal(label(found, openChecker({ view, searching: true, searchClosed })), 'Expand');
-  assert.equal(label(found, openChecker({ view, searching: true, searchClosed: new Set(['project:pool']) })), 'Expand all');
-  assert.equal(view.closedOrgs.size, 3, 'search never writes the remembered view');
+  assert.deepEqual([...allClosedDuringSearch(found)], [...searchClosed]);
+  assert.equal(label(found, openChecker({ view, searching: true, searchClosed })), 'Expand One Level');
+  const first = searchClosedFor('first', found);
+  assert.equal(label(found, openChecker({ view, searching: true, searchClosed: first })), 'Expand All');
+  assert.equal(label(found, openChecker({ view, searching: true, searchClosed: searchClosedFor('all', found) })), 'Collapse All');
+  assert.equal(view.openOrgs.size + view.openProjects.size, 0, 'search never writes the remembered view');
 });
 
 test('People: Collapse only when every group is open; any closed group (or all) means Expand', () => {

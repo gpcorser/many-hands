@@ -3,6 +3,7 @@
 // Reading is organization-wide, so the personal lists below filter by assignee.
 import { todayISO } from './dates.js';
 import { PRIORITY_RANK, priorityOf } from './model.js';
+import { INCLUDE_DONE_CATEGORIES, isDelegatedBy } from './categories.js';
 
 const notDone = (t) => t.status !== 'done';
 
@@ -88,7 +89,7 @@ export function myTasks(tasks, uid, { includeDone = false } = {}) {
  */
 export function myTaskLists(tasks, uid, { includeDone = false } = {}) {
   const all = myTasks(tasks, uid, { includeDone: true });
-  const delegatedAll = tasks.filter((t) => t.assignedBy === uid && t.assigneeId && t.assigneeId !== uid);
+  const delegatedAll = tasks.filter(isDelegatedBy(uid));
   const doneLast = (a, b) => (a.status === 'done') - (b.status === 'done') || byPriorityThenDue(a, b);
   return {
     open: all.filter((t) => includeDone || t.status !== 'done'),
@@ -98,8 +99,8 @@ export function myTaskLists(tasks, uid, { includeDone = false } = {}) {
   };
 }
 
-/** Which My tasks tabs Include done applies to. */
-export const INCLUDE_DONE_TABS = ['open', 'delegated'];
+/** Which My tasks tabs Include done applies to (the same rule on every screen: src/lib/categories.js). */
+export const INCLUDE_DONE_TABS = INCLUDE_DONE_CATEGORIES;
 
 /**
  * The person view: how my work and theirs connect, using only tasks I can already read.

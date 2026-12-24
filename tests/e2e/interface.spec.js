@@ -46,13 +46,14 @@ async function addMyTask(page, title, due = '') {
   await expect(dialog).toBeHidden();
 }
 
-// The one expansion button: "Expand" (all closed), "Expand all" (partly open), "Collapse all" (all open).
+// The one three-step expansion button: "Expand One Level" (organization rows only), "Expand All" (partly
+// open), "Collapse All" (all open). Clicking until it says Collapse All opens everything.
 const expandButton = (page) => page.locator('.expand-btn');
 async function openAll(page) {
   const button = expandButton(page);
   await expect(button).toBeVisible();
-  if ((await button.textContent()).trim() !== 'Collapse all') await button.click();
-  await expect(button).toHaveText('Collapse all');
+  for (let i = 0; i < 2 && (await button.textContent()).trim() !== 'Collapse All'; i += 1) await button.click();
+  await expect(button).toHaveText('Collapse All');
 }
 
 // The toolbar keeps Include done and the expansion button on one line (when there's room for both).
@@ -119,18 +120,27 @@ test('Include done, clearing dates, and Back keep the navigation; unsaved edits 
   await expect(page.getByRole('link', { name: 'Water the beds' })).toHaveCount(1);
   await expect(page.getByText('1 to do · 1 done')).toBeVisible();
 
-  // My tasks: Include done on Open; switched off (and explained) on Waiting and Done.
+  // My tasks: Include done on Open; on Waiting shown off and on Done shown on, both fixed and explained.
   await page.goto('./#/tasks');
   const mine = page.getByRole('checkbox', { name: /Include done/ });
   await expect(page.getByText('1 open', { exact: true })).toBeVisible();
+  await page.locator('label.seg-item', { hasText: 'Done' }).click();
+  await expect(mine).toBeDisabled();
+  await expect(mine).toBeChecked(); // Done lists finished tasks even though the box was off on Open
+  await expect(page.getByText('1 done', { exact: true })).toBeVisible();
+  await page.locator('label.seg-item', { hasText: 'Open' }).click();
+  await expect(mine).not.toBeChecked(); // the person's own choice comes back
   await mine.check();
   await expect(page.getByText('1 open · 1 done')).toBeVisible();
   await page.locator('label.seg-item', { hasText: 'Waiting' }).click();
   await expect(mine).toBeDisabled();
+  await expect(mine).not.toBeChecked();
   await page.locator('label.seg-item', { hasText: 'Done' }).click();
   await expect(mine).toBeDisabled();
+  await expect(mine).toBeChecked();
   await page.locator('label.seg-item', { hasText: 'Open' }).click();
   await expect(mine).toBeEnabled();
+  await expect(mine).toBeChecked();
 
   // Clear a due date: saved as empty, still empty after a reload, and the task leaves Today. Status unchanged.
   await page.goto('./#/');
@@ -155,7 +165,7 @@ test('Include done, clearing dates, and Back keep the navigation; unsaved edits 
   await oneLine(page);
   await page.getByRole('link', { name: 'Plant bulbs' }).click();
   const reopened = page.getByRole('dialog', { name: 'Plant bulbs' });
-  await expect(reopened.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'To do', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(reopened.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Open', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await reopened.getByRole('button', { name: 'Edit details' }).click();
   await expect(reopened.getByLabel('Due date')).toHaveValue('');
 
@@ -333,4 +343,82 @@ test('large text: Mark done stays on screen and tappable on Today and My tasks; 
     }
     await page.evaluate(() => { document.body.style.zoom = ''; });
   }
+});
+
+// Today, My tasks and Projects share one sticky toolbar: Open | Waiting | Delegated | Done, then the three-step
+// expansion button, Include done (and Include archived on Projects). It stays visible while the list scrolls,
+// under the page bar on phones, opaque and above the list, and it wraps instead of scrolling sideways.
+test('the category bar and tools stay visible while scrolling on Today, My tasks and Projects, and wrap on narrow phones', async ({ page }, info) => {
+  test.setTimeout(240_000);
+  const phone = info.project.name === 'phone';
+  const id = stamp();
+  await signUp(page, { name: 'Stella Sticky', email: `stella${id}@example.com` });
+  await startOrgAndProject(page, `Sticky Club ${id}`, 'Harvest supper');
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  for (let i = 1; i <= 12; i += 1) await addMyTask(page, `Supper job ${String(i).padStart(2, '0')}`, today);
+  await page.setViewportSize({ width: phone ? 390 : 1280, height: 600 });
+
+  for (const path of ['./#/', './#/tasks', './#/projects']) {
+    await page.goto(path);
+    await page.reload(); // a new visit: fully collapsed
+    const bar = page.locator('.list-toolbar');
+    const expand = expandButton(page);
+    const includeDone = page.getByRole('checkbox', { name: /Include done/ });
+    await expect(bar.getByRole('radiogroup', { name: 'Which tasks' })).toBeVisible();
+    expect(await bar.getByRole('radio').evaluateAll((els) => els.map((e) => e.closest('label').textContent.trim())))
+      .toEqual(['Open', 'Waiting', 'Delegated', 'Done']);
+    await expect(expand).toHaveText('Expand One Level');
+    // Three steps and back.
+    await expand.click();
+    await expect(expand).toHaveText('Expand All');
+    await expand.click();
+    await expect(expand).toHaveText('Collapse All');
+    await expect(page.getByRole('link', { name: 'Supper job 12' })).toBeVisible();
+
+    // Scroll to the end of the list: the toolbar is still on screen, right under the page bar (phones) or
+    // at the top (desktop), opaque, and on top of the list rather than under it.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+    const pageBar = await page.locator('.page-bar').boundingBox();
+    const box = await bar.boundingBox();
+    expect(Math.abs(box.y - (phone ? pageBar.y + pageBar.height : 0))).toBeLessThan(2);
+    for (const control of [expand, includeDone]) {
+      const b = await control.boundingBox();
+      expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
+      expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1);
+    }
+    const topmost = await page.evaluate(() => {
+      const t = document.querySelector('.list-toolbar');
+      const r = t.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width - 4, r.top + r.height / 2);
+      return { inside: t.contains(hit), bg: getComputedStyle(t).backgroundColor };
+    });
+    expect(topmost.inside).toBe(true);
+    expect(topmost.bg).toMatch(/^rgb\(/); // opaque: no alpha channel
+    // Still usable while scrolled: collapse from down here.
+    await expand.click();
+    await expect(expand).toHaveText('Expand One Level');
+    await noSideScroll(page);
+  }
+
+  // Projects on a narrow phone: the toolbar wraps (Include archived may take the second line); nothing is cut
+  // off or scrolls sideways, and the order stays button, Include done, Include archived.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('./#/projects');
+  const filters = page.getByRole('group', { name: 'Filters' });
+  const parts = await filters.locator(':scope > *').evaluateAll((els) => els.map((e) => {
+    const r = e.getBoundingClientRect();
+    return { text: e.textContent.trim(), left: r.left, right: r.right, top: r.top };
+  }));
+  expect(parts.map((p) => p.text)).toEqual(['Expand One Level', 'Include done', 'Include archived']);
+  const vw = await page.evaluate(() => document.documentElement.clientWidth);
+  for (const p of parts) {
+    expect(p.left).toBeGreaterThanOrEqual(0);
+    expect(p.right).toBeLessThanOrEqual(vw + 0.5);
+  }
+  expect(parts[2].top).toBeGreaterThanOrEqual(parts[0].top); // never above the button: same line or the next
+  await noSideScroll(page);
 });

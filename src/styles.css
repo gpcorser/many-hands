@@ -1235,3 +1235,21 @@ html.has-page-panel { overflow: hidden; }
 /* Edit profile: photo picker. */
 .photo-picker { display: grid; justify-items: center; gap: var(--space-2); text-align: center; }
 .photo-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-2); }
+
+/* ---- Task screens: sticky category bar and tools (Today, My tasks, Projects; 2026-12-24) ---- */
+/* The window is the scrolling container on every screen. On phones the page bar sticks at the top and the
+   toolbar sticks right under it (--page-bar-h, measured, because the bar can wrap); from 900px up the page
+   bar scrolls away and the toolbar sticks at the top. --list-tools-h is the toolbar's own measured height. */
+:root { --sticky-top: var(--page-bar-h, var(--topbar-h)); }
+@media (min-width: 900px) { :root { --sticky-top: 0px; } }
+.list-toolbar { position: sticky; top: var(--sticky-top); z-index: 9; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1) 0; background: var(--bg); border-bottom: 1px solid var(--separator); }
+.list-toolbar .seg-wrap { gap: 0; }
+.list-toolbar .seg-item { min-height: var(--tap); }
+.list-toolbar .tree-tools { row-gap: 0; }
+/* Column headings and anything scrolled into view stop below the toolbar instead of under it. */
+.tree-table thead th, .flat > [role='rowgroup']:first-child { top: calc(var(--sticky-top) + var(--list-tools-h, 0px)); }
+html { scroll-padding-top: calc(var(--sticky-top) + var(--list-tools-h, 0px) + var(--space-4)); }
+@media (min-width: 900px) { .list-toolbar { padding-top: var(--space-2); } }
+/* Delegated in the task details: an assignment, pressed alongside the status; tapping it opens Responsible. */
+.status-option.cat-delegated { cursor: pointer; }
+.status-option.is-on.cat-delegated { background: var(--accent-soft); color: var(--link); }

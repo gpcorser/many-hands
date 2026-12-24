@@ -35,11 +35,11 @@ Use phone A (account A) and phone B (account B), or one phone plus a private win
 
 ## Projects tree (phone first)
 
-- [ ] Tap **Projects** in the navigation: organizations (blue) are open, showing their project rows (orange); no task rows. This happens every time, even after Expand all or Collapse all on the last visit.
+- [ ] Tap **Projects** in the navigation: organization rows only (blue), fully collapsed, and the button says **Expand One Level**. This happens every time, even after Expand All on the last visit.
 - [ ] A project's ▸ shows its tasks; an organization's ▾ hides its projects. Names open details pages. Counts match.
 - [ ] Open a task, then ‹ Back: the same rows are open and the list is at the same scroll position. Same from a project page's ‹ back arrow.
 - [ ] Tap Projects in the navigation while already on Projects: back to the starting view.
-- [ ] **Expand all**, **Collapse all** and **Include done** are visible above the tree (no menu). Include done shows finished tasks; their projects never disappear when it's off.
+- [ ] The toolbar reads, left to right: the expansion button, **Include done**, **Include archived** (no menu), under the Open · Waiting · Delegated · Done bar. Include done shows finished tasks; their projects never disappear when it's off.
 - [ ] **Include archived** shows archived projects (with "· archived"); Include done does not show them, and either works without the other.
 - [ ] There is no Sort by control. On desktop, the Task / Person / Status / Due headings still sort the tasks inside each project.
 - [ ] **Search**: matches open their organization and project; clearing the search restores what was open.
@@ -109,8 +109,9 @@ Use two organizations you own or administer, on the emulator or test accounts on
 
 ## Task status
 
-- [ ] A task panel shows **Status** with four buttons; the current one is filled and announced as pressed.
-- [ ] Tap **In progress**: the bar says "To do → In progress" with **Undo**; the history shows "Status: To do → In progress". Undo puts it back and records that too.
+- [ ] A task panel shows **Status** with Open · Waiting · Delegated · Done; Open is pressed for a To do or In progress task, and announced as pressed. An In progress task stays In progress (its badge says so) until you choose another.
+- [ ] Tap **Waiting**: the bar says "To do → Waiting" with **Undo**; the history shows "Status: To do → Waiting". Undo puts it back and records that too. Tapping **Open** on an open task changes nothing; on a Waiting or Done task it sets To do.
+- [ ] As a project manager, tap **Delegated**: the Responsible picker is focused with a short note; choose someone else and Delegated shows pressed alongside the status. No status change is recorded. As a contributor, Delegated explains that only a project manager can delegate.
 - [ ] A sets Done; B then changes the same task (any field); A's Undo says "Not undone: the task changed after your update." and changes nothing.
 - [ ] **Post update** on a To do task keeps it To do. **Need help** keeps the status; ticking "Also set status to Waiting" sets Waiting.
 - [ ] In My tasks, **Mark done** on a row: the floating bar offers Undo, above the navigation, not covering it.
@@ -123,7 +124,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 
 ## Include done, dates, navigation and Tight display (phone first)
 
-- [ ] Today and My tasks: **Include done** is off when you arrive. Turning it on adds only tasks finished today or due today, each once. On My tasks it is greyed out on Waiting and Done.
+- [ ] Today, My tasks and Projects: **Include done** is off when you arrive. On Today, turning it on adds only tasks finished today or due today, each once. On every screen it is greyed out on Waiting (unticked) and Done (ticked); **Done** lists finished tasks even when you had left the box off, and going back to Open brings your own choice back.
 - [ ] Edit a task: **Clear** next to Due date and Follow up on empties the field. Save, close and reopen: still empty. The task leaves Today and Calendar, and its status is unchanged.
 - [ ] Open a task and Edit profile: the bottom tabs are still there and work. Change a field, then tap a tab: "Discard your unsaved changes?" appears. **Cancel** keeps the text.
 - [ ] Calendar: ‹ Back returns to the screen you came from. Opened from a saved link, it goes to Today. The tabs stay visible.
@@ -147,10 +148,10 @@ Use two organizations you own or administer, on the emulator or test accounts on
 
 ## One expansion button, toolbar, Tight alignment, People without me
 
-- [ ] Projects, normal display: the button says **Expand all** on entry (organizations open, projects closed). Tap it: every project opens and it says **Collapse all**. Close one project by its triangle: **Expand all**. Collapse all: only organization rows remain and it says **Expand**.
-- [ ] Today and My tasks: the same three labels, and Include done on the same line as the button (a phone at normal text size). At the largest text size they wrap onto two lines; nothing is cut off.
+- [ ] Today, My tasks and Projects, normal display: the button says **Expand One Level** on entry (organization rows only). Tap: projects show, it says **Expand All**. Tap: every task shows, it says **Collapse All**. Tap: back to organization rows and **Expand One Level**. Close one project by its triangle: **Expand All**. Open one organization by hand from fully collapsed (with others still closed): still **Expand One Level**.
+- [ ] Scroll a long list on each of the three screens, phone and desktop: the category bar, the button and Include done stay visible under the page bar (phone) or at the top (desktop); the list scrolls under them and nothing is hidden behind them at the top. On a 320px phone the toolbar wraps (Include archived on its own line) with no sideways scrolling.
 - [ ] With nothing to open (an empty list, or Include done off and nothing due), no button.
-- [ ] Projects › Search: Include done and Include archived on one line above the field; "N organizations · … match" right under the field; the button below that. Collapse all during a search, then clear the search: the tree is as you left it before searching.
+- [ ] Projects › Search: the toolbar (button, Include done, Include archived) stays above the field; "N organizations · … match" right under the field. Collapse all during a search, then clear the search: the tree is as you left it before searching.
 - [ ] Tight display on Today, My tasks, Projects and People: each heading starts exactly above its column at 320px, 390px and desktop, in light and dark. Sorting on Projects adds ▲/▼ after the heading without moving it. Organizations stay blue, projects orange.
 - [ ] People: your own name isn't listed in any group, in either display. Counts are of the others. An organization where you're the only member doesn't appear. With nobody else anywhere: "No other members." and the **+** still opens Invite member.
 - [ ] People: **Collapse** while every group is open; close any group (button or triangle) and it says **Expand**.

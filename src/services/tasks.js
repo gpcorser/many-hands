@@ -18,8 +18,8 @@ import { newId, requireOnline, watch } from './common.js';
 
 const clip = (text = '', max = ACTIVITY_MAX) => String(text).trim().slice(0, max);
 
-function addActivity(db, batch, uid, task, type, text = '') {
-  batch.set(doc(collection(db, 'activity')), {
+function addActivity(db, batch, uid, task, type, text = '', ref = doc(collection(db, 'activity'))) {
+  const entry = {
     taskId: task.id,
     projectId: task.projectId,
     orgId: task.orgId,
@@ -27,7 +27,9 @@ function addActivity(db, batch, uid, task, type, text = '') {
     type,
     text: clip(text),
     createdAt: serverTimestamp(),
-  });
+  };
+  batch.set(ref, entry);
+  return entry;
 }
 
 /**
@@ -58,13 +60,14 @@ export async function createTask(db, uid, {
     followUpDate: followUpDate || null,
   };
   assertValidTask(task);
+  const activityId = newId(db, 'activity');
   const batch = writeBatch(db);
   batch.set(doc(db, 'tasks', id), task);
-  addActivity(db, batch, uid, { id, orgId, projectId }, 'created', task.title);
+  const entry = addActivity(db, batch, uid, { id, orgId, projectId }, 'created', task.title, doc(db, 'activity', activityId));
   try {
     await batch.commit();
   } catch (e) {
-    if (e?.code !== 'permission-denied' || !(await savedByMe(db, uid, id, { orgId, projectId }))) throw e;
+    if (e?.code !== 'permission-denied' || !(await createConfirmed(db, uid, { id, task, activityId, entry }))) throw e;
     // The write was applied, but its acknowledgement was lost and the SDK sent it again. The resend lands on
     // the task this attempt already created, so the rules (rightly) refuse it as an update that changes
     // createdAt. The batch is all-or-nothing, so the task and its history entry were saved exactly once.
@@ -72,14 +75,34 @@ export async function createTask(db, uid, {
   return id;
 }
 
-// True when the task this device just tried to create is on the server, created by this account in that
-// project. The id is a fresh random one chosen above, so only this attempt could have written it. Any
-// failure to check (offline, not readable) counts as "not saved", and the original error stands.
-async function savedByMe(db, uid, id, { orgId, projectId }) {
+// Fields compared after a refused create. createdAt/updatedAt are set by the server, so they can't be compared.
+const TASK_FIELDS = ['orgId', 'projectId', 'title', 'description', 'status', 'priority', 'assigneeId', 'assignedBy', 'createdBy', 'dueDate', 'followUpDate'];
+const ENTRY_FIELDS = ['taskId', 'projectId', 'orgId', 'actorId', 'type', 'text'];
+
+/**
+ * After a refused create: is exactly what this attempt sent already on the server? Reads both documents
+ * from the server (never the local cache, which still holds the pending write) and requires
+ *   - the task, at the fresh id chosen for this attempt, matching the attempted payload field for field,
+ *     including createdBy = this account and the intended organization and project, and
+ *   - the history entry, at its own fresh id, matching too (taskId, actor, type "created", text).
+ * Both ids are random and were never sent anywhere before this commit, and the rules only let an account
+ * create a task with createdBy = itself, so matching documents can only be this attempt's own write.
+ * Anything else, including a failed read (offline, not readable), means "not confirmed": the error stands.
+ * Exported for tests.
+ */
+export async function createConfirmed(db, uid, { id, task, activityId, entry }) {
   try {
-    const snap = await getDocFromServer(doc(db, 'tasks', id));
-    const data = snap.exists() ? snap.data() : null;
-    return Boolean(data && data.createdBy === uid && data.orgId === orgId && data.projectId === projectId);
+    const [taskSnap, entrySnap] = await Promise.all([
+      getDocFromServer(doc(db, 'tasks', id)),
+      getDocFromServer(doc(db, 'activity', activityId)),
+    ]);
+    if (!taskSnap.exists() || !entrySnap.exists()) return false;
+    const saved = taskSnap.data();
+    const savedEntry = entrySnap.data();
+    return task.createdBy === uid
+      && TASK_FIELDS.every((f) => (saved[f] ?? null) === (task[f] ?? null))
+      && ENTRY_FIELDS.every((f) => savedEntry[f] === entry[f])
+      && savedEntry.taskId === id && savedEntry.actorId === uid && savedEntry.type === 'created';
   } catch {
     return false;
   }

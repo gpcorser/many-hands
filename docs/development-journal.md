@@ -507,16 +507,25 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
 - Reproduced in the emulator by dropping the connection mid-commit: 81 of 150 `createTask` calls reported `permission-denied`, and every one of those tasks was saved. Long concurrent runs on a real network make lost acknowledgements more likely.
 
 ### Change
-- `createTask`: when the commit is refused, it reads the task it just tried to create from the server.
-  - If the task exists, created by this account in that project, it returns the id as a success. The id is fresh and random, so only this attempt could have written it.
-  - Otherwise, including when the check itself fails, the original error stands.
+- `createTask` now chooses both ids before writing: the task's and its "created" history entry's.
+- When the commit is refused, `createConfirmed()` reads both documents from the server (not the local cache).
+  - It reports success only if the task matches the attempted payload field for field: creator (this account), organization, project, title, description, status, priority, assignee, assigned-by and dates.
+  - The history entry must match too: same task, this account, type "created", same text.
+- Both ids are random and unsent before the commit, and the rules only let an account create a task as itself. So matching documents can only be this attempt's own write.
+- Anything else, including a failed read, leaves the original error.
 - The read is one the rules already allow. No rules, schema or data change.
 
 ### Tests
 - `tests/task-create.rules.test.js`:
   - an identical batch resent is refused although the task was saved, with no duplicate;
   - 60 creates with the connection dropped mid-commit: no saved task is reported as failed, every returned id is the saved task, there are no duplicates, and there is one history entry per task (this failed before the fix);
-  - a real refusal is still reported as `permission-denied`.
+  - a real refusal is still reported as `permission-denied`;
+  - the recovery check confirms only an exact match: not a different title, date, assignee, creator or project, a missing or mismatched history entry, or documents this account can't read.
+- **How the connection-drop test works:**
+  - The real SDK runs against the emulator, with nothing stubbed.
+  - `disableNetwork()` at a random moment closes the SDK's connection while the commit is in flight, and `enableNetwork()` reconnects. The SDK then resends un-acknowledged writes by itself.
+  - The fault is injected (a deliberate disconnect); the resend is the SDK's real behaviour.
+  - The test counts the SDK's own reports of refused resends and fails if there were none. With recovery disabled, it fails.
 
 ### Not fixed here (same exposure)
 - Other writes that create a document with a device-chosen id can also be reported as failed after being saved:

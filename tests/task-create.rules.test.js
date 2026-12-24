@@ -258,9 +258,19 @@ test('a resent create (lost acknowledgement) is refused by the rules although th
   assert.equal(await count('activity', 'cs-233'), 1);
 });
 
+// How this works: the real Firestore SDK talks to the emulator. Nothing is stubbed. disableNetwork() closes
+// the SDK's connection at a random moment while the commit is in flight; enableNetwork() reconnects, and the
+// SDK itself resends every write it hasn't heard back about (its normal behaviour after a dropped stream).
+// When the drop happened after the emulator had applied the write, the resend is refused by the rules. The
+// test counts the SDK's own reports of those refusals, so it fails if the scenario never occurred.
 test('createTask never reports a saved task as failed when the connection drops mid-commit', async () => {
   const db = asUser('radar');
   const outcomes = [];
+  let refusedResends = 0;
+  const original = { warn: console.warn, error: console.error, log: console.log };
+  const spy = (fn) => (...args) => { if (args.some((a) => String(a).includes('PERMISSION_DENIED'))) refusedResends += 1; else fn(...args); };
+  console.warn = spy(original.warn); console.error = spy(original.error); console.log = spy(original.log);
+  try {
   for (let i = 0; i < 60; i += 1) {
     const title = `CS-233 week ${i} prep`;
     const pending = tasks.createTask(db, 'radar', { ...weekly('cs-233', 1), title }).then((id) => ({ id }), (e) => ({ code: e.code }));
@@ -270,6 +280,8 @@ test('createTask never reports a saved task as failed when the connection drops 
     await enableNetwork(db);
     outcomes.push({ title, ...(await pending) });
   }
+  } finally { Object.assign(console, original); }
+  assert.ok(refusedResends > 0, 'the dropped connections caused resends that the rules refused');
   let saved = [];
   await env.withSecurityRulesDisabled(async (ctx) => {
     saved = (await getDocs(query(collection(ctx.firestore(), 'tasks'), where('projectId', '==', 'cs-233')))).docs.map((d) => ({ id: d.id, title: d.data().title }));
@@ -295,3 +307,48 @@ function rawCreateWithIds(db, id, task) {
   batch.set(doc(db, 'activity', `${id}-created`), { taskId: id, projectId: task.projectId, orgId: task.orgId, actorId: 'radar', type: 'created', text: 'x', createdAt: serverTimestamp() });
   return batch.commit();
 }
+
+// ---- The recovery check itself: success is reported only for this attempt's own, matching write ----
+const attempted = () => {
+  const task = { ...stored(weekly('cs-233', 8)), assignedBy: 'radar', createdBy: 'radar' };
+  return { id: 'conf-task', activityId: 'conf-entry', task,
+    entry: { taskId: 'conf-task', projectId: 'cs-233', orgId: 'uni', actorId: 'radar', type: 'created', text: task.title } };
+};
+async function seedSaved(a, { taskPatch = {}, entryPatch = {}, entry = true } = {}) {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, 'tasks', a.id), { ...a.task, createdAt: when, updatedAt: when, ...taskPatch });
+    if (entry) await setDoc(doc(d, 'activity', a.activityId), { ...a.entry, createdAt: when, ...entryPatch });
+  });
+}
+
+test('recovery confirms a create only when the task and its history entry match the attempt exactly', async () => {
+  const a = attempted();
+  assert.equal(await tasks.createConfirmed(asUser('radar'), 'radar', a), false, 'nothing saved: not confirmed');
+  await seedSaved(a);
+  assert.equal(await tasks.createConfirmed(asUser('radar'), 'radar', a), true);
+});
+
+for (const [what, opts] of [
+  ['a different title', { taskPatch: { title: 'Something else' } }],
+  ['a different due date', { taskPatch: { dueDate: '2027-04-01' } }],
+  ['a different assignee', { taskPatch: { assigneeId: null, assignedBy: null } }],
+  ['another creator', { taskPatch: { createdBy: 'george' } }],
+  ['another project', { taskPatch: { projectId: 'cs-403' } }],
+  ['no history entry', { entry: false }],
+  ['a history entry for another task', { entryPatch: { taskId: 'other' } }],
+  ['a history entry by someone else', { entryPatch: { actorId: 'george' } }],
+  ['a history entry of another type', { entryPatch: { type: 'edited' } }],
+]) {
+  test(`recovery does not confirm when the saved data has ${what}`, async () => {
+    const a = attempted();
+    await seedSaved(a, opts);
+    assert.equal(await tasks.createConfirmed(asUser('radar'), 'radar', a), false);
+  });
+}
+
+test('recovery does not confirm when the documents cannot be read by this account (the error stands)', async () => {
+  const a = attempted();
+  await seedSaved(a);
+  assert.equal(await tasks.createConfirmed(asUser('stranger'), 'radar', a), false);
+});

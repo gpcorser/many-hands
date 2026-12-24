@@ -451,3 +451,40 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
 
 ### Not verified
 - Alignment after "Show more" (more than 150 rows) was not exercised with real data. The added rows are in the same grid, so they use the same columns.
+
+## 2026-12-23: Task input checks and clearer error reporting (diagnostics; cause of Radar's failures unconfirmed)
+
+### Why
+- An agent account (an organization admin and project manager) creating 84 weekly tasks got "You don't have permission to do that" on one week in each of four projects; the other 58 tasks were saved. The failing payloads weren't available, so the cause is **not confirmed**.
+- In the emulator, 84 creates succeed sequentially, six projects at once, and all at once (`tests/task-create.rules.test.js`). Each failing project stopped at its first error, which fits something about that week's input or that project's state, not volume or timing.
+- Firestore reports a refused write as `permission-denied` even when the reason is the content: a title over 120 characters, a description over 2000, a date not written YYYY-MM-DD, or an unknown priority or status. The app turned every such case into the permission message, so bad input looked like missing access. A quota error showed "Something went wrong".
+
+### Changes
+- `src/lib/taskInput.js` mirrors `validTask()` in the rules and adds no rule of its own. It never refuses what the rules allow, and it leaves access entirely to the rules.
+  - `createTask` checks the task as it will be stored.
+  - `editTask` checks the saved task with the patch applied, as the rules do. Fields it isn't given stay with the rules.
+  - Bad content fails with `app/invalid-task` before anything is written, listing every problem (for example "Title is 143 characters; the limit is 120."). A bad value saved earlier is named as such.
+  - Messages name the field and what it accepts (for example "Due date must be empty or a date written YYYY-MM-DD."), never the rejected value. Free text put into a date, priority or status field is therefore not repeated on screen, in the error object or in the console. Titles and descriptions are reported by length only.
+- `src/lib/errors.js`:
+  - own messages for `resource-exhausted` (usage limit), `unauthenticated`, `deadline-exceeded` and `aborted`;
+  - `errorKind()` labels an error as permission, invalid, quota, auth, network, conflict or other;
+  - `describeError()` returns `{ kind, code, message, detail, problems }` for logs and agents;
+  - failed actions log their kind and code. Logs stay in the browser console; the app has no error-reporting service. (The app does talk to Firebase Auth and Firestore, and the optional assistant sends the chat messages typed into it; neither receives these logs.)
+- No Firestore rules, schema or data change.
+
+### Tests
+- `npm test`: `tests/task-input.test.js` covers:
+  - the limits and their messages, with every problem listed;
+  - edits checked against the saved task, and against the ids alone;
+  - error kinds and messages.
+- `npm run test:rules`: `tests/task-create.rules.test.js` covers:
+  - sequential and concurrent bulk creation;
+  - each content problem: `app/invalid-task` from the service, and still `permission-denied` from the rules for a client that skips the service;
+  - the assignee leaving, or the project moving, mid-run;
+  - 15 create and 8 partial-edit cases where the validator's verdict must equal the rules' verdict;
+  - an older task with a bad saved field;
+  - access refusals that are still `permission-denied`.
+
+### Not verified
+- How Radar sends its requests. Its client isn't in this repository or on this machine. These changes help only if it calls `src/services/tasks.js` (directly, or through the web app). A client writing to Firestore directly still sees only `permission-denied` from the rules.
+- What was in the four failed weeks.

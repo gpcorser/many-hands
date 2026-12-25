@@ -57,15 +57,13 @@ export const Icons = {
   offline: (p) => (<svg width="16" height="16" strokeWidth="2" {...svgProps} {...p}><path d="M3 3l18 18" /><path d="M8.5 16.5a5 5 0 0 1 7 0" /><path d="M5 12.5a10 10 0 0 1 5-2.7" /><path d="M19 12.5a10 10 0 0 0-3-2" /><circle cx="12" cy="20" r="0.5" /></svg>),
 };
 
+// The app icon (docs/brand/many-hands-icon.png, resized into public/icons). Decorative: the name is beside it.
+const LOGO_SRC = `${import.meta.env.BASE_URL}icons/icon-192.png`;
+
 export function Logo({ size = 26 }) {
   return (
     <span className="logo" style={{ width: size, height: size, borderRadius: size / 3.2 }} aria-hidden="true">
-      <svg width={size * 0.6} height={size * 0.6} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M7 11V6.5a1.5 1.5 0 0 1 3 0V10" />
-        <path d="M10 10V5a1.5 1.5 0 0 1 3 0v5" />
-        <path d="M13 10V6a1.5 1.5 0 0 1 3 0v7" />
-        <path d="M7 11a1.5 1.5 0 0 0-3 0v2a8 8 0 0 0 8 8h1a5 5 0 0 0 5-5v-3" />
-      </svg>
+      <img src={LOGO_SRC} alt="" width={size} height={size} />
     </span>
   );
 }

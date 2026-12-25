@@ -43,7 +43,8 @@ button:disabled { cursor: default; opacity: 0.6; }
 .row-baseline { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
 .row-gap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-6); }
 
-.logo { display: inline-flex; align-items: center; justify-content: center; background: var(--logo-bg); color: var(--logo-mark); flex-shrink: 0; }
+.logo { display: inline-flex; align-items: center; justify-content: center; background: var(--logo-bg); color: var(--logo-mark); flex-shrink: 0; overflow: hidden; }
+.logo img { display: block; width: 100%; height: 100%; }
 .avatar { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 50%; font-weight: 600; letter-spacing: 0; line-height: 1; }
 .avatar-tone-0 { background: var(--avatar-0-bg); color: var(--avatar-0-fg); }
 .avatar-tone-1 { background: var(--avatar-1-bg); color: var(--avatar-1-fg); }

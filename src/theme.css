@@ -103,7 +103,7 @@
   --accent-soft: rgba(31, 94, 78, 0.1);
   --accent-ring: rgba(31, 94, 78, 0.18);
   --pill-glow: rgba(255, 255, 255, 0.12);
-  --logo-bg: #1f5e4e;
+  --logo-bg: #015440; /* the icon's green, shown while the image loads */
   --logo-mark: #f2c46b;
   --ring-track: #3a3a3c;
   --ring-fill: #7fd8b8;

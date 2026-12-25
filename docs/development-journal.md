@@ -614,3 +614,15 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
 - Rules (`tests/delegation.rules.test.js`, emulator): who may delegate; length, blank and status coupling enforced even with the app bypassed; history and Undo; Waiting/To Do clear; Done keeps; claim and assign don't delegate; give back and unassign clear; reassigning keeps the delegation; legacy In progress editable; members read the name, outsiders can't read the task. `tests/status.rules.test.js`: the app refuses to write In progress.
 - e2e: the delegation flow in task details (Cancel, Save, note, history, Undo bar, edit, Waiting clears, Done keeps); the Delegated list on My tasks; the project page menu with Include done keeping the Done label.
 
+
+## 2026-12-25: approved app icon
+
+- The approved icon (a yellow outline hand on dark green) is kept at full size in `docs/brand/many-hands-icon.png`, 1254×1254. Every app icon is made from it:
+  - favicons: 32 and 48px;
+  - Apple touch icon: 180px;
+  - PWA icons: 192 and 512px, and the 512px maskable icon. The hand sits well inside the maskable safe zone (the central 80% circle).
+- **Resizing:** I used Chrome's canvas, halving the size at each step.
+- **Grain removal:** the source has fine grain in its flat colours. After resizing, pixels very close to the flat green (#015440) or the flat yellow (#F8CE70) are set to exactly that colour, and anti-aliased edges are kept. This took the 512px icon from 243 KB to 25 KB with no visible change.
+- **In the app:** the sidebar and sign-in mark (`Logo` in `src/components/ui.jsx`) shows the same 192px image in its rounded square; it used to be a drawn SVG hand. `--logo-bg` is the icon's green, so the square looks the same while the image loads.
+- **Unchanged:** `favicon.svg` (the old drawn hand) is removed. The browser theme colour (#1F5E4E) and the manifest colours are unchanged.
+- **Installed copies:** home-screen icons on installed copies update when the operating system next refreshes the web app's manifest. That can take a while, or need a reinstall, depending on the platform.

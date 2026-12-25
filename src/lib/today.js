@@ -3,6 +3,7 @@
 // Reading is organization-wide, so the personal lists below filter by assignee.
 import { todayISO } from './dates.js';
 import { PRIORITY_RANK, priorityOf } from './model.js';
+import { INCLUDE_DONE_CATEGORIES, categoryOf, inCategory } from './categories.js';
 
 const notDone = (t) => t.status !== 'done';
 
@@ -81,25 +82,24 @@ export function myTasks(tasks, uid, { includeDone = false } = {}) {
 }
 
 /**
- * The four My tasks tabs. Open: my unfinished tasks. Waiting: tasks with status Waiting that I hold or
- * follow up on. Delegated: unfinished tasks I assigned to someone else. Done: my finished tasks, newest first.
- * includeDone adds finished tasks to Open (mine) and Delegated (assigned by me to someone else), after
- * the unfinished ones. Waiting and Done never change.
+ * The four My tasks tabs, using the shared categories (src/lib/categories.js), each task in one tab.
+ * To Do: my tasks that are To do or In progress. Waiting: plain Waiting tasks I hold or follow up on.
+ * Delegated: tasks I hold or follow up on that are delegated to someone outside Many Hands. Done: my
+ * finished tasks, newest first. includeDone adds my finished tasks to To Do, after the unfinished ones.
  */
 export function myTaskLists(tasks, uid, { includeDone = false } = {}) {
   const all = myTasks(tasks, uid, { includeDone: true });
-  const delegatedAll = tasks.filter((t) => t.assignedBy === uid && t.assigneeId && t.assigneeId !== uid);
-  const doneLast = (a, b) => (a.status === 'done') - (b.status === 'done') || byPriorityThenDue(a, b);
+  const followed = tasks.filter(isFollowUpFor(uid));
   return {
-    open: all.filter((t) => includeDone || t.status !== 'done'),
-    waiting: tasks.filter((t) => t.status === 'waiting' && isFollowUpFor(uid)(t)).sort(byPriorityThenDue),
-    delegated: delegatedAll.filter((t) => includeDone || t.status !== 'done').sort(doneLast),
+    todo: all.filter((t) => inCategory(t, 'todo', { includeDone })),
+    waiting: followed.filter((t) => categoryOf(t) === 'waiting').sort(byPriorityThenDue),
+    delegated: followed.filter((t) => categoryOf(t) === 'delegated').sort(byPriorityThenDue),
     done: all.filter((t) => t.status === 'done').reverse(),
   };
 }
 
-/** Which My tasks tabs Include done applies to. */
-export const INCLUDE_DONE_TABS = ['open', 'delegated'];
+/** Which My tasks tabs Include done applies to (the same rule on every screen: src/lib/categories.js). */
+export const INCLUDE_DONE_TABS = INCLUDE_DONE_CATEGORIES;
 
 /**
  * The person view: how my work and theirs connect, using only tasks I can already read.

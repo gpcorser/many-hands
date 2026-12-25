@@ -2,9 +2,17 @@
 // services, the migration script, the tests and future agents all share the same definitions.
 // The Firestore rules (firestore.rules) are the enforcement; these mirror them.
 
-// Stored keys stay short and stable. 'doing' predates this version, so it keeps its key and gets a plainer label.
-export const TASK_STATUS = { todo: 'To do', doing: 'In progress', waiting: 'Waiting', done: 'Done' };
+// The statuses anyone can choose. Delegated is not a status: it is Waiting plus `delegatedTo`, the name of the
+// person outside Many Hands who is doing the task (src/lib/categories.js).
+export const TASK_STATUS = { todo: 'To Do', waiting: 'Waiting', done: 'Done' };
 export const TASK_STATUS_KEYS = Object.keys(TASK_STATUS);
+// What a stored task may hold (mirrors validTask() in firestore.rules). 'doing' (In progress) is a legacy value:
+// no screen or tool offers it any more, and a task that still has it is shown as To Do.
+export const STORED_TASK_STATUSES = ['todo', 'doing', 'waiting', 'done'];
+/** The label for a stored status: legacy In progress reads as To Do. */
+export const taskStatusLabel = (status) => TASK_STATUS[status] || (status === 'doing' ? TASK_STATUS.todo : '');
+// The outside person's name for a delegated task: 1-80 characters, not blank. Mirrors validDelegation() in the rules.
+export const DELEGATED_TO_MAX = 80;
 export const PRIORITY = { high: 'High', normal: 'Normal', low: 'Low' };
 export const PRIORITY_RANK = { high: 0, normal: 1, low: 2 };
 

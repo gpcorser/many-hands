@@ -532,3 +532,85 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
   - comments and chat messages;
   - the history entry written with every task update (claim, give back, edit, progress note, help).
 - A general fix would confirm, the same way, that the batch's new history entry or comment exists.
+
+## 2026-12-24: Consistent categories, a three-step expansion button and a sticky toolbar
+
+### What changed
+- **Categories.** Today, My tasks and Projects share one bar, Open · Waiting · Delegated · Done, and the task details use the same four words. The definitions live in `src/lib/categories.js`; My tasks' lists (`myTaskLists`) use them.
+- **Expansion.** One button, leftmost in the toolbar, cycles Expand One Level → Expand All → Collapse All. Every visit starts fully collapsed.
+- **Sticky toolbar.** The category bar and the tools row stick under the page bar on phones and at the top on desktop, and wrap on narrow screens.
+
+### Decisions on the ambiguities
+- **Delegated is not a status.** My tasks already defined it as "unfinished tasks I assigned to someone else" (`assignedBy` is me, the assignee is someone else). It stays that, on every screen. No status was added or renamed, and no task data changes.
+- **Open includes Waiting in the lists.** My tasks' Open has always listed my unfinished tasks, Waiting ones included, so Open means "unfinished" everywhere. Projects' Open with Include done off is therefore exactly the earlier Projects list. In the task details, Open is pressed only for To do and In progress, because there the Waiting button is the more specific match.
+- **Task details control.** Open, Waiting and Done write statuses through the existing Undo-able status change. Open on a Waiting or Done task writes To do; on a To do or In progress task it writes nothing, so In progress is never silently downgraded. Delegated writes nothing: for a project manager it focuses the existing Responsible picker (the assignment workflow, with its own history entry); for others it explains that only a project manager can delegate. It shows pressed alongside the status when I delegated the unfinished task.
+- **In progress can no longer be chosen** from task details. Existing In progress tasks keep that status and badge, and it can still be stored by other paths (nothing in the rules changed). Choosing it from the details would need a fifth button, which the request ruled out.
+- **Include done and Done.** On Done the checkbox shows ticked and fixed; on Waiting unticked and fixed. The person's own choice is kept and returns on Open and Delegated. So Done is never empty because the box was off, and the checkbox never contradicts the list.
+- **Expansion state model.** A view now records the default for organizations (`orgsClosed`) plus exceptions. Fully collapsed means organizations are closed unless opened, so an organization whose tasks load later starts closed too. The label rule: everything open → Collapse All; every organization open or any project open → Expand All; otherwise Expand One Level.
+- **Visits instead of saved views.** Today and My tasks used to keep their open rows in `localStorage`. Since every view must now start fully collapsed, they use the same in-memory visit as Projects and People: the navigation starts a new visit, Back from a task or project restores it, and data updates never reset it. Old `mh-today-*` / `mh-mytasks-*` keys are simply no longer read.
+- **Sticky offsets.** The window is the scrolling container. The page bar publishes its measured height (`--page-bar-h`), because it can wrap; the toolbar publishes `--list-tools-h`, so table and Tight headings stick below it and `scroll-padding-top` keeps focused rows visible.
+
+### Tests
+- `tests/categories.test.js`: the four categories over synthetic tasks; My tasks' lists agree with the shared definitions; Include done states; Today's Done with the box off; the task details' pressed states and the statuses each tap may write (Delegated never writes one).
+- `tests/ui-cleanup.test.js`: the three-step cycle, labels after manual triangle changes, late-arriving organizations, and the same steps during search.
+- `tests/board.test.js`: per-screen, per-account visits for Today and My tasks.
+- e2e: the cycle on Projects (and during search), the Done/Waiting checkbox states on My tasks and Projects, the new task details control including Delegated, and a new test that scrolls each screen at phone and desktop widths and checks the toolbar position, opacity, order and wrapping at 320px.
+
+## 2026-12-24 (revised): To Do · Waiting · Delegated · Done, and a proposal for outside delegation
+
+### The revised meanings
+- **To Do**: not started. **Waiting**: started, but progress depends on something else (mail, an appointment). **Delegated**: someone outside Many Hands is doing it, a special case of waiting. **Done**: complete.
+- The categories are distinct (`categoryOf()` puts every task in exactly one). Waiting and Delegated tasks are no longer listed under To Do.
+- Assignment to a Many Hands member, or someone taking a task, is not delegation. The earlier "assigned by me to someone else" meaning of Delegated is gone everywhere, including My tasks.
+- Include done now applies only to To Do. It is fixed off on Waiting and Delegated and fixed on for Done.
+- The task details menu has no heading and no In progress option.
+
+### In progress
+- `doing` is still a valid stored status: the rules allow it and the assistant's set-status tool can still write it. Tasks with it are unfinished and not waiting, so they are listed under **To Do**, keep their "In progress" badge, and show To Do pressed in task details.
+- Tapping To Do on one writes nothing. Only an explicit Waiting or Done changes it. Nothing is migrated.
+- I could not count production In progress tasks: this session has no read access to production. The emulator seed has some.
+- Open choices for later: leave them as they are; run a reviewed one-time change from In progress to To do (with a backup, only on approval); or stop the assistant offering In progress.
+
+### Outside delegation needs a schema and rules change (proposal, not implemented)
+- **What exists:** `validTask()` in `firestore.rules` allows only a fixed list of task fields (`hasOnly`) and the statuses `todo`, `doing`, `waiting`, `done`. There is nowhere to record an outside person, so the app can't store a delegation today.
+- **For now:** the app reads `delegatedTo` (absent on every task, so Delegated lists are empty) and the Delegated button explains that the change is pending.
+- **Minimal proposal:**
+  - One optional task field, `delegatedTo`: null, or text of 1 to 80 characters (the outside person's or business's name, as typed). No contact details.
+  - No new status. Delegated = status `waiting` + `delegatedTo`. Versions of the app without this change show such tasks as Waiting, which is still correct.
+  - Rules:
+    - add `delegatedTo` to `validTask()`'s allowed fields;
+    - validate it: absent, null, or text of 1 to 80 characters, and non-null only when the status is `waiting` or `done`;
+    - add it to `contentFields()` and to the assignee's allowed-change list, so exactly the people who can already change a task's status (project managers, the assignee, the creator of an unassigned task) can set or clear it.
+    - Nothing else changes: assignee, identity, moves and reading are untouched.
+  - App:
+    - Delegated asks "Who is doing it?" and writes status Waiting + the name, with a history entry ("Delegated to … (outside Many Hands)") and Undo.
+    - To Do or Waiting clears the name. Done keeps it as a record.
+    - Task details show "Delegated to …".
+    - `src/lib/taskInput.js` mirrors the new check.
+  - The Many Hands assignee stays responsible for following up with the outside person.
+  - **Privacy:** the name is visible to everyone in the organization, like the description.
+  - **Release order:** deploy the rules first (existing tasks remain valid), then the app. Rules deploy manually (docs/deploying-rules.md).
+  - **Tests:** rules tests for who may set and clear it, length, and status coupling; unit and UI tests for the menu.
+
+## 2026-12-24 (round 3): outside delegation implemented, In progress removed
+
+### Decisions
+- Delegated is implemented with the optional `delegatedTo` field, as proposed above. The rules change is minimal: the field is allowed, validated (1–80 characters, not blank, only on `waiting` or `done`), and editable by exactly the people who can already change the status.
+- The menu **To Do · Waiting · Delegated · Done** is used, with no heading, on Today, My tasks, Projects, the project page (replacing its To do / In progress / Waiting groups and Show done) and task details.
+- In progress is gone as a choice everywhere, including the assistant's prompt and tool list. Legacy `doing` remains valid in the rules so old records stay editable, and is displayed as To Do with no badge, warning, review group or migration.
+
+### How delegation works
+- Delegated in task details opens "Who is doing it?" (maximum 80 characters; a hint says everyone in the organization can see the name).
+- Saving writes status `waiting` + `delegatedTo` in one transaction with a `status` history entry: "Status: To Do → Delegated to Ace Plumbing (outside Many Hands)". Undo restores the previous status and name, under the same "nobody changed it since" check as before.
+- The details show "Delegated to … (outside Many Hands). Sam is responsible for following up." The assignee is never changed by delegating.
+- To Do and Waiting clear the name. Done keeps it ("Was delegated to …"). Giving a task back, or a manager unassigning it, clears it, because those return the task to To Do. Need help with Waiting also clears a name left on a Done task.
+- Taking or assigning a task never sets `delegatedTo`.
+
+### Deployment order
+**Firestore rules before the app.** Under the old rules the new app can't save Delegated (refused, nothing written). Under the new rules an old cached app keeps working, except that it can't move a delegated task to To Do or give it back (refused, nothing written). Details and rollback: docs/deploying-rules.md, "Release: task categories and outside delegation". The assistant worker's tool list should be redeployed by its owner; the app refuses In progress either way.
+
+### Tests
+- Unit: categories (`patchForCategory`, labels, no In progress), status history wording, `delegatedTo` input checks, board labels for legacy In progress.
+- Rules (`tests/delegation.rules.test.js`, emulator): who may delegate; length, blank and status coupling enforced even with the app bypassed; history and Undo; Waiting/To Do clear; Done keeps; claim and assign don't delegate; give back and unassign clear; reassigning keeps the delegation; legacy In progress editable; members read the name, outsiders can't read the task. `tests/status.rules.test.js`: the app refuses to write In progress.
+- e2e: the delegation flow in task details (Cancel, Save, note, history, Undo bar, edit, Waiting clears, Done keeps); the Delegated list on My tasks; the project page menu with Include done keeping the Done label.
+

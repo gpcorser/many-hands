@@ -3,14 +3,14 @@
 // rules as permission-denied ("You don't have permission to do that."). The rules stay the authority:
 // these checks never allow anything the rules refuse, and they refuse nothing the rules allow.
 // Access (who may create, edit or assign) is left entirely to the rules.
-import { TASK_STATUS, TEXT_MAX, TITLE_MAX } from './model.js';
+import { DELEGATED_TO_MAX, STORED_TASK_STATUSES, TEXT_MAX, TITLE_MAX } from './model.js';
 
 const PRIORITIES = ['low', 'normal', 'high'];
 const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/; // the same shape the rules check (isDay); the calendar date itself isn't checked there
 const DATE_LABEL = { dueDate: 'Due date', followUpDate: 'Follow-up date' };
 const count = (n) => n.toLocaleString('en-US');
 
-const FIELDS = ['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'assigneeId'];
+const FIELDS = ['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'assigneeId', 'delegatedTo'];
 
 /**
  * Problems with the task content as it will be stored: [{ field, message }], empty when it's fine.
@@ -26,13 +26,23 @@ export function taskProblems(task, { only = FIELDS } = {}) {
   else if (description.length > TEXT_MAX) add('description', `Description is ${count(description.length)} characters; the limit is ${count(TEXT_MAX)}.`);
   // Messages name the field and what it accepts, never the rejected value, so nothing a client typed
   // into the wrong field is repeated on screen or in logs.
-  if (!Object.hasOwn(TASK_STATUS, status ?? '')) add('status', `Status must be one of ${Object.keys(TASK_STATUS).join(', ')}.`);
+  if (!STORED_TASK_STATUSES.includes(status)) add('status', `Status must be one of ${STORED_TASK_STATUSES.join(', ')}.`);
   if (!PRIORITIES.includes(priority)) add('priority', 'Priority must be low, normal or high.');
   for (const field of ['dueDate', 'followUpDate']) {
     const v = task[field];
     if (v != null && !(typeof v === 'string' && DAY.test(v))) add(field, `${DATE_LABEL[field]} must be empty or a date written YYYY-MM-DD.`);
   }
   if (assigneeId != null && typeof assigneeId !== 'string') add('assigneeId', 'Assignee must be an account id.');
+  // The outside person's name (validDelegation() in the rules): absent or null, or 1-80 characters that aren't
+  // all spaces, and only on a Waiting or Done task.
+  const { delegatedTo } = task;
+  if (delegatedTo != null) {
+    if (typeof delegatedTo !== 'string' || !delegatedTo.trim() || delegatedTo.length > DELEGATED_TO_MAX) {
+      add('delegatedTo', `Who is doing it must be a name of 1 to ${DELEGATED_TO_MAX} characters.`);
+    } else if (status !== 'waiting' && status !== 'done') {
+      add('delegatedTo', 'Only a Waiting or Done task can be delegated to someone outside Many Hands.');
+    }
+  }
   return problems;
 }
 

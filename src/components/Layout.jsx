@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { confirmLeave } from '../lib/unsaved.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -24,7 +24,7 @@ const LINKS = [
 ];
 const ADMIN_LINK = { to: '/admin', label: 'Admin', icon: Icons.admin, desktopOnly: true };
 // Screens whose view lasts one visit: choosing them in the navigation starts a fresh visit (see board.js).
-const VISIT_SCOPE = { '/projects': 'projects', '/people': 'people' };
+const VISIT_SCOPE = { '/': 'today', '/tasks': 'mytasks', '/projects': 'projects', '/people': 'people' };
 
 // One <nav>: a bottom bar under 900px, a left sidebar from 900px up.
 export default function Layout() {
@@ -53,7 +53,7 @@ export default function Layout() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <NavLink to="/" className="brand" onClick={(e) => { if (!confirmLeave()) e.preventDefault(); }}>
+        <NavLink to="/" className="brand" onClick={(e) => { if (!confirmLeave()) e.preventDefault(); else startVisit('today'); }}>
           <Logo size={30} />
           Many Hands
         </NavLink>
@@ -140,8 +140,21 @@ export function BackLink({ to, label, className = 'bar-back' }) {
  * @param {{ title, titleClass?, back?: { to, label }, sub?, wide?, children? }} props
  */
 export function PageBar({ title, titleClass = '', back, sub, wide = false, children }) {
+  // Its height (it can wrap onto two lines) is published as --page-bar-h, so a list's sticky toolbar
+  // sits right under it on phones instead of under or over it.
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const root = document.documentElement;
+    const publish = () => root.style.setProperty('--page-bar-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    publish();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null;
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, []);
   return (
-    <header className={`page-bar${wide ? ' page-bar-wide' : ''}`}>
+    <header ref={ref} className={`page-bar${wide ? ' page-bar-wide' : ''}`}>
       {back && <BackLink to={back.to} label={back.label} />}
       <div className="bar-head">
         <h1 className={`bar-title${titleClass ? ` ${titleClass}` : ''}`}>{title}</h1>

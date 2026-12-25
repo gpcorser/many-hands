@@ -1,13 +1,14 @@
 // The Organization → Project → Task tree used by Projects, Today and My tasks. Organizations are blue,
 // projects orange; each triangle is its own button (aria-expanded), and each name opens its details.
 // Task rows never repeat their organization or project.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
-import { EXPAND_LABEL, groupSummary, loadView, plural, projectSummary, saveView, treeExpansion } from '../lib/board.js';
+import { EXPAND_ACTION, EXPAND_LABEL, groupSummary, plural, projectSummary, readVisit, treeExpansion, writeVisit } from '../lib/board.js';
+import { TASK_CATEGORIES, includeDoneState } from '../lib/categories.js';
 import { formatDue, isOverdue } from '../lib/dates.js';
 import { TaskLink } from './cards.jsx';
-import { Icons, StatusBadge } from './ui.jsx';
+import { Icons, Segmented, StatusBadge } from './ui.jsx';
 
 const Triangle = ({ open }) => (
   <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className={`tri${open ? ' is-open' : ''}`}>
@@ -135,17 +136,18 @@ export function TreeList({
 }
 
 /**
- * One button that says what it will do, from what's on screen: "Expand" (everything closed), "Expand all"
- * (some open) or "Collapse all" (everything open). Expand and Expand all open every level; Collapse all
- * closes every level. Hidden when nothing can open. See treeExpansion in src/lib/board.js.
+ * One three-step button that names its next action, from what's on screen (src/lib/board.js treeExpansion):
+ * "Expand One Level" (organization rows only) opens the first level, organizations with their projects;
+ * "Expand All" opens every level; "Collapse All" goes back to organization rows only. Opening or closing
+ * single rows by their triangles keeps the label accurate. Hidden when nothing can open.
+ * onAction('first' | 'all' | 'collapse').
  */
-export function ExpandButton({ board, isOpen, onExpand, onCollapse }) {
+export function ExpandButton({ board, isOpen, onAction }) {
   const state = treeExpansion(board, isOpen);
   if (state === 'none') return null;
-  const collapse = state === 'expanded';
   return (
-    <button type="button" className="tool-btn expand-btn" onClick={collapse ? onCollapse : onExpand}>
-      {collapse ? <Icons.collapseAll /> : <Icons.expandAll />}{EXPAND_LABEL[state]}
+    <button type="button" className="tool-btn expand-btn" onClick={() => onAction(EXPAND_ACTION[state])}>
+      {state === 'expanded' ? <Icons.collapseAll /> : <Icons.expandAll />}{EXPAND_LABEL[state]}
     </button>
   );
 }
@@ -161,43 +163,84 @@ export function GroupsButton({ label, onExpand, onCollapse }) {
 }
 
 /**
- * The one compact toolbar above a list: filters (Include done, Include archived) and, in the normal
- * display, the expansion button. It wraps onto more lines at large text sizes instead of clipping.
- * expand: props for ExpandButton, or null (Tight display, empty lists).
+ * The tools row above a list: the expansion button first (leftmost), then the filters (Include done, and on
+ * Projects Include archived). It wraps onto more lines on narrow screens and at large text sizes instead of
+ * clipping or scrolling sideways. expand: props for ExpandButton, or null (Tight display, empty lists).
  */
 export function TreeTools({ expand = null, label = 'List tools', children }) {
   if (!children && !expand) return null;
   return (
     <div className="tree-tools" role="group" aria-label={label}>
-      {children}
       {expand && <ExpandButton {...expand} />}
+      {children}
     </div>
   );
 }
 
-/** A compact filter checkbox for a tools row. disabled + note explains why it doesn't apply here. */
-export function ToolCheck({ label, checked, onChange, disabled = false, note = '' }) {
+/**
+ * A compact filter checkbox for a tools row. disabled + note explains why it doesn't apply here; while
+ * disabled it shows disabledValue (what the list actually does), never a state that contradicts the list.
+ */
+export function ToolCheck({ label, checked, onChange, disabled = false, disabledValue = false, note = '' }) {
   return (
     <label className={`tool-check${disabled ? ' is-off' : ''}`} title={disabled ? note : undefined}>
-      <input type="checkbox" checked={checked && !disabled} disabled={disabled} onChange={(e) => onChange(e.target.checked)}
-        aria-describedby={undefined} />
+      <input type="checkbox" checked={disabled ? disabledValue : checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       {label}
       {disabled && note && <span className="sr-only"> ({note})</span>}
     </label>
   );
 }
-export const IncludeDone = (props) => <ToolCheck label="Include done" {...props} />;
 
 /**
- * The open/closed state of a task screen's tree, remembered per screen and per account on this device
- * (Today and My tasks). Starts at the entry view: organization and project rows, tasks hidden.
+ * Include done, as it applies to the chosen category (src/lib/categories.js includeDoneState): the person's
+ * choice on Open and Delegated; on Waiting shown unticked and on Done shown ticked, both disabled.
  */
-export function useSavedView(scope, uid) {
-  const [view, setView] = useState(() => loadView(scope, uid));
-  useEffect(() => setView(loadView(scope, uid)), [scope, uid]);
-  const change = (next) => {
-    setView(next);
-    saveView(scope, uid, next);
-  };
-  return [view, change];
+export function IncludeDone({ category = 'todo', checked, onChange }) {
+  const state = includeDoneState(category, checked);
+  return <ToolCheck label="Include done" checked={checked} onChange={onChange} disabled={!state.applies} disabledValue={state.effective} note={state.note} />;
+}
+
+/** To Do | Waiting | Delegated | Done: the same bar on Today, My tasks, Projects and project details. */
+export function CategoryBar({ value, onChange, name }) {
+  return <Segmented label="Which tasks" hideLabel name={name} options={TASK_CATEGORIES} value={value} onChange={onChange} />;
+}
+
+/**
+ * The sticky area above a task list: the category bar and the tools row. It sticks under the page bar
+ * (phones) or at the top of the window (desktop, where the page bar scrolls away); the window is the
+ * scrolling container on every screen. It is opaque, sits below the page bar and pop-up menus, and takes
+ * its own space, so nothing in the list is ever under it until the person scrolls. Its height is published
+ * as --list-tools-h, so sticky column headings and scrolled-to rows stop below it.
+ */
+export function ListToolbar({ children }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const root = document.documentElement;
+    if (!el) return undefined;
+    const publish = () => root.style.setProperty('--list-tools-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    publish();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(publish) : null;
+    observer?.observe(el);
+    return () => { observer?.disconnect(); root.style.removeProperty('--list-tools-h'); };
+  }, []);
+  return <div ref={ref} className="list-toolbar">{children}</div>;
+}
+
+/**
+ * One visit's state for a task screen (category, filters, expansion), in memory per screen and per account.
+ * Entering from the navigation starts fresh (src/lib/board.js startVisit); coming back from a task or
+ * project restores it. Ordinary data updates never reset it.
+ */
+export function useVisit(scope, uid, fresh) {
+  const [visit, setVisit] = useState(() => ({ ...fresh(), ...readVisit(scope, uid) }));
+  useEffect(() => { writeVisit(scope, uid, visit); }, [scope, uid, visit]);
+  useEffect(() => {
+    const onVisit = (e) => { if (e.detail === scope) setVisit(fresh()); };
+    window.addEventListener('mh-visit', onVisit);
+    return () => window.removeEventListener('mh-visit', onVisit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
+  const update = useCallback((patch) => setVisit((v) => ({ ...v, ...patch })), []);
+  return [visit, update];
 }

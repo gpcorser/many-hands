@@ -1,40 +1,39 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
-import { INCLUDE_DONE_TABS, myTaskLists } from '../lib/today.js';
+import { myTaskLists } from '../lib/today.js';
 import { useDisplay } from '../lib/display.jsx';
 import FlatBoard from '../components/FlatBoard.jsx';
-import { buildBoard, collapsedView, expandedView, openChecker, toggled } from '../lib/board.js';
+import { buildBoard, collapsedView, openChecker, toggled, viewFor } from '../lib/board.js';
+import { DEFAULT_CATEGORY, TASK_CATEGORIES as VIEWS, includeDoneState } from '../lib/categories.js';
 import { canClaim } from '../lib/permissions.js';
 import { PageBar } from '../components/Layout.jsx';
 import { DoneButton, TakeButton } from '../components/cards.jsx';
 import { AddTaskButton } from '../components/AddTask.jsx';
-import { IncludeDone, TaskRowContent, TreeList, TreeTools, taskCountSummary, useSavedView } from '../components/TaskTree.jsx';
-import { Icons, Segmented } from '../components/ui.jsx';
+import {
+  CategoryBar, IncludeDone, ListToolbar, TaskRowContent, TreeList, TreeTools, taskCountSummary, useVisit,
+} from '../components/TaskTree.jsx';
+import { Icons } from '../components/ui.jsx';
 
-// Delegated: open tasks I assigned to someone else. Waiting is a task status (see TASK_STATUS).
-const VIEWS = { open: 'Open', waiting: 'Waiting', delegated: 'Delegated', done: 'Done' };
+// The categories (src/lib/categories.js), applied to my own work by myTaskLists.
+// Each visit starts fully collapsed, on To Do, with Include done off.
+const FRESH = () => ({ view: collapsedView(), category: DEFAULT_CATEGORY, includeDone: false });
 const EMPTY = {
-  open: 'Nothing on your list. Add a task, or take one from a project.',
-  waiting: 'Nothing is waiting on someone right now.',
-  delegated: 'No open tasks delegated to other members.',
+  todo: 'Nothing on your list. Add a task, or take one from a project.',
+  waiting: 'Nothing is waiting on something right now.',
+  delegated: 'Nothing delegated to someone outside Many Hands.',
   done: 'Tasks you finish show up here.',
 };
 const EMPTY_WITH_DONE = {
-  open: 'Nothing on your list, open or done. Add a task, or take one from a project.',
-  delegated: 'No tasks delegated to other members, open or done.',
+  todo: 'Nothing on your list, to do or done. Add a task, or take one from a project.',
 };
-// Why Include done is switched off on a tab.
-const DONE_NOTE = { waiting: 'Waiting lists only tasks with status Waiting', done: 'Done already lists finished tasks' };
 
 export default function MyTasks() {
   const { uid, tasks, orgs, projects, nameOf, can } = useData();
   const { tight } = useDisplay();
-  const [tab, setTab] = useState('open');
-  const [includeDone, setIncludeDone] = useState(false);
-  const [view, setView] = useSavedView('mytasks', uid);
-  const applies = INCLUDE_DONE_TABS.includes(tab);
-  const withDone = includeDone && applies;
+  const [{ view, category: tab, includeDone }, update] = useVisit('mytasks', uid, FRESH);
+  // Done always lists finished tasks, Waiting and Delegated never do; only To Do follows the checkbox.
+  const withDone = includeDoneState(tab, includeDone).effective && tab !== 'done';
   const list = myTaskLists(tasks, uid, { includeDone: withDone })[tab];
   const listKey = list.map((t) => `${t.id}:${t.status}:${t.assigneeId}`).join('|');
   const board = useMemo(
@@ -61,14 +60,16 @@ export default function MyTasks() {
         <AddTaskButton forMe compact />
       </PageBar>
       <div className="page-body page-tight">
-        <Segmented label="Which tasks" hideLabel name="my-view" options={VIEWS} value={tab} onChange={setTab} />
-        <TreeTools expand={tight || !n ? null : { board, isOpen, onExpand: () => setView(expandedView(board)), onCollapse: () => setView(collapsedView(board)) }}>
-          <IncludeDone checked={includeDone} onChange={setIncludeDone} disabled={!applies} note={DONE_NOTE[tab]} />
-        </TreeTools>
+        <ListToolbar>
+          <CategoryBar name="my-view" value={tab} onChange={(next) => update({ category: next })} />
+          <TreeTools expand={tight || !n ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
+            <IncludeDone category={tab} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
+          </TreeTools>
+        </ListToolbar>
         {!n ? <p className="empty">{(withDone && EMPTY_WITH_DONE[tab]) || EMPTY[tab]}</p> : tight ? (
           <FlatBoard board={board} label={`${VIEWS[tab]} tasks`} resetKey={`${tab}:${withDone}`} />
         ) : (
-          <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => setView(toggled(view, kind, id))} idPrefix="mine"
+          <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => update({ view: toggled(view, kind, id) })} idPrefix="mine"
             label={`${VIEWS[tab]} tasks by organization and project`} summary={taskCountSummary}
             renderTask={(row) => <TaskRowContent row={row} action={action(row.task)} />} />
         )}

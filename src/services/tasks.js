@@ -12,7 +12,8 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { ACTIVITY_MAX, TASK_STATUS } from '../lib/model.js';
-import { plainInstant, statusChangeText, statusUndoText, undoProblem } from '../lib/status.js';
+import { delegatedToOf, patchForCategory } from '../lib/categories.js';
+import { plainInstant, stateChangeText, stateUndoText, statusChangeText, undoProblem } from '../lib/status.js';
 import { assertValidEdit, assertValidTask } from '../lib/taskInput.js';
 import { newId, requireOnline, watch } from './common.js';
 
@@ -134,45 +135,71 @@ const activityData = (uid, task, type, text) => ({
   taskId: task.id, projectId: task.projectId, orgId: task.orgId, actorId: uid, type, text: clip(text), createdAt: serverTimestamp(),
 });
 
+const stateOf = (task) => ({ status: task.status, delegatedTo: delegatedToOf(task) || null });
+
 /**
- * Sets a task's status, deliberately and on its own: nothing else about the task changes. Reads the
- * task first so the history records the real old status even if the screen was a moment behind.
+ * Moves a task to a category of the menu (To Do | Waiting | Delegated | Done), deliberately and on its own:
+ * only the status and the delegation name change (src/lib/categories.js patchForCategory). Delegated needs
+ * delegatedTo, the outside person's name; the Many Hands assignee is untouched and stays responsible for
+ * following up. Reads the task first, so the history records the real old state even if the screen was a
+ * moment behind, and checks the result like the rules do.
  *
- * Returns the change for Undo: { taskId, from, to, at }, where `at` is the updatedAt this write
- * produced (read back from the server). Returns null when the task already had that status.
+ * Returns the change for Undo: { taskId, from, to, fromState, toState, at }, where from/to are statuses,
+ * the states are { status, delegatedTo }, and `at` is the updatedAt this write produced (read back from the
+ * server). Returns null when the task was already in that state.
  */
-export async function setStatus(db, uid, task, status) {
+export async function setCategory(db, uid, task, category, { delegatedTo = '' } = {}) {
   requireOnline();
-  if (!TASK_STATUS[status]) throw Object.assign(new Error('bad status'), { code: 'app/invalid-status' });
+  if (!['todo', 'waiting', 'delegated', 'done'].includes(category)) throw Object.assign(new Error('bad category'), { code: 'app/invalid-status' });
+  if (category === 'delegated') assertValidEdit({ status: 'waiting' }, { delegatedTo: String(delegatedTo ?? '').trim() });
   const ref = doc(db, 'tasks', task.id);
-  const from = await runTransaction(db, async (tx) => {
+  const states = await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists()) throw Object.assign(new Error('gone'), { code: 'app/task-gone' });
     const current = { id: task.id, ...snap.data() };
-    if (current.status === status) return null;
-    tx.update(ref, { status, updatedAt: serverTimestamp() });
-    tx.set(activityRef(db), activityData(uid, current, 'status', statusChangeText(current.status, status)));
-    return current.status;
+    const patch = patchForCategory(current, category, { delegatedTo });
+    if (!patch) return null;
+    assertValidEdit(current, patch);
+    const before = stateOf(current);
+    const after = stateOf({ ...current, ...patch });
+    tx.update(ref, { ...patch, updatedAt: serverTimestamp() });
+    tx.set(activityRef(db), activityData(uid, current, 'status', stateChangeText(before, after)));
+    return { before, after };
   });
-  if (from === null) return null;
-  const after = await getDocFromServer(ref);
-  return { taskId: task.id, from, to: status, at: plainInstant(after.data()?.updatedAt) };
+  if (!states) return null;
+  const saved = await getDocFromServer(ref);
+  return {
+    taskId: task.id, from: states.before.status, to: states.after.status, fromState: states.before, toState: states.after,
+    at: plainInstant(saved.data()?.updatedAt),
+  };
 }
 
 /**
- * Reverses a change from setStatus, but only if nobody has changed the task since (see undoProblem).
- * Fails with app/undo-stale instead of overwriting a newer change.
+ * Sets a task's status: To Do, Waiting or Done (the assistant and older callers). In progress is no longer
+ * a choice. Choosing To Do or Waiting clears a delegation, as in the menu.
+ */
+export async function setStatus(db, uid, task, status) {
+  if (!TASK_STATUS[status]) throw Object.assign(new Error('bad status'), { code: 'app/invalid-status' });
+  return setCategory(db, uid, task, status);
+}
+
+/**
+ * Reverses a change from setCategory/setStatus, but only if nobody has changed the task since (see
+ * undoProblem). Fails with app/undo-stale instead of overwriting a newer change.
  */
 export async function undoStatusChange(db, uid, change) {
   requireOnline();
   const ref = doc(db, 'tasks', change.taskId);
+  const fromState = change.fromState || { status: change.from, delegatedTo: null };
+  const toState = change.toState || { status: change.to, delegatedTo: null };
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     const current = snap.exists() ? { id: snap.id, ...snap.data() } : null;
     const problem = undoProblem(current, change);
     if (problem) throw Object.assign(new Error(problem), { code: 'app/undo-stale', friendly: problem });
-    tx.update(ref, { status: change.from, updatedAt: serverTimestamp() });
-    tx.set(activityRef(db), activityData(uid, current, 'status', statusUndoText(change.to, change.from)));
+    const delegation = fromState.delegatedTo || current.delegatedTo != null ? { delegatedTo: fromState.delegatedTo || null } : {};
+    tx.update(ref, { status: fromState.status, ...delegation, updatedAt: serverTimestamp() });
+    tx.set(activityRef(db), activityData(uid, current, 'status', stateUndoText(toState, fromState)));
   });
 }
 
@@ -189,7 +216,9 @@ export async function needHelp(db, uid, task, text, { markWaiting = false } = {}
   requireOnline();
   const waiting = markWaiting && task.status !== 'waiting';
   const batch = writeBatch(db);
-  batch.update(doc(db, 'tasks', task.id), { ...(waiting ? { status: 'waiting' } : {}), updatedAt: serverTimestamp() });
+  // Waiting has no outside person, so a name kept on a Done task is cleared when it goes back to Waiting.
+  const toWaiting = waiting ? { status: 'waiting', ...(task.delegatedTo != null ? { delegatedTo: null } : {}) } : {};
+  batch.update(doc(db, 'tasks', task.id), { ...toWaiting, updatedAt: serverTimestamp() });
   addActivity(db, batch, uid, task, 'help', text?.trim() || 'Needs help');
   if (waiting) addActivity(db, batch, uid, task, 'status', statusChangeText(task.status, 'waiting'));
   await batch.commit();
@@ -206,17 +235,23 @@ export async function claimTask(db, uid, task) {
 }
 
 /** Managers only: assign or reassign to an eligible project member (or null for nobody). */
+// Unassigning or giving a task back puts it back to To Do, so a delegation (kept only on Waiting or Done
+// tasks) is cleared with it.
+const backToTodo = (task) => (task.status === 'done' ? {} : { status: 'todo', ...(task.delegatedTo != null ? { delegatedTo: null } : {}) });
+
 export function assignTask(db, uid, task, assigneeId, assigneeName = '') {
   const patch = assigneeId
     ? { assigneeId, assignedBy: uid }
-    : { assigneeId: null, assignedBy: null, ...(task.status === 'done' ? {} : { status: 'todo' }) };
+    : { assigneeId: null, assignedBy: null, ...backToTodo(task) };
   const text = assigneeId ? `Assigned to ${assigneeName || 'someone'}` : 'Unassigned';
   return update(db, uid, task, patch, { type: 'assigned', text });
 }
 
 /** The assignee hands the task back so someone else can take it. */
 export function giveBack(db, uid, task) {
-  return update(db, uid, task, { assigneeId: null, assignedBy: null, status: 'todo' }, { type: 'released', text: 'Gave this task back' });
+  const was = delegatedToOf(task);
+  return update(db, uid, task, { assigneeId: null, assignedBy: null, status: 'todo', ...(task.delegatedTo != null ? { delegatedTo: null } : {}) },
+    { type: 'released', text: was && task.status !== 'done' ? `Gave this task back (no longer delegated to ${was})` : 'Gave this task back' });
 }
 
 export async function deleteTask(db, taskId) {

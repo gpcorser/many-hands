@@ -168,6 +168,33 @@ The rules allow these new things, and nothing else changes:
 
 **Rollback.** Revert the merge first. Restoring the previous rules is optional, but do it only after the revert: under the old rules, a project with a short label, and a profile or directory card with a `photo` number, can't be edited until that field is removed. Photo documents left behind are unreadable under the old rules.
 
+## Release: task categories and outside delegation (PR #13)
+
+**Deploy the Firestore rules first, then merge the app.** This release needs **only `firestore.rules`**: no Storage, no billing and no data changes.
+
+The rules allow one new thing, and nothing else changes: a task may carry an optional `delegatedTo`, the name of someone outside Many Hands who is doing it.
+- It must be absent, null, or text of 1 to 80 characters that isn't only spaces.
+- It may be non-null only while the status is `waiting` or `done`.
+- The people who can already change a task's status can set or clear it: project managers, the assignee, and the creator of an unassigned task. It is added to `contentFields()` and to the assignee's allowed-change list.
+- Reading, assignment, identity, moves and the allowed statuses are unchanged. The legacy `doing` status stays valid in the rules, so old records remain editable. The app no longer offers it.
+
+| State | What happens | Safe? |
+| --- | --- | --- |
+| **New rules, old app** (rules deployed, PR not merged yet) | The old app never writes `delegatedTo`; everything it does is accepted as before. Once someone using the new app has delegated a task, an old copy shows it as Waiting. From an old copy, choosing To Do or giving that task back is refused ("You don't have permission to do that.") and nothing is written, because the name may not stay on a To Do task. | Yes |
+| **New app, old rules** (merged before the rules deploy) | Saving **Delegated** ("Who is doing it?") is refused and nothing is written, because the old rules don't allow the field. Everything else works. | Yes, but Delegated doesn't work: deploy the rules first |
+| **Cached PWAs** | Behave as "old app" until reopened. | Yes |
+
+**Order:**
+1. Check out this pull request's reviewed commit and run `npm.cmd run test:rules` (includes `tests/delegation.rules.test.js`).
+2. Deploy `firestore.rules` to `many-hands-7ebea` (dry run first, as above).
+3. Merge only after "Deploy complete!". Merging publishes the app; it never deploys the rules.
+
+**Assistant worker.** `worker/src/tools.js` (the assistant's tool list) no longer offers In progress. The worker is deployed separately by its owner. Until it is redeployed, the model may still ask for `doing`; the app refuses that and tells the person which statuses it can set. Either order is safe.
+
+**No data changes.** No task is migrated. Legacy In progress tasks are shown as To Do.
+
+**Rollback.** Revert the merge first. Restoring the previous rules is optional, but do it only after the revert: under the old rules, a task that has a `delegatedTo` value can't be edited at all until that field is removed.
+
 ## Automated deployment (not configured)
 
 `.github/workflows/deploy-firestore-rules.yml` can deploy the rules from GitHub, but it is **manual only** and needs credentials that don't exist yet:

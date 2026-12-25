@@ -5,6 +5,8 @@
 import { db } from '../firebase.js';
 import { addComment, claimTask, deleteComment, giveBack, setStatus, undoStatusChange } from '../services/tasks.js';
 import { TASK_STATUS } from '../lib/model.js';
+import { TASK_CATEGORIES, categoryOf } from '../lib/categories.js';
+import { stateLabel } from '../lib/status.js';
 import { canClaim, canEditTask, isMemberOf } from '../lib/permissions.js';
 
 export { TASK_STATUS };
@@ -38,21 +40,22 @@ const commentInstead = (title, who) => ({
 export function findTasks(args, ctx) {
   const query = typeof args?.query === 'string' ? args.query.trim().toLowerCase() : '';
   const scope = ['needs_someone', 'mine', 'all'].includes(args?.scope) ? args.scope : 'all';
-  const status = TASK_STATUS[args?.status] ? args.status : null;
+  // Filter by the menu's categories (To Do, Waiting, Delegated, Done); legacy In progress counts as To Do.
+  const status = Object.hasOwn(TASK_CATEGORIES, args?.status ?? '') ? args.status : null;
   const rows = [];
   for (const task of ctx.tasks) {
     const project = projectOf(ctx, task);
     if (!project) continue;
     if (scope === 'needs_someone' && (task.assigneeId || task.status === 'done')) continue;
     if (scope === 'mine' && task.assigneeId !== ctx.uid) continue;
-    if (status && task.status !== status) continue;
+    if (status && categoryOf(task) !== status) continue;
     const text = `${task.title} ${task.description || ''} ${project.name}`.toLowerCase();
     if (query && !text.includes(query)) continue;
     rows.push({
       task_id: task.id,
       title: task.title,
       project: project.name,
-      status: TASK_STATUS[task.status],
+      status: stateLabel(task, { outside: false }),
       held_by: holderName(ctx, task),
     });
   }
@@ -95,7 +98,8 @@ export function planAction(name, rawArgs, ctx) {
 
   if (name === 'set_my_task_status') {
     const next = args.status;
-    if (!TASK_STATUS[next]) return refuse('That isn\'t a status I know. Tasks can be To do, In progress, Waiting or Done.');
+    // To Do, Waiting or Done. Delegating to someone outside Many Hands needs their name, so it's done in the task's details.
+    if (!Object.hasOwn(TASK_STATUS, next ?? '')) return refuse('I can set a task to To Do, Waiting or Done. To delegate it to someone outside Many Hands, open the task and choose Delegated.');
     if (!task.assigneeId) {
       return refuse(
         `Nobody holds “${task.title}” yet. Only the person who takes a task can change its status.`,
@@ -108,14 +112,14 @@ export function planAction(name, rawArgs, ctx) {
         commentInstead(task.title, holder.split(' ')[0]),
       );
     }
-    if (task.status === next) return refuse(`“${task.title}” is already ${TASK_STATUS[next]}.`);
+    if (categoryOf(task) === next) return refuse(`“${task.title}” is already ${TASK_STATUS[next]}.`);
     return {
       ...base,
       status: 'pending',
       kind: 'status',
       next,
       summary: `Mark “${task.title}” as ${TASK_STATUS[next]}?`,
-      detail: `It's ${TASK_STATUS[task.status]} now.`,
+      detail: `It's ${stateLabel(task, { outside: false })} now.`,
     };
   }
 

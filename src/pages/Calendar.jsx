@@ -83,7 +83,7 @@ function AgendaRow({ entry }) {
       <Link to={to} state={kind === 'project' ? undefined : { backgroundLocation: location }} className="card agenda-row">
         <span className="row-badges">
           <span className={`badge ${chipTone(entry)}`}>{KIND_LABEL[kind]}</span>
-          <StatusBadge status={item.status} />
+          {kind === 'project' ? <StatusBadge status={item.status} /> : <StatusBadge task={item} />}
           {isOverdue(item) && <span className="badge tone-risk">Overdue</span>}
         </span>
         {kind === 'project' ? <h3 className="ent-project">{item.name}</h3> : <h3>{item.title}</h3>}

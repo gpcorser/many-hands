@@ -5,8 +5,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { db } from '../firebase.js';
 import { useData } from '../lib/data.jsx';
 import { friendlyError } from '../lib/errors.js';
-import { TASK_STATUS } from '../lib/model.js';
-import { setStatus, undoStatusChange } from '../services/tasks.js';
+import { TASK_CATEGORIES, categoryOf } from '../lib/categories.js';
+import { stateLabel } from '../lib/status.js';
+import { setCategory, undoStatusChange } from '../services/tasks.js';
 
 const StatusUndoContext = createContext(null);
 export const useStatusChange = () => useContext(StatusUndoContext);
@@ -30,11 +31,14 @@ export function StatusUndoProvider({ children }) {
   }, []);
   useEffect(() => clearTimer, []);
 
-  /** Changes a task's status. Throws like any service call; the caller shows the error. */
-  const changeStatus = useCallback(async (task, to) => {
+  /**
+   * Moves a task to a menu category (To Do | Waiting | Delegated | Done; Delegated with opts.delegatedTo).
+   * Throws like any service call; the caller shows the error.
+   */
+  const changeCategory = useCallback(async (task, category, opts) => {
     setBusy(true);
     try {
-      const change = await setStatus(db, uid, task, to);
+      const change = await setCategory(db, uid, task, category, opts);
       if (change) {
         setError('');
         setLast({ ...change, title: task.title });
@@ -52,7 +56,7 @@ export function StatusUndoProvider({ children }) {
     setError('');
     try {
       await undoStatusChange(db, uid, last);
-      setLast({ title: last.title, message: `Undone. “${last.title}” is ${TASK_STATUS[last.from]} again.` });
+      setLast({ title: last.title, message: `Undone. “${last.title}” is ${stateLabel(last.fromState || { status: last.from }, { outside: false })} again.` });
       schedule();
     } catch (e) {
       console.error(e);
@@ -62,7 +66,7 @@ export function StatusUndoProvider({ children }) {
     }
   }, [last, uid, schedule]);
 
-  const value = { last, busy, error, changeStatus, undo, dismiss, hold: (on) => { held.current = on; if (!on) schedule(); } };
+  const value = { last, busy, error, changeCategory, undo, dismiss, hold: (on) => { held.current = on; if (!on) schedule(); } };
   return <StatusUndoContext.Provider value={value}>{children}</StatusUndoContext.Provider>;
 }
 
@@ -79,7 +83,7 @@ export function StatusUndoBar({ inline = false, taskId }) {
     <div className={`undo-bar${inline ? ' is-inline' : ''}`} role="status"
       onFocus={() => hold(true)} onBlur={() => hold(false)} onMouseEnter={() => hold(true)} onMouseLeave={() => hold(false)}>
       <span className="undo-text">
-        {last.message || <>“{last.title}”: {TASK_STATUS[last.from]} → <strong>{TASK_STATUS[last.to]}</strong></>}
+        {last.message || <>“{last.title}”: {stateLabel(last.fromState || { status: last.from }, { outside: false })} → <strong>{stateLabel(last.toState || { status: last.to }, { outside: false })}</strong></>}
         {error && <span className="undo-error"> {error}</span>}
       </span>
       {last.to && !error && <button type="button" className="pill pill-sm" disabled={busy} onClick={undo}>{busy ? 'Undoing…' : 'Undo'}</button>}
@@ -89,21 +93,29 @@ export function StatusUndoBar({ inline = false, taskId }) {
 }
 
 /**
- * The status selector: four labeled buttons, the current one pressed. Buttons (not radio buttons),
- * so arrow keys and scrolling can never change a status by accident: each change is one deliberate tap.
+ * The task's menu: To Do | Waiting | Delegated | Done, the same words as the lists, with no heading. Buttons
+ * (not radio buttons), so arrow keys and scrolling can never change a task by accident: each change is one
+ * deliberate tap, recorded in the history, with Undo. Exactly one button is pressed: the task's category
+ * (src/lib/categories.js; a legacy In progress task shows as To Do, and To Do then changes nothing).
+ * Delegated needs the outside person's name, so it calls onDelegate (which asks "Who is doing it?") instead
+ * of writing anything itself.
  */
-export function StatusPicker({ task, disabled = false, onError }) {
-  const { changeStatus, busy } = useStatusChange();
+export function StatusPicker({ task, disabled = false, onError, onDelegate }) {
+  const { changeCategory, busy } = useStatusChange();
+  const current = categoryOf(task);
   return (
-    <div className="status-picker" role="group" aria-label="Status">
-      <span className="field-label" aria-hidden="true">Status</span>
+    <div className="status-picker" role="group" aria-label="Category">
       <div className="status-options">
-        {Object.entries(TASK_STATUS).map(([key, label]) => {
-          const on = task.status === key;
+        {Object.entries(TASK_CATEGORIES).map(([key, label]) => {
+          const on = current === key;
           return (
             <button key={key} type="button" className={`status-option status-${key}${on ? ' is-on' : ''}`}
               aria-pressed={on} disabled={disabled || busy}
-              onClick={() => { if (!on) changeStatus(task, key).catch((e) => { console.error(e); onError?.(friendlyError(e)); }); }}>
+              onClick={() => {
+                if (key === 'delegated') { onDelegate?.(); return; }
+                if (on) return;
+                changeCategory(task, key).catch((e) => { console.error(e); onError?.(friendlyError(e)); });
+              }}>
               {label}
             </button>
           );

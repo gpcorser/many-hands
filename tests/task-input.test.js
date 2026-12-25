@@ -91,3 +91,21 @@ test('rejected values are never repeated: not in the message, the problems, desc
     assert.match(caught.friendly, /Due date must be empty or a date written YYYY-MM-DD\./);
   }
 });
+
+test('delegatedTo: an optional outside name of 1 to 80 characters, only on a Waiting or Done task', () => {
+  const waiting = { ...ok, status: 'waiting' };
+  assert.doesNotThrow(() => assertValidTask({ ...waiting, delegatedTo: 'Ace Plumbing' }));
+  assert.doesNotThrow(() => assertValidTask({ ...waiting, delegatedTo: 'x'.repeat(80) }));
+  assert.doesNotThrow(() => assertValidTask({ ...ok, status: 'done', delegatedTo: 'Ace Plumbing' }), 'Done keeps the name');
+  assert.doesNotThrow(() => assertValidTask({ ...ok, delegatedTo: null }), 'cleared is fine on any status');
+  assert.deepEqual(fields({ ...waiting, delegatedTo: 'x'.repeat(81) }), ['delegatedTo']);
+  assert.deepEqual(fields({ ...waiting, delegatedTo: '   ' }), ['delegatedTo']);
+  assert.deepEqual(fields({ ...waiting, delegatedTo: 42 }), ['delegatedTo']);
+  assert.deepEqual(fields({ ...ok, status: 'todo', delegatedTo: 'Ace Plumbing' }), ['delegatedTo'], 'To Do has no outside person');
+  assert.throws(() => assertValidEdit(waiting, { status: 'todo', delegatedTo: 'Ace Plumbing' }), { code: 'app/invalid-task' });
+  assert.doesNotThrow(() => assertValidEdit({ ...waiting, delegatedTo: 'Ace Plumbing' }, { status: 'todo', delegatedTo: null }));
+});
+
+test('a legacy In progress task can still be edited; nothing new is written as In progress by the app', () => {
+  assert.doesNotThrow(() => assertValidEdit({ ...ok, status: 'doing' }, { title: 'Renamed' }));
+});

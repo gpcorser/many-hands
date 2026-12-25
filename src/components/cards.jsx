@@ -7,6 +7,7 @@ import { canClaim } from '../lib/permissions.js';
 import { orgCompactName } from '../lib/model.js';
 import { todayISO } from '../lib/dates.js';
 import { claimTask } from '../services/tasks.js';
+import { categoryOf } from '../lib/categories.js';
 import { DueBadge, ErrorNote, FollowUpBadge, OrgName, PriorityBadge, ProjectName, StatusBadge, firstName } from './ui.jsx';
 import { useStatusChange } from './StatusUndo.jsx';
 
@@ -37,12 +38,12 @@ export function TakeButton({ task, label = 'Take it' }) {
 
 // A labeled "Mark done" button. The change can be undone from the bar that appears.
 export function DoneButton({ task }) {
-  const { changeStatus } = useStatusChange();
+  const { changeCategory } = useStatusChange();
   const { busy, error, run } = useAction();
   return (
     <>
       <button type="button" className="pill pill-sm pill-plain row-done" aria-label={`Mark “${task.title}” done`}
-        disabled={busy} onClick={() => run(() => changeStatus(task, 'done'))}>
+        disabled={busy} onClick={() => run(() => changeCategory(task, 'done'))}>
         Mark done
       </button>
       <ErrorNote>{error}</ErrorNote>
@@ -79,7 +80,7 @@ export function TaskRow({ task, showProject = true, showAssignee = true, quiet =
           </span>
         )}
         <span className="row-badges">
-          {task.status !== 'todo' && <StatusBadge status={task.status} />}
+          {categoryOf(task) !== 'todo' && <StatusBadge task={task} />}
           {showDue && <DueBadge item={task} />}
           {showFollowUp && <FollowUpBadge item={task} />}
           <PriorityBadge priority={task.priority} />

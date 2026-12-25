@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { formatDue, isOverdue, todayISO } from '../lib/dates.js';
 import { PHONE_PATTERN, PHONE_PLACEHOLDER, formatPhone } from '../lib/phone.js';
 import { PRIORITY, PROJECT_STATUS, TASK_STATUS } from '../lib/model.js';
+import { TASK_CATEGORIES, categoryOf } from '../lib/categories.js';
 import { setDirty } from '../lib/unsaved.js';
 
 export { TASK_STATUS };
@@ -111,11 +112,16 @@ export function HealthBadge({ label }) {
   );
 }
 
-const STATUS_TONE = { todo: 'todo', doing: 'open', waiting: 'thin', done: 'covered', active: 'open', archived: 'todo' };
+const STATUS_TONE = { todo: 'todo', waiting: 'thin', delegated: 'open', done: 'covered', active: 'open', archived: 'todo' };
 
-export function StatusBadge({ status }) {
+/**
+ * A task's category (pass task: To Do, Waiting, Delegated or Done; legacy In progress reads To Do), a board
+ * row's category key, or a project's status (Active, Archived).
+ */
+export function StatusBadge({ status, task }) {
+  const key = task ? categoryOf(task) : status === 'doing' ? 'todo' : status;
   return (
-    <span className={`badge tone-${STATUS_TONE[status] || 'todo'}`}>{TASK_STATUS[status] || PROJECT_STATUS[status] || status}</span>
+    <span className={`badge tone-${STATUS_TONE[key] || 'todo'}`}>{TASK_CATEGORIES[key] || PROJECT_STATUS[key] || key}</span>
   );
 }
 

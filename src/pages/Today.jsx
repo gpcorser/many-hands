@@ -1,17 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { todayItems } from '../lib/today.js';
-import { buildBoard, collapsedView, expandedView, openChecker, toggled } from '../lib/board.js';
+import { buildBoard, collapsedView, openChecker, toggled, viewFor } from '../lib/board.js';
+import { DEFAULT_CATEGORY, TASK_CATEGORIES, inCategory, includeDoneState } from '../lib/categories.js';
 import { formatDue } from '../lib/dates.js';
 import { PageBar } from '../components/Layout.jsx';
 import { DoneButton } from '../components/cards.jsx';
-import { TaskRowContent, TreeList, TreeTools, taskCountSummary, useSavedView } from '../components/TaskTree.jsx';
+import {
+  CategoryBar, IncludeDone, ListToolbar, TaskRowContent, TreeList, TreeTools, taskCountSummary, useVisit,
+} from '../components/TaskTree.jsx';
 import { Icons } from '../components/ui.jsx';
 import { GetStarted } from './Projects.jsx';
 import FlatBoard from '../components/FlatBoard.jsx';
 import { useDisplay } from '../lib/display.jsx';
-import { IncludeDone } from '../components/TaskTree.jsx';
 
 // Calendar isn't a phone tab, so Today keeps a one-tap way there (desktops have it in the sidebar).
 const CalendarLink = () => (
@@ -33,16 +35,30 @@ function ReasonBadges({ task, reasons, short = false }) {
   );
 }
 
+// Each visit starts fully collapsed, on To Do, with Include done off.
+const FRESH = () => ({ view: collapsedView(), category: DEFAULT_CATEGORY, includeDone: false });
+
+// What Today says when a category has nothing today.
+const EMPTY = {
+  todo: 'Nothing overdue or due today.',
+  waiting: 'Nothing waiting is due today.',
+  delegated: 'Nothing delegated outside Many Hands is due today.',
+  done: 'Nothing finished today.',
+};
+const EMPTY_WITH_DONE = { todo: 'Nothing overdue, due today or finished today.' };
+
 export default function Today() {
   const { uid, tasks, projects, orgs, nameOf } = useData();
   const { tight } = useDisplay();
-  const [view, setView] = useSavedView('today', uid);
-  const [includeDone, setIncludeDone] = useState(false);
+  const [{ view, category, includeDone }, update] = useVisit('today', uid, FRESH);
   const now = new Date();
   const day = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
   // Only what needs me today: overdue, due today, follow-ups due. No backlog; adding tasks lives elsewhere.
-  // Include done adds finished tasks that meet the same date criteria (src/lib/today.js), each once.
-  const items = todayItems(tasks, uid, { now, includeDone });
+  // The category then narrows that set (src/lib/categories.js). Include done adds finished tasks that meet
+  // the same date criteria (src/lib/today.js); Done lists only those, whatever the checkbox says.
+  const withDone = includeDoneState(category, includeDone).effective;
+  const items = todayItems(tasks, uid, { now, includeDone: withDone })
+    .filter((i) => inCategory(i.task, category, { includeDone }));
   const reasonsById = new Map(items.map((i) => [i.task.id, i.reasons]));
   const itemKey = items.map((i) => `${i.task.id}:${i.task.status}:${i.reasons.join(',')}`).join('|');
   const board = useMemo(
@@ -62,23 +78,29 @@ export default function Today() {
 
   const doneCount = items.filter((i) => i.task.status === 'done').length;
   const isOpen = openChecker({ view });
+  const name = TASK_CATEGORIES[category].toLowerCase();
+  const countText = category === 'done' ? `${doneCount} done`
+    : `${items.length - doneCount} ${name}${withDone ? ` · ${doneCount} done` : ''}`;
   return (
     <>
-      <PageBar title="Today" sub={<>{day} · <span aria-live="polite" className="bar-count">{items.length - doneCount} to do{includeDone ? ` · ${doneCount} done` : ''}</span></>}>
+      <PageBar title="Today" sub={<>{day} · <span aria-live="polite" className="bar-count">{countText}</span></>}>
         <CalendarLink />
       </PageBar>
       <div className="page-body page-tight">
-        <TreeTools expand={tight || !items.length ? null : { board, isOpen, onExpand: () => setView(expandedView(board)), onCollapse: () => setView(collapsedView(board)) }}>
-          <IncludeDone checked={includeDone} onChange={setIncludeDone} />
-        </TreeTools>
+        <ListToolbar>
+          <CategoryBar name="today-view" value={category} onChange={(next) => update({ category: next })} />
+          <TreeTools expand={tight || !items.length ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
+            <IncludeDone category={category} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
+          </TreeTools>
+        </ListToolbar>
         {!items.length ? (
-          <p className="all-clear" role="status"><Icons.check /> {includeDone ? 'Nothing overdue, due today or finished today.' : 'Nothing overdue or due today.'}</p>
+          <p className={category === 'todo' ? 'all-clear' : 'empty'} role="status">{category === 'todo' && <Icons.check />} {(withDone && EMPTY_WITH_DONE[category]) || EMPTY[category]}</p>
         ) : tight ? (
-          <FlatBoard board={board} label="Today's tasks" resetKey={String(includeDone)}
+          <FlatBoard board={board} label={`Today's ${name} tasks`} resetKey={`${category}:${withDone}`}
             extra={(row) => <span className="flat-badges"><ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} short /></span>} />
         ) : (
-          <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => setView(toggled(view, kind, id))} idPrefix="today"
-            label="Today's tasks by organization and project" summary={taskCountSummary}
+          <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => update({ view: toggled(view, kind, id) })} idPrefix="today"
+            label={`Today's ${name} tasks by organization and project`} summary={taskCountSummary}
             renderTask={(row) => (
               <TaskRowContent row={row} showDue={false}
                 badges={<ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} />}

@@ -10,19 +10,20 @@ import { byPriorityThenDue } from '../lib/today.js';
 import { addProjectMember, removeProjectMember, setProjectRole, updateProject } from '../services/projects.js';
 import { PageBar } from '../components/Layout.jsx';
 import { TaskList } from '../components/cards.jsx';
+import { CategoryBar, IncludeDone, TreeTools } from '../components/TaskTree.jsx';
+import { DEFAULT_CATEGORY, filterByCategory } from '../lib/categories.js';
 import { AddTaskButton } from '../components/AddTask.jsx';
 import { FinishMove, MoveProject } from '../components/MoveProject.jsx';
 import { Avatar, ConfirmRow, DateField, DueBadge, ErrorNote, Icons, InfoTip, OrgName, StatusBadge, firstName } from '../components/ui.jsx';
 import PersonAvatar from '../components/PersonAvatar.jsx';
 
-function Group({ id, title, tasks, empty }) {
-  return (
-    <section aria-labelledby={id} className="today-section">
-      <h2 id={id} className="section-title">{title}{tasks.length > 0 && <span className="count">{tasks.length}</span>}</h2>
-      <TaskList tasks={tasks} showProject={false} empty={empty} />
-    </section>
-  );
-}
+// What the project's task list says when a category is empty.
+const EMPTY = {
+  todo: 'Nothing to do in this project.',
+  waiting: 'Nothing in this project is waiting.',
+  delegated: 'Nothing in this project is delegated outside Many Hands.',
+  done: 'No finished tasks yet.',
+};
 
 function MemberRow({ project, member, manage, isMe }) {
   const { busy, error, run } = useAction();
@@ -193,7 +194,9 @@ export default function ProjectDetail() {
   const { projectId } = useParams();
   const { uid, projectById, orgById, tasksIn, tasksLoaded, can, projectRole } = useData();
   const navigate = useNavigate();
-  const [showDone, setShowDone] = useState(false);
+  // The same menu as the lists: To Do | Waiting | Delegated | Done, plus Include done for To Do.
+  const [category, setCategory] = useState(DEFAULT_CATEGORY);
+  const [includeDone, setIncludeDone] = useState(false);
   const leave = useAction();
   const join = useAction();
   const project = projectById.get(projectId);
@@ -212,14 +215,8 @@ export default function ProjectDetail() {
   const org = orgById.get(project.orgId);
   const manage = canManageProject(can, project);
   const all = tasksIn(project.id).slice().sort(byPriorityThenDue);
-  const open = all.filter((t) => t.status !== 'done');
-  const groups = {
-    unclaimed: open.filter((t) => !t.assigneeId),
-    todo: open.filter((t) => t.assigneeId && t.status === 'todo'),
-    doing: open.filter((t) => t.assigneeId && t.status === 'doing'),
-    waiting: open.filter((t) => t.assigneeId && t.status === 'waiting'),
-  };
-  const done = all.filter((t) => t.status === 'done');
+  // Unfinished first (each card says "Needs someone" when nobody holds it), finished after them with Include done.
+  const shown = filterByCategory(all, category, { includeDone }).sort((a, b) => (a.status === 'done') - (b.status === 'done'));
   const myRole = projectRole(project.id);
   const amManager = myRole === 'manager';
 
@@ -255,19 +252,11 @@ export default function ProjectDetail() {
 
         {!tasksLoaded(project.id) ? <p className="muted">Loading tasks…</p> : (
           <>
-            {open.length === 0 && <p className="empty">No open tasks.</p>}
-            {groups.unclaimed.length > 0 && <Group id="g-unclaimed" title="Needs someone" tasks={groups.unclaimed} />}
-            {groups.todo.length > 0 && <Group id="g-todo" title="To do" tasks={groups.todo} />}
-            {groups.doing.length > 0 && <Group id="g-doing" title="In progress" tasks={groups.doing} />}
-            {groups.waiting.length > 0 && <Group id="g-waiting" title="Waiting" tasks={groups.waiting} />}
-            {done.length > 0 && (
-              <div className="stack-md">
-                <button type="button" className="textlink" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-                  {showDone ? 'Hide' : 'Show'} {done.length} done {done.length === 1 ? 'task' : 'tasks'}
-                </button>
-                {showDone && <TaskList tasks={done} showProject={false} />}
-              </div>
-            )}
+            <div className="stack-sm">
+              <CategoryBar name="project-view" value={category} onChange={setCategory} />
+              <TreeTools label="Project task filters"><IncludeDone category={category} checked={includeDone} onChange={setIncludeDone} /></TreeTools>
+            </div>
+            <TaskList tasks={shown} showProject={false} empty={EMPTY[category]} />
           </>
         )}
 

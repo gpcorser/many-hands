@@ -403,6 +403,12 @@ service cloud.firestore {
           && isOrgAdmin(existing().orgId)
           && changedOnly(['status'])
           && incoming().status == 'revoked')
+        // Decline: the verified invitee turns down a pending invite. Nothing else changes and nothing is
+        // granted; a declined invite can never be accepted (accepting needs 'pending').
+        || (existing().status == 'pending'
+          && existing().email == verifiedEmail()
+          && changedOnly(['status'])
+          && incoming().status == 'declined')
       );
       allow delete: if isOrgAdmin(existing().orgId);
     }

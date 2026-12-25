@@ -44,9 +44,9 @@ export default function People() {
   if (!shared.length) {
     return (
       <>
-        <PageBar title="People" />
+        <PageBar title="Members" />
         <div className="page-body page-tight">
-          <p className="muted">People appear here once you're in an organization. Your Personal workspace is only you.</p>
+          <p className="muted">Members appear here once you're in an organization. Your Personal workspace is only you.</p>
           <p><Link to="/projects" className="textlink">Start or join an organization<Icons.chevron /></Link></p>
         </div>
       </>
@@ -73,7 +73,7 @@ export default function People() {
 
   return (
     <>
-      <PageBar title="People">
+      <PageBar title="Members">
         <button type="button" className={`icon-btn${inviting ? ' is-on' : ''}`} aria-expanded={inviting} aria-controls="people-invite"
           aria-label="Invite member" onClick={() => setInviting((v) => !v)}>
           <Icons.plus />
@@ -83,7 +83,7 @@ export default function People() {
         {inviting && <div id="people-invite"><InvitePanel defaultOrgId={currentOrg?.id} onCancel={() => setInviting(false)} /></div>}
         {everyoneCount > 4 && (
           <div className="list-tools member-tools" role="search">
-            <label className="sr-only" htmlFor="member-search">Search people by name, email or phone</label>
+            <label className="sr-only" htmlFor="member-search">Search members by name, email or phone</label>
             <input id="member-search" ref={searchRef} type="search" className="field field-compact" placeholder="Search by name, email or phone"
               autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
@@ -94,10 +94,10 @@ export default function People() {
         {!others.length ? (
           <p className="empty">No other members.</p>
         ) : query && !groups.length ? (
-          <p className="empty">Nobody matches "{query}". <button type="button" className="textlink" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>Clear search</button></p>
+          <p className="empty">No member matches "{query}". <button type="button" className="textlink" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>Clear search</button></p>
         ) : tight ? (
           // Tight display: one row per membership, Org | Member | Role. Someone in two organizations has two rows.
-          <div role="table" className="flat flat-people" aria-label="People by organization">
+          <div role="table" className="flat flat-people" aria-label="Members by organization">
             <div role="rowgroup">
               <div role="row" className="flat-row flat-head">
                 <span role="columnheader" className="flat-th c-org">Org</span>
@@ -120,7 +120,7 @@ export default function People() {
             </div>
           </div>
         ) : (
-          <ul className="tree people-tree" aria-label="People by organization">
+          <ul className="tree people-tree" aria-label="Members by organization">
             {groups.map(({ org, members, total }) => {
               const open = isOpen(org.id);
               const kids = `people-o-${org.id}`;
@@ -136,7 +136,7 @@ export default function People() {
                   <ul id={kids} className="row-list people-list" hidden={!open}>
                     {members.map((m) => (
                       <li key={m.uid}>
-                        {/* The organization travels with the link, so the person page opens "In <this organization>". */}
+                        {/* The organization travels with the link, so the member page opens "In <this organization>". */}
                         <Link to={personLink(m, org)} className="person-row">
                           <PersonAvatar uid={m.uid} name={m.name} orgId={org.id} size={32} />
                           <span className="person-row-text">

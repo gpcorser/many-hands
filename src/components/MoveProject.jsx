@@ -45,7 +45,7 @@ function Preview({ plan, choices, setChoices }) {
       )}
       <p><span className="lbl-inline">Loses access:</span> {plan.lose.length ? list(plan.lose) : 'no one'}</p>
       {counts.invites > 0 && (
-        <p>{plural(counts.invites, 'pending invitation to this project is', 'pending invitations to this project are')} cancelled. An invitation never grants access to the destination; invite people again from <OrgName>{plan.destination}</OrgName> if needed.</p>
+        <p>{plural(counts.invites, 'pending invitation to this project is', 'pending invitations to this project are')} cancelled. An invitation never grants access to the destination; invite members again from <OrgName>{plan.destination}</OrgName> if needed.</p>
       )}
       <p className="muted-sm">No one is invited or added automatically.</p>
       {plan.needs.removeMembers && (
@@ -60,7 +60,7 @@ function Preview({ plan, choices, setChoices }) {
           <input type="checkbox" checked={choices.unassign}
             onChange={(e) => setChoices({ ...choices, unassign: e.target.checked })} />
           <span>
-            Unassign {plural(plan.tasksToUnassign, 'task', 'tasks')} held by people outside {plan.destination}:{' '}
+            Unassign {plural(plan.tasksToUnassign, 'task', 'tasks')} held by members outside {plan.destination}:{' '}
             {list(plan.assigneesOutside.map((a) => `${a.name} (${a.count})`))}
           </span>
         </label>
@@ -199,7 +199,7 @@ export function FinishMove({ project }) {
               </label>
               <label className="check-row">
                 <input type="checkbox" checked={choices.unassign} onChange={(e) => setChoices({ ...choices, unassign: e.target.checked })} />
-                <span>Unassign tasks held by people who aren’t in this organization</span>
+                <span>Unassign tasks held by members who aren’t in this organization</span>
               </label>
             </>
           )}

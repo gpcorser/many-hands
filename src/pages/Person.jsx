@@ -80,7 +80,7 @@ export default function Person() {
   if (!person) {
     return (
       <>
-        <PageBar title="Person not found" back={{ to: '/people', label: 'People' }} />
+        <PageBar title="Member not found" back={{ to: '/people', label: 'Members' }} />
         <div className="page-body page-tight">
           <p className="muted">You can only see members who share an organization with you.</p>
         </div>
@@ -99,7 +99,7 @@ export default function Person() {
 
   return (
     <>
-      <PageBar title={person.name} back={{ to: '/people', label: 'People' }} sub={context ? <>In <OrgName>{context.name}</OrgName></> : null} />
+      <PageBar title={person.name} back={{ to: '/people', label: 'Members' }} sub={context ? <>In <OrgName>{context.name}</OrgName></> : null} />
       <div className="page-body page-tight">
         {others.length > 0 && <AlsoIn orgs={others} />}
         <div className="contact-actions" role="group" aria-label={`Contact ${person.name}`}>

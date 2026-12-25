@@ -74,7 +74,7 @@ function PhotoPicker({ uid, name, hasPhoto, orgIds }) {
       )}
       <ErrorNote>{error}</ErrorNote>
       {notice && <div role="status" className="saved-note">{notice}</div>}
-      <p className="muted-sm">Only people in your organizations see it. Resized on this device before upload.</p>
+      <p className="muted-sm">Only members of your organizations see it. Resized on this device before upload.</p>
     </section>
   );
 }
@@ -145,7 +145,7 @@ export default function EditProfile() {
       <div className="form-head">
         <PhotoPicker uid={user.uid} name={member.name} hasPhoto={Boolean(member.photo)} orgIds={orgs.filter((o) => o.kind !== 'personal').map((o) => o.id)} />
       </div>
-      <FormHead title="Your details." subtitle="Only you can change these. People in your organizations see them." />
+      <FormHead title="Your details." subtitle="Only you can change these. Members of your organizations see them." />
       <form className="form" aria-label="Edit profile" onSubmit={submit}>
         <label className="lbl">Name
           <input className="field" type="text" autoComplete="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />

@@ -15,12 +15,15 @@ async function signUp(page, { name, email }) {
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 }
 
+// Creating is a visible button (Add project, Add organization) on Today, My tasks and All Tasks; the
+// getting-started screen has New organization / New project.
+const ADD_NAME = { 'New organization': 'Add organization', 'New project': 'Add project' };
 async function boardAction(page, name) {
   const direct = page.getByRole('button', { name, exact: true });
-  const more = page.getByRole('button', { name: 'More actions' });
-  await expect(direct.or(more).first()).toBeVisible();
-  if (!(await direct.first().isVisible())) await more.click();
-  await direct.first().click();
+  const add = page.getByRole('button', { name: ADD_NAME[name] || name, exact: true });
+  await expect(direct.or(add).first()).toBeVisible();
+  if (await direct.first().isVisible()) await direct.first().click();
+  else await add.first().click();
 }
 
 async function startOrgAndProject(page, orgName, projectName) {
@@ -149,7 +152,7 @@ test('Include done, clearing dates, and Back keep the navigation; unsaved edits 
   const panel = page.getByRole('dialog', { name: 'Plant bulbs' });
   // The navigation stays visible and usable over task details.
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('link', { name: 'Projects' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'All Tasks' })).toBeVisible();
   await panel.getByRole('button', { name: 'Edit details' }).click();
   await panel.getByLabel('Follow up on').fill(today);
   await panel.getByRole('button', { name: 'Clear follow up on' }).click();
@@ -175,12 +178,12 @@ test('Include done, clearing dates, and Back keep the navigation; unsaved edits 
   const blur = () => page.evaluate(() => document.activeElement?.blur());
   await blur();
   page.once('dialog', (d) => { expect(d.message()).toBe('Discard your unsaved changes?'); d.dismiss(); });
-  await nav.getByRole('link', { name: 'Projects' }).click();
+  await nav.getByRole('link', { name: 'All Tasks' }).click();
   await expect(reopened.getByLabel('Title')).toHaveValue('Plant tulip bulbs');
   await blur();
   page.once('dialog', (d) => d.accept());
-  await nav.getByRole('link', { name: 'Projects' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+  await nav.getByRole('link', { name: 'All Tasks' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'All Tasks' })).toBeVisible();
 
   // Calendar has a Back button and keeps the navigation. With history Back returns; entered directly it goes to Today.
   await page.goto('./#/tasks');
@@ -243,7 +246,7 @@ test('Me and People open the real forms; Tight display flattens lists and is rem
   const table = page.getByRole('table', { name: 'To Do tasks' });
   await expect(table).toBeVisible();
   for (const name of ['Org', 'Proj', 'Task']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
-  if (!phone) for (const name of ['Person', 'Status']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
+  if (!phone) for (const name of ['Member', 'Status']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
   await expect(expandButton(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Expand / })).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: /Include done/ })).toBeVisible(); // kept, without the button
@@ -261,7 +264,7 @@ test('Me and People open the real forms; Tight display flattens lists and is rem
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Empty corner' })).toBeVisible();
   await page.goto('./#/projects');
-  const board = page.getByRole('table', { name: 'Projects and tasks' });
+  const board = page.getByRole('table', { name: 'All tasks by organization and project' });
   await expect(board.getByRole('row').filter({ hasText: 'Empty corner' })).toContainText('No tasks to do');
   await expect(expandButton(page)).toHaveCount(0);
   await tightAligned(board); // long names, an empty row and empty Person/Status cells
@@ -306,7 +309,7 @@ test('Me and People open the real forms; Tight display flattens lists and is rem
   // Back to Tight display at 320px and at large text: headings still line up with their cells.
   await page.goto('./#/me');
   await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
-  for (const [path, name] of [['./#/tasks', 'To Do tasks'], ['./#/projects', 'Projects and tasks']]) {
+  for (const [path, name] of [['./#/tasks', 'To Do tasks'], ['./#/projects', 'All tasks by organization and project']]) {
     await page.goto(path);
     const t = page.getByRole('table', { name });
     await tightAligned(t);
@@ -363,15 +366,18 @@ test('the category bar and tools stay visible while scrolling on Today, My tasks
 
   for (const path of ['./#/', './#/tasks', './#/projects']) {
     await page.goto(path);
-    await page.reload(); // a new visit: fully collapsed
+    await page.reload(); // a new visit: fully expanded
     const bar = page.locator('.list-toolbar');
     const expand = expandButton(page);
     const includeDone = page.getByRole('checkbox', { name: /Include done/ });
     await expect(bar.getByRole('radiogroup', { name: 'Which tasks' })).toBeVisible();
     expect(await bar.getByRole('radio').evaluateAll((els) => els.map((e) => e.closest('label').textContent.trim())))
       .toEqual(['To Do', 'Waiting', 'Delegated', 'Done']);
-    await expect(expand).toHaveText('Expand One Level');
+    await expect(expand).toHaveText('Collapse All');
+    await expect(page.getByRole('link', { name: 'Supper job 12' })).toBeVisible();
     // Three steps and back.
+    await expand.click();
+    await expect(expand).toHaveText('Expand One Level');
     await expand.click();
     await expect(expand).toHaveText('Expand All');
     await expand.click();
@@ -385,7 +391,8 @@ test('the category bar and tools stay visible while scrolling on Today, My tasks
     const pageBar = await page.locator('.page-bar').boundingBox();
     const box = await bar.boundingBox();
     expect(Math.abs(box.y - (phone ? pageBar.y + pageBar.height : 0))).toBeLessThan(2);
-    for (const control of [expand, includeDone]) {
+    const creators = ['Add task', 'Add project', 'Add organization'].map((name) => bar.getByRole('button', { name, exact: true }));
+    for (const control of [expand, includeDone, ...creators]) {
       const b = await control.boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
       expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1);
@@ -404,21 +411,31 @@ test('the category bar and tools stay visible while scrolling on Today, My tasks
     await noSideScroll(page);
   }
 
-  // Projects on a narrow phone: the toolbar wraps (Include archived may take the second line); nothing is cut
-  // off or scrolls sideways, and the order stays button, Include done, Include archived.
+  // All Tasks on a narrow phone: the toolbar wraps (Include archived and the creation buttons may take later
+  // lines); nothing is cut off or scrolls sideways, and the order stays button, Include done, Include archived,
+  // then Add task, Add project, Add organization. Same on Today and My tasks (without Include archived).
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto('./#/projects');
-  const filters = page.getByRole('group', { name: 'Filters' });
-  const parts = await filters.locator(':scope > *').evaluateAll((els) => els.map((e) => {
-    const r = e.getBoundingClientRect();
-    return { text: e.textContent.trim(), left: r.left, right: r.right, top: r.top };
-  }));
-  expect(parts.map((p) => p.text)).toEqual(['Expand One Level', 'Include done', 'Include archived']);
-  const vw = await page.evaluate(() => document.documentElement.clientWidth);
-  for (const p of parts) {
-    expect(p.left).toBeGreaterThanOrEqual(0);
-    expect(p.right).toBeLessThanOrEqual(vw + 0.5);
+  for (const [path, group, count] of [['./#/projects', 'Filters', 4], ['./#/', 'List tools', 3], ['./#/tasks', 'List tools', 3]]) {
+    await page.goto(path);
+    const tools = page.getByRole('group', { name: group });
+    const parts = await tools.locator(':scope > *, .create-btn').evaluateAll((els) => els.map((e) => {
+      const r = e.getBoundingClientRect();
+      return { cls: e.className.split(' ')[0], text: e.textContent.trim(), left: r.left, right: r.right, top: r.top };
+    }));
+    const top = parts.filter((p) => p.cls !== 'create-btn');
+    expect(top.length).toBe(count);
+    expect(top[0].text).toMatch(/^(Expand One Level|Expand All|Collapse All)$/);
+    expect(top[1].text).toBe('Include done');
+    if (count === 4) expect(top[2].text).toBe('Include archived');
+    expect(top[count - 1].cls).toBe('create-tools');
+    expect(parts.filter((p) => p.cls === 'create-btn').map((p) => p.text)).toEqual(['Task', 'Project', 'Organization']);
+    const vw = await page.evaluate(() => document.documentElement.clientWidth);
+    for (const p of parts) {
+      expect(p.left, `${p.text} on ${path}`).toBeGreaterThanOrEqual(0);
+      expect(p.right, `${p.text} on ${path}`).toBeLessThanOrEqual(vw + 0.5);
+    }
+    expect(top[count - 1].top).toBeGreaterThanOrEqual(top[0].top); // never above the button: same line or later
+    await noSideScroll(page);
+    await page.screenshot({ path: `test-results/toolbar-320-${path === './#/' ? 'today' : path.slice(4)}-${info.project.name}.png` });
   }
-  expect(parts[2].top).toBeGreaterThanOrEqual(parts[0].top); // never above the button: same line or the next
-  await noSideScroll(page);
 });

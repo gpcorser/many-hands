@@ -9,6 +9,8 @@ import { watchOrgTasks, watchTaskActivity, watchTaskComments } from '../services
 import { subscribeToConversations } from './chat.js';
 import { unreadConversations } from './chat-contract.js';
 import { watchReadStates } from '../services/chatReads.js';
+import { watchMyInvites } from '../services/invites.js';
+import { actionableInvites } from './invitations.js';
 
 const DataContext = createContext(null);
 export const useData = () => useContext(DataContext);
@@ -78,7 +80,7 @@ const CURRENT_ORG_KEY = 'mh-current-org';
  * screens can show a clear error instead of loading forever.
  */
 export function DataProvider({ children }) {
-  const { user, member } = useAuth();
+  const { user, member, emailVerified } = useAuth();
   const uid = user.uid;
   const myPhoto = member?.photo || null;
   const [orgMemberships, setOrgMemberships] = useState(null);
@@ -119,6 +121,25 @@ export function DataProvider({ children }) {
       setReadStates(new Map());
     });
   }, [uid]);
+
+  // Invitations made out to my VERIFIED email: the only ones the rules let me read. They show in Messages.
+  // null while loading, [] when unverified (nothing can be read yet) or refused.
+  const [myInvites, setMyInvites] = useState(null);
+  // Expiry is checked against the clock, so re-check once a minute while any are open.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    setMyInvites(null);
+    if (!emailVerified || !user.email) { setMyInvites([]); return undefined; }
+    return watchMyInvites(db, user.email, setMyInvites, (e) => {
+      console.error(e);
+      setMyInvites([]);
+    });
+  }, [emailVerified, user.email]);
+  useEffect(() => {
+    if (!myInvites?.length) return undefined;
+    const timer = setInterval(() => setClock(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, [myInvites]);
 
   const orgIds = useMemo(() => (orgMemberships || []).map((m) => m.orgId).sort(), [orgMemberships]);
 
@@ -225,6 +246,8 @@ export function DataProvider({ children }) {
     // Read/unread doesn't depend on this: old conversations can still be read and marked.
     const canReplyTo = (otherId) => otherId !== uid && personById.has(otherId);
     const unread = conversations ? unreadConversations(conversations, uid, readStates) : [];
+    // Wait for my memberships, so an invitation I've already used never flashes up as new.
+    const invitations = orgMemberships === null ? [] : actionableInvites(myInvites || [], { inOrg: (id) => roleByOrg.has(id), inProject: (id) => roleByProject.has(id), now: clock });
 
     // This version reads tasks per organization. If every organization's task query is refused, the
     // database is still on the previous rules (the app was published before the rules): say so.
@@ -261,18 +284,26 @@ export function DataProvider({ children }) {
         .sort((a, b) => a.name.localeCompare(b.name)),
       directory: (orgId) => (directories[orgId] || []).slice().sort((a, b) => a.name.localeCompare(b.name)),
       personById,
+      // True until every organization's member directory has answered once (the message composer waits for it).
+      directoriesLoading: orgIds.some((id) => directories[id] === undefined),
       nameOf: (id) => (id === uid ? 'You' : personById.get(id)?.name || 'A former member'),
       conversations,
       conversationsError,
       canReplyTo,
       readStates,
+      // Conversations with something unread; open invitations count separately (both feed the badge).
       unreadCount: unread.length,
+      unreadConversationCount: unread.length,
+      invitations,
+      inviteRows: myInvites || [],
+      invitationsLoaded: myInvites !== null,
+      emailVerified,
       unreadIds: new Set(unread.map((c) => c.id)),
       photoOf,
       // Used by permission checks in src/lib/permissions.js.
       can: { uid, orgRole, projectRole },
     };
-  }, [myPhoto, updating, uid, orgMemberships, orgIds, orgDocs, directories, orgProjectLists, orgTaskLists, orgRosters, chosenOrgId, setCurrentOrgId, conversations, conversationsError, readStates]);
+  }, [myPhoto, updating, uid, emailVerified, myInvites, clock, orgMemberships, orgIds, orgDocs, directories, orgProjectLists, orgTaskLists, orgRosters, chosenOrgId, setCurrentOrgId, conversations, conversationsError, readStates]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

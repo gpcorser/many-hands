@@ -1,10 +1,10 @@
-// The Organization → Project → Task tree used by Projects, Today and My tasks. Organizations are blue,
+// The Organization → Project → Task tree used by All Tasks, Today and My tasks. Organizations are blue,
 // projects orange; each triangle is its own button (aria-expanded), and each name opens its details.
 // Task rows never repeat their organization or project.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
-import { EXPAND_ACTION, EXPAND_LABEL, groupSummary, plural, projectSummary, readVisit, treeExpansion, writeVisit } from '../lib/board.js';
+import { EXPAND_ACTION, EXPAND_LABEL, HIERARCHY_HEADING, groupSummary, plural, projectSummary, readVisit, treeExpansion, writeVisit } from '../lib/board.js';
 import { TASK_CATEGORIES, includeDoneState } from '../lib/categories.js';
 import { formatDue, isOverdue } from '../lib/dates.js';
 import { TaskLink } from './cards.jsx';
@@ -35,7 +35,7 @@ export function TreeOrgName({ org, children }) {
 
 /** Counts for the task screens: tasks only (every listed project has at least one). */
 export const taskCountSummary = { org: (g) => plural(g.taskCount, 'task'), project: (p) => plural(p.taskCount, 'task') };
-/** Counts for Projects: projects and tasks, and "No tasks" for an empty project. */
+/** Counts for All Tasks: projects and tasks, and "No tasks" for an empty project. */
 export const boardSummary = { org: groupSummary, project: projectSummary };
 
 export function OrgLine({ group, open, onToggle, controls, state = 'ready', summary = boardSummary }) {
@@ -68,7 +68,7 @@ export function Due({ row }) {
   return <span className={`tree-due${late ? ' is-late' : ''}`}>{late ? 'Overdue · ' : 'Due '}{formatDue(row.due)}</span>;
 }
 
-/** The default task row content: title (opens the task), then person · status · due. */
+/** The default task row content: title (opens the task), then member · status · due. */
 export function TaskRowContent({ row, badges = null, action = null, showDue = true }) {
   return (
     <>
@@ -92,9 +92,12 @@ export function TaskRowContent({ row, badges = null, action = null, showDue = tr
  */
 export function TreeList({
   board, isOpen, toggle, label, idPrefix = 'tree', stateOf = () => 'ready', notice = null, summary = boardSummary,
-  emptyText = 'No tasks', renderTask = (row) => <TaskRowContent row={row} />,
+  emptyText = 'No tasks', renderTask = (row) => <TaskRowContent row={row} />, heading = true,
 }) {
   return (
+    <>
+    {/* The same column heading as the desktop table, whether the tree is expanded or collapsed. */}
+    {heading && <p className="tree-head" id={`${idPrefix}-head`}>{HIERARCHY_HEADING}</p>}
     <ul className="tree" aria-label={label}>
       {board.groups.map((g) => {
         const orgOpen = isOpen('org', g.org.id);
@@ -132,6 +135,7 @@ export function TreeList({
         );
       })}
     </ul>
+    </>
   );
 }
 
@@ -152,7 +156,7 @@ export function ExpandButton({ board, isOpen, onAction }) {
   );
 }
 
-/** People's version: "Collapse" when every group is open, otherwise "Expand". */
+/** Members' version: "Collapse" when every group is open, otherwise "Expand". */
 export function GroupsButton({ label, onExpand, onCollapse }) {
   if (!label) return null;
   return (
@@ -164,7 +168,7 @@ export function GroupsButton({ label, onExpand, onCollapse }) {
 
 /**
  * The tools row above a list: the expansion button first (leftmost), then the filters (Include done, and on
- * Projects Include archived). It wraps onto more lines on narrow screens and at large text sizes instead of
+ * All Tasks Include archived), then any creation buttons. It wraps onto more lines on narrow screens and at large text sizes instead of
  * clipping or scrolling sideways. expand: props for ExpandButton, or null (Tight display, empty lists).
  */
 export function TreeTools({ expand = null, label = 'List tools', children }) {
@@ -200,7 +204,7 @@ export function IncludeDone({ category = 'todo', checked, onChange }) {
   return <ToolCheck label="Include done" checked={checked} onChange={onChange} disabled={!state.applies} disabledValue={state.effective} note={state.note} />;
 }
 
-/** To Do | Waiting | Delegated | Done: the same bar on Today, My tasks, Projects and project details. */
+/** To Do | Waiting | Delegated | Done: the same bar on Today, My tasks, All Tasks and project details. */
 export function CategoryBar({ value, onChange, name }) {
   return <Segmented label="Which tasks" hideLabel name={name} options={TASK_CATEGORIES} value={value} onChange={onChange} />;
 }

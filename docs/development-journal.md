@@ -626,3 +626,26 @@ Firestore rules, schema, data, IDs and permissions. The project move, status/Und
 - **In the app:** the sidebar and sign-in mark (`Logo` in `src/components/ui.jsx`) shows the same 192px image in its rounded square; it used to be a drawn SVG hand. `--logo-bg` is the icon's green, so the square looks the same while the image loads.
 - **Unchanged:** `favicon.svg` (the old drawn hand) is removed. The browser theme colour (#1F5E4E) and the manifest colours are unchanged.
 - **Installed copies:** home-screen icons on installed copies update when the operating system next refreshes the web app's manifest. That can take a while, or need a reinstall, depending on the platform.
+
+## 2026-12-25 (later): All Tasks, Members, invitations in Messages, compose, calendar ownership
+
+### What changed
+- Navigation: **All Tasks** (was Projects) and **Members** (was People); the sidebar no longer repeats the account as a link with the user's name (Me stays). Projects themselves are unchanged.
+- Invitations appear in **Messages** for the invited, verified address, with an unread badge, **Accept invitation** and **Decline**. Repeats fold into one; accepted, declined, revoked, expired or already-satisfied ones aren't shown. The inviter's confirmation now says the invitation will appear in the recipient's Messages; a link is optional, tucked under "Optional: copy a link to the app".
+- Messages has a **+ New message** composer (members you share an organization with only; existing conversations are reused).
+- Calendar: **Mine only | All**, mine highlighted, others gray, "Responsible: …" in the day's list.
+- Today, My tasks and All Tasks: **Add task / Add project / Add organization** buttons after the filters (the three-dot menu on All Tasks is gone; Invite member is its own icon button), the column heading **Org > Proj > Tasks**, and a fully expanded start.
+- "People"/"Person" became "Members"/"Member" where they mean app participants. Wording about an outside delegate is unchanged.
+
+### Deployment order
+Rules first (one new branch: the invitee may decline). See docs/deploying-rules.md, "Release: All Tasks, Members, invitations in Messages…". No indexes.
+
+### Tests
+- Unit (`tests/release-messages.test.js`): actionable invitations, repeats, already-a-member, badge label, composer recipients, calendar filter, headings, expansion, navigation labels.
+- Rules (`tests/invitations-messages.rules.test.js`): discovery only by verified email; nobody else can query or read; new and existing users accept with the invited role; duplicates used up together; decline only by the invitee and only while pending; declined can't be accepted; composer reach limited to shared organizations.
+- e2e (`tests/e2e/release-messages.spec.js` plus updated specs): the whole invitation flow in Messages (repeat, decline, unrelated account sees nothing), composing and thread reuse, calendar ownership, creation buttons and dialogs, 320px toolbar wrapping, sticky toolbar with the new buttons, initial expansion.
+
+### Known limitations
+- The invitee must confirm their email address (Firebase's verification email) before invitations can be read; that's the privacy boundary. No invitation email is sent.
+- Members of an organization that only you belong to don't exist, so the composer shows its empty state until you share an organization with someone.
+

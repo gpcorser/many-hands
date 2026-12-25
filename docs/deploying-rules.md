@@ -195,6 +195,31 @@ The rules allow one new thing, and nothing else changes: a task may carry an opt
 
 **Rollback.** Revert the merge first. Restoring the previous rules is optional, but do it only after the revert: under the old rules, a task that has a `delegatedTo` value can't be edited at all until that field is removed.
 
+## Release: All Tasks, Members, invitations in Messages, compose, calendar ownership
+
+**Deploy the Firestore rules first, then merge the app.** This release needs **only `firestore.rules`**: no indexes, no Storage, no data changes.
+
+The rules allow one new thing: the **invitee** may decline their own invitation.
+- `invites/{id}` update, new branch: the invite is `pending`, its `email` equals the signed-in account's **verified** email, only `status` changes, and it becomes `declined`. A declined invite can never be accepted (accepting needs `pending`).
+- Nothing else changes. Reading invitations is unchanged: org owners/admins read their organization's; the invitee reads only invites whose `email` equals their verified email. That existing rule is what lets Messages find a person's invitations with `where('email', '==', <verified email>)`, a single-field equality query that needs **no composite index**.
+- Accepting several invitations to the same organization and project in one batch needs no rule change: each one passes the existing accept branch because the batch creates (or already has) the memberships it grants.
+- Messaging rules are unchanged. The composer uses the existing conversation id (two sorted uids) and the existing create/send rules, which already require the two people to share the conversation's organization.
+
+| State | What happens | Safe? |
+| --- | --- | --- |
+| **New rules, old app** | The old app never declines; everything else is as before. | Yes |
+| **New app, old rules** | **Decline** is refused ("You don't have permission to do that.") and nothing is written; the invitation stays in Messages. Accept, compose, the calendar filter and everything else work. | Yes, but Decline doesn't work: deploy the rules first |
+| **Cached PWAs** | Behave as "old app" until reopened. | Yes |
+
+**Order:**
+1. Check out this pull request's reviewed commit and run `npm.cmd run test:rules` (includes `tests/invitations-messages.rules.test.js`).
+2. Deploy `firestore.rules` to `many-hands-7ebea` (dry run first, as above).
+3. Merge only after "Deploy complete!". Merging publishes the app; it never deploys the rules.
+
+**No data changes, no indexes.** Existing pending invitations simply start appearing in the invitee's Messages once their email is confirmed.
+
+**Rollback.** Revert the merge. Restoring the previous rules is optional; invitations already declined stay declined either way (the old rules can't accept them, because accepting needs `pending`).
+
 ## Automated deployment (not configured)
 
 `.github/workflows/deploy-firestore-rules.yml` can deploy the rules from GitHub, but it is **manual only** and needs credentials that don't exist yet:

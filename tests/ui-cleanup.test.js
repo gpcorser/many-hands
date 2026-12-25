@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  EXPAND_ACTION, EXPAND_LABEL, allClosedDuringSearch, buildBoard, collapsedView, entryView, expandedView, firstLevelView, openChecker,
+  EXPAND_ACTION, EXPAND_LABEL, allClosedDuringSearch, buildBoard, collapsedView, entryView, expandedView, firstLevelView, initialView, openChecker,
   peopleExpansion, searchClosedFor, toggled, treeExpansion, viewFor,
 } from '../src/lib/board.js';
 import { filterMembers } from '../src/lib/filter.js';
@@ -73,8 +73,26 @@ test('fully collapsed stays collapsed when data arrives later; the first level k
     tasks: [...tasks, { id: 't3', projectId: 'lp', title: 'Late task', status: 'todo' }], personName: () => 'Someone' });
   assert.equal(label(later, openChecker({ view: collapsedView() })), 'Expand One Level', 'the new organization starts closed too');
   assert.equal(label(later, openChecker({ view: firstLevelView() })), 'Expand All', 'and open at the first level');
-  // Expand All was computed before the new project existed: it now has something left to open.
-  assert.equal(label(later, openChecker({ view: expandedView(board()) })), 'Expand All');
+  // Expanded stays expanded: an organization or project that loads later opens too.
+  assert.equal(label(later, openChecker({ view: expandedView(board()) })), 'Collapse All');
+});
+
+test('every task screen starts fully expanded; the button first says Collapse All and the cycle is kept', () => {
+  const b = board();
+  assert.equal(label(b, openChecker({ view: initialView() })), 'Collapse All');
+  let view = initialView();
+  const steps = [];
+  for (let i = 0; i < 4; i += 1) {
+    const state = treeExpansion(b, openChecker({ view }));
+    steps.push(EXPAND_LABEL[state]);
+    view = viewFor(EXPAND_ACTION[state], b);
+  }
+  assert.deepEqual(steps, ['Collapse All', 'Expand One Level', 'Expand All', 'Collapse All']);
+  // A project closed by hand from the initial view: the label says what is left, and reopening restores it.
+  const closedOne = toggled(initialView(), 'project', 'meet');
+  assert.equal(label(b, openChecker({ view: closedOne })), 'Expand All');
+  assert.equal(openChecker({ view: closedOne })('project', 'pool'), true, 'other projects stay open');
+  assert.equal(label(b, openChecker({ view: toggled(closedOne, 'project', 'meet') })), 'Collapse All');
 });
 
 test('nothing to expand hides the button; filters and search change what counts', () => {

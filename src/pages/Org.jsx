@@ -113,7 +113,7 @@ function PendingInvites({ org }) {
           ))}
         </ul>
       ) : <p className="muted-sm">None.</p>}
-      {pastCount > 0 && <p className="muted-sm">{pastCount} accepted, cancelled or expired.</p>}
+      {pastCount > 0 && <p className="muted-sm">{pastCount} accepted, declined, cancelled or expired.</p>}
       <ErrorNote>{error}</ErrorNote>
     </section>
   );
@@ -135,7 +135,7 @@ export default function Org() {
   if (!currentOrg || currentOrg.kind !== 'org') {
     return (
       <>
-        <PageBar title="Organization" back={{ to: '/projects', label: 'Projects' }}><OrgSwitcher /></PageBar>
+        <PageBar title="Organization" back={{ to: '/projects', label: 'All Tasks' }}><OrgSwitcher /></PageBar>
         <div className="page-body page-tight">
           <p className="muted">Your personal workspace has no members or invitations: it's only ever yours.</p>
         </div>
@@ -151,7 +151,7 @@ export default function Org() {
   return (
     <>
       {/* The name appears once, in the bar. The switcher shows only the short label. */}
-      <PageBar title={org.name} titleClass="ent-org" back={{ to: '/projects', label: 'Projects' }}
+      <PageBar title={org.name} titleClass="ent-org" back={{ to: '/projects', label: 'All Tasks' }}
         sub={`You: ${ORG_ROLE[role]}${org.shortLabel && orgs.length < 2 ? ` · ${org.shortLabel}` : ''}`}>
         <OrgSwitcher />
       </PageBar>

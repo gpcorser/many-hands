@@ -4,13 +4,17 @@
 import { orgCompactName, orgFullName } from './model.js';
 import { TASK_CATEGORIES, categoryOf } from './categories.js';
 
+/** The heading of the column that holds the organization / project / task hierarchy (Today, My tasks, All Tasks). */
+export const HIERARCHY_HEADING = 'Org > Proj > Tasks';
+
 // label: desktop/full name. short: phone chip. Each key sorts one level of the tree and never moves a
 // task out of its project or a project out of its organization.
 export const BOARD_COLUMNS = [
   { key: 'org', label: 'Organization', short: 'Org', level: 'org' },
   { key: 'project', label: 'Project', short: 'Proj', level: 'project' },
-  { key: 'task', label: 'Task', short: 'Task', level: 'task' },
-  { key: 'person', label: 'Person', short: 'Who', level: 'task' },
+  // The task column holds the whole Organization > Project > Task hierarchy, whatever is expanded.
+  { key: 'task', label: HIERARCHY_HEADING, short: 'Task', level: 'task' },
+  { key: 'person', label: 'Member', short: 'Who', level: 'task' },
   { key: 'status', label: 'Status', short: 'Status', level: 'task' },
   { key: 'due', label: 'Due', short: 'Due', level: 'task' },
 ];
@@ -136,16 +140,21 @@ export const projectSummary = (p) => (p.taskCount ? plural(p.taskCount, 'task') 
 // One model for all three task screens, with three levels: organizations, projects, tasks.
 //   Fully collapsed:  organization rows only.
 //   First level:      organization and project rows, tasks hidden.
-//   All expanded:     every organization and project open, so every task shows.
-// A view keeps the default for organizations plus the exceptions, so an organization whose data arrives
-// later (tasks load per organization) follows the level the person chose instead of popping open:
+//   All expanded:     every organization and project open, so every task shows. Every screen starts here.
+// A view keeps a default for each level plus the exceptions, so an organization or project whose data
+// arrives later (tasks load per organization) follows the level the person chose instead of popping
+// open or staying shut:
 //   orgsClosed false: organizations are open unless listed in closedOrgs.
 //   orgsClosed true:  organizations are closed unless listed in openOrgs.
-// Projects are closed unless listed in openProjects. Data updates never rewrite a view.
+//   projectsOpen false: projects are closed unless listed in openProjects.
+//   projectsOpen true:  projects are open unless listed in closedProjects.
+// Data updates never rewrite a view.
 
-const view = (orgsClosed, openProjects = new Set()) => ({ orgsClosed, closedOrgs: new Set(), openOrgs: new Set(), openProjects });
+const view = (orgsClosed, projectsOpen = false) => ({
+  orgsClosed, closedOrgs: new Set(), openOrgs: new Set(), projectsOpen, openProjects: new Set(), closedProjects: new Set(),
+});
 
-/** Fully collapsed: organization rows only. Every screen starts here. */
+/** Fully collapsed: organization rows only. */
 export const collapsedView = () => view(true);
 
 /** First level: organization and project rows, tasks hidden. */
@@ -154,14 +163,21 @@ export const firstLevelView = () => view(false);
 /** The view before this release called "entry view" (organizations open, projects closed): the first level. */
 export const entryView = firstLevelView;
 
-/** Expand all: every organization and project in this board open, so every task shows. */
-export function expandedView(board) {
-  return view(false, new Set(board.groups.flatMap((g) => g.projects.map((p) => p.project.id))));
-}
+/**
+ * Expand all: every organization and project open, so every task shows, including ones that load later.
+ * (The board argument is accepted for older callers and not needed.)
+ */
+// eslint-disable-next-line no-unused-vars
+export const expandedView = (board) => view(false, true);
+
+/** What Today, My tasks and All Tasks show when a visit starts: everything expanded. */
+export const initialView = () => expandedView();
 
 /** Toggle one organization or project, returning a new state. */
 export function toggled(current, kind, id) {
-  const field = kind !== 'org' ? 'openProjects' : current.orgsClosed ? 'openOrgs' : 'closedOrgs';
+  const field = kind !== 'org'
+    ? (current.projectsOpen ? 'closedProjects' : 'openProjects')
+    : current.orgsClosed ? 'openOrgs' : 'closedOrgs';
   const next = new Set(current[field] || []);
   if (next.has(id)) next.delete(id);
   else next.add(id);
@@ -169,6 +185,7 @@ export function toggled(current, kind, id) {
 }
 
 const orgOpenIn = (v, id) => (v.orgsClosed ? Boolean(v.openOrgs?.has(id)) : !v.closedOrgs?.has(id));
+const projectOpenIn = (v, id) => (v.projectsOpen ? !v.closedProjects?.has(id) : Boolean(v.openProjects?.has(id)));
 
 /**
  * Is this organization or project open? While searching, every match is shown with its organization and
@@ -177,7 +194,7 @@ const orgOpenIn = (v, id) => (v.orgsClosed ? Boolean(v.openOrgs?.has(id)) : !v.c
  */
 export function openChecker({ view: v, searching = false, searchClosed = new Set() }) {
   if (searching) return (kind, id) => !searchClosed.has(`${kind}:${id}`);
-  return (kind, id) => (kind === 'org' ? orgOpenIn(v, id) : v.openProjects.has(id));
+  return (kind, id) => (kind === 'org' ? orgOpenIn(v, id) : projectOpenIn(v, id));
 }
 
 /**
@@ -264,7 +281,7 @@ export function visibleRows(board, isOpen) {
 
 // ---- remembered views: one visit per screen and per signed-in account ---------------------------------
 // Today, My tasks, Projects and People keep their view only for the current visit: entering from the
-// navigation starts fresh (fully collapsed), while coming back from a detail page restores it.
+// navigation starts fresh (fully expanded), while coming back from a detail page restores it.
 // In memory only, keyed by screen and uid, so one account never sees another's.
 const visits = new Map();
 const visitKey = (scope, uid) => `${scope}:${uid}`;

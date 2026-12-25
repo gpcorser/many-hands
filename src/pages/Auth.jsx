@@ -92,7 +92,7 @@ export default function AuthPage() {
           {isLogin ? (
             <button type="button" className="textlink center" onClick={forgot}>Forgot your password?</button>
           ) : (
-            <p className="hint center-text">People in organizations you join will see your name, email and phone. Only you can change them.</p>
+            <p className="hint center-text">Members of organizations you join will see your name, email and phone. Only you can change them.</p>
           )}
         </form>
       </div>

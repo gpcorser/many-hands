@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { todayItems } from '../lib/today.js';
-import { buildBoard, collapsedView, openChecker, toggled, viewFor } from '../lib/board.js';
+import { buildBoard, initialView, openChecker, toggled, viewFor } from '../lib/board.js';
 import { DEFAULT_CATEGORY, TASK_CATEGORIES, inCategory, includeDoneState } from '../lib/categories.js';
 import { formatDue } from '../lib/dates.js';
 import { PageBar } from '../components/Layout.jsx';
@@ -13,6 +13,7 @@ import {
 import { Icons } from '../components/ui.jsx';
 import { GetStarted } from './Projects.jsx';
 import FlatBoard from '../components/FlatBoard.jsx';
+import CreateButtons from '../components/CreateButtons.jsx';
 import { useDisplay } from '../lib/display.jsx';
 
 // Calendar isn't a phone tab, so Today keeps a one-tap way there (desktops have it in the sidebar).
@@ -35,8 +36,8 @@ function ReasonBadges({ task, reasons, short = false }) {
   );
 }
 
-// Each visit starts fully collapsed, on To Do, with Include done off.
-const FRESH = () => ({ view: collapsedView(), category: DEFAULT_CATEGORY, includeDone: false });
+// Each visit starts fully expanded, on To Do, with Include done off.
+const FRESH = () => ({ view: initialView(), category: DEFAULT_CATEGORY, includeDone: false });
 
 // What Today says when a category has nothing today.
 const EMPTY = {
@@ -91,6 +92,7 @@ export default function Today() {
           <CategoryBar name="today-view" value={category} onChange={(next) => update({ category: next })} />
           <TreeTools expand={tight || !items.length ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
             <IncludeDone category={category} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
+            <CreateButtons />
           </TreeTools>
         </ListToolbar>
         {!items.length ? (

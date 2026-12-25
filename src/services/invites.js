@@ -2,7 +2,9 @@
 //   - addressed to one email, and only usable by an account that has VERIFIED that email,
 //   - expire (at most 14 days after it was made),
 //   - single-use (accepting flips it from pending to accepted in the same write that grants access).
-// Many Hands does not send email. The person inviting shares the app link themselves.
+// Many Hands does not send email. The invitee finds the invitation in Messages after signing in with the
+// invited address and confirming it (their own query by verified email, which the rules allow). A link to
+// the app can still be shared, but is never needed.
 import { Timestamp, collection, doc, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { INVITE_DAYS, normalizeEmail, orgMemberId, projectMemberId } from '../lib/model.js';
 import { newId, requireOnline, watch } from './common.js';
@@ -44,10 +46,16 @@ export const isExpired = (invite, now = Date.now()) => (invite.expiresAt?.toMill
  * Accepts an invite as the signed-in, email-verified person. card = their { name, email, phone }.
  * `already` says which memberships they already have, so we only create what's missing.
  */
-export async function acceptInvite(db, uid, card, invite, already = { org: false, project: false }) {
+export async function acceptInvite(db, uid, card, invite, already = { org: false, project: false }, duplicateIds = []) {
   requireOnline();
   const batch = writeBatch(db);
   batch.update(doc(db, 'invites', invite.id), { status: 'accepted', acceptedBy: uid, acceptedAt: serverTimestamp() });
+  // Older pending invitations to the same organization and project are used up in the same write, so they
+  // don't linger as "pending" for the people who sent them. The rules accept each one only because this
+  // write creates (or already has) the memberships they grant.
+  for (const id of duplicateIds) {
+    batch.update(doc(db, 'invites', id), { status: 'accepted', acceptedBy: uid, acceptedAt: serverTimestamp() });
+  }
   if (!already.org) {
     batch.set(doc(db, 'orgMembers', orgMemberId(invite.orgId, uid)), {
       orgId: invite.orgId,
@@ -74,6 +82,19 @@ export async function acceptInvite(db, uid, card, invite, already = { org: false
   }
   await batch.commit();
 }
+
+/** The invitee says no. Duplicates for the same organization and project are declined with it. */
+export async function declineInvite(db, inviteIds) {
+  requireOnline();
+  const batch = writeBatch(db);
+  for (const id of inviteIds) batch.update(doc(db, 'invites', id), { status: 'declined' });
+  await batch.commit();
+}
+
+/** Other pending, unexpired invitations in `rows` for the same organization and project as `invite`. */
+export const duplicatesOf = (invite, rows, now = Date.now()) => (rows || []).filter((i) => i.id !== invite.id
+  && i.status === 'pending' && !isExpired(i, now)
+  && i.orgId === invite.orgId && (i.projectId || null) === (invite.projectId || null));
 
 export const myInvitesQuery = (db, email) => query(collection(db, 'invites'), where('email', '==', normalizeEmail(email)));
 export const orgInvitesQuery = (db, orgId) => query(collection(db, 'invites'), where('orgId', '==', orgId));

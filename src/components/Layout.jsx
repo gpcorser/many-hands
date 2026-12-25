@@ -6,18 +6,18 @@ import { useData, useOnline } from '../lib/data.jsx';
 import { useTheme } from '../lib/theme.jsx';
 import { orgCompactName, orgFullName } from '../lib/model.js';
 import AssistantMount from '../assistant/index.jsx';
-import { Avatar, Icons, Loading, Logo, PopMenu } from './ui.jsx';
-import PersonAvatar from './PersonAvatar.jsx';
+import { Icons, Loading, Logo, PopMenu } from './ui.jsx';
 import { StatusUndoBar } from './StatusUndo.jsx';
-import { badgeText, messagesLinkLabel } from '../lib/chat-contract.js';
+import { badgeText } from '../lib/chat-contract.js';
+import { messagesBadgeLabel } from '../lib/invitations.js';
 import { startVisit } from '../lib/board.js';
 
 // Phones get six tabs. Calendar is one tap away from Today and My tasks; desktops list it too.
 const LINKS = [
   { to: '/', label: 'Today', icon: Icons.today, end: true },
   { to: '/tasks', label: 'My tasks', icon: Icons.tasks },
-  { to: '/projects', label: 'Projects', icon: Icons.projects },
-  { to: '/people', label: 'People', icon: Icons.members },
+  { to: '/projects', label: 'All Tasks', icon: Icons.projects },
+  { to: '/people', label: 'Members', icon: Icons.members },
   { to: '/calendar', label: 'Calendar', icon: Icons.calendar, desktopOnly: true },
   { to: '/messages', label: 'Messages', icon: Icons.messages },
   { to: '/me', label: 'Me', icon: Icons.me },
@@ -28,18 +28,19 @@ const VISIT_SCOPE = { '/': 'today', '/tasks': 'mytasks', '/projects': 'projects'
 
 // One <nav>: a bottom bar under 900px, a left sidebar from 900px up.
 export default function Layout() {
-  const { member, isAdmin } = useAuth();
+  const { isAdmin } = useAuth();
   const { dark, toggle } = useTheme();
   const links = isAdmin ? [...LINKS, ADMIN_LINK] : LINKS;
   const phoneCount = links.filter((l) => !l.desktopOnly).length;
-  const { loading: loadingNow, updating, unreadCount } = useData();
+  const { loading: loadingNow, updating, unreadCount, invitations } = useData();
   // Block the screen only for the first load. An organization added later (a new one, or Personal
   // created on the fly) loads in the background instead of remounting the page the person is on.
   const loadedOnce = useRef(false);
   if (!loadingNow) loadedOnce.current = true;
   const loading = loadingNow && !loadedOnce.current;
-  // Conversations with unread incoming messages, or marked unread (see chat-contract.js).
-  const unread = unreadCount;
+  // Conversations with unread incoming messages, or marked unread (see chat-contract.js), plus invitations
+  // still waiting for an answer (see invitations.js).
+  const unread = unreadCount + invitations.length;
   const online = useOnline();
   const { pathname } = useLocation();
 
@@ -62,7 +63,7 @@ export default function Layout() {
             const badge = to === '/messages' ? badgeText(unread) : null;
             return (
               <NavLink key={to} to={to} end={end} className={`nav-link${desktopOnly ? ' desktop-only' : ''}`}
-                aria-label={to === '/messages' ? messagesLinkLabel(unread) : undefined}
+                aria-label={to === '/messages' ? messagesBadgeLabel(unreadCount, invitations.length) : undefined}
                 onClick={(e) => {
                   // A form with unsaved changes (task details, Edit profile) asks first.
                   if (!confirmLeave()) { e.preventDefault(); return; }
@@ -79,12 +80,6 @@ export default function Layout() {
           {dark ? <Icons.sun /> : <Icons.moon />}
           {dark ? 'Light mode' : 'Dark mode'}
         </button>
-        {member && (
-          <NavLink to="/me" className="sidebar-me" onClick={(e) => { if (!confirmLeave()) e.preventDefault(); }}>
-            <PersonAvatar uid={member.id} name={member.name} size={32} />
-            <span>{member.name}</span>
-          </NavLink>
-        )}
       </aside>
       <main className="content">
         {!online && (

@@ -16,7 +16,7 @@ const COLUMNS = [
   { key: 'org', label: 'Org', name: 'organization', cls: 'c-org' },
   { key: 'project', label: 'Proj', name: 'project', cls: 'c-proj' },
   { key: 'task', label: 'Task', name: 'task', cls: 'c-task' },
-  { key: 'person', label: 'Person', name: 'person', cls: 'c-who' },
+  { key: 'person', label: 'Member', name: 'member', cls: 'c-who' },
   { key: 'status', label: 'Status', name: 'status', cls: 'c-status' },
 ];
 

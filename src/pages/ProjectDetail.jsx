@@ -88,9 +88,9 @@ function Members({ project, manage }) {
       <div className="sec-head">
         <InfoTip label="Who can see and change this project"
           text={org?.kind === 'org'
-            ? `Everyone in ${org.name} can see this project and its tasks. Only the people listed here can add, take or change tasks.`
+            ? `Everyone in ${org.name} can see this project and its tasks. Only the members listed here can add, take or change tasks.`
             : 'This is your personal workspace: only you can see it.'}>
-          {(button) => <h2 id="h-members" className="section-title">People on this project<span className="count">{members.length}</span>{button}</h2>}
+          {(button) => <h2 id="h-members" className="section-title">Members on this project<span className="count">{members.length}</span>{button}</h2>}
         </InfoTip>
         {manage && org?.kind === 'org' && candidates.length > 0 && !adding && (
           <button type="button" className="pill pill-sm pill-plain" onClick={() => setAdding(true)}><Icons.plus width="18" height="18" />Add member</button>
@@ -104,7 +104,7 @@ function Members({ project, manage }) {
           <form className="inline-create" onSubmit={add} aria-label="Add someone to this project">
             <label className="lbl">Add someone from <OrgName>{org.name}</OrgName>
               <select className="field select" value={pick} onChange={(e) => setPick(e.target.value)}>
-                <option value="">Choose a person…</option>
+                <option value="">Choose a member…</option>
                 {candidates.map((m) => <option key={m.uid} value={m.uid}>{m.name}</option>)}
               </select>
             </label>
@@ -204,7 +204,7 @@ export default function ProjectDetail() {
   if (!project) {
     return (
       <>
-        <PageBar title="Project not available" back={{ to: '/projects', label: 'Projects' }} />
+        <PageBar title="Project not available" back={{ to: '/projects', label: 'All Tasks' }} />
         <div className="page-body page-tight">
           <p className="muted">It may have been removed, or you aren't in its organization.</p>
         </div>
@@ -223,7 +223,7 @@ export default function ProjectDetail() {
   return (
     <>
       {/* Project name once (orange, in the bar); its organization once (blue) as the context line. */}
-      <PageBar title={project.name} titleClass="ent-project" back={{ to: '/projects', label: 'Projects' }}
+      <PageBar title={project.name} titleClass="ent-project" back={{ to: '/projects', label: 'All Tasks' }}
         sub={<OrgName>{org?.kind === 'personal' ? 'Personal · only you' : org?.name}</OrgName>}>
         {myRole && <AddTaskButton projectId={project.id} compact />}
       </PageBar>

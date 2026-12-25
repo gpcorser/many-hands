@@ -75,7 +75,7 @@ export function planAction(name, rawArgs, ctx) {
   const holder = task.assigneeId ? ctx.nameOf(task.assigneeId) : null;
   // Everyone in the organization can read the task; only people on its project can act on it.
   if (!isMemberOf(ctx.can, task)) {
-    return refuse(`You can see “${task.title}”, but only people on its project can take, change or comment on it. Ask one of the project's managers to add you.`);
+    return refuse(`You can see “${task.title}”, but only members of its project can take, change or comment on it. Ask one of the project's managers to add you.`);
   }
 
   if (name === 'take_task') {

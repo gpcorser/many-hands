@@ -161,6 +161,15 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Log out and log in as another member on the same device: People now hides that account and shows the previous one.
 - [ ] Unchanged: you can still assign yourself tasks, you appear in project member lists and organization settings, and your profile opens from Me.
 
+## All Tasks, Members, invitations in Messages (December 2026)
+
+- [ ] Navigation (phone bottom bar and desktop sidebar): **All Tasks** and **Members**; no "Projects" or "People" tab. The sidebar has **Me** and no second link with your name.
+- [ ] Invite a synthetic address from Members or All Tasks: the confirmation says it will appear in their Messages when they sign in with that address. No "send this link" instruction.
+- [ ] Sign up with that address, confirm it, open Messages (tap "I've confirmed it" if needed): an **Invitation** card, a badge on Messages, **Accept invitation** joins with the invited role. Invite twice: one card. Decline: gone, with a "Declined" note. An existing member invited to another organization sees it the same way. Another account never sees it.
+- [ ] Messages **+**: choose a member, write, Send: "Message sent to …" and the conversation is listed once. Send again to the same person: still one conversation. With nobody shared: "There's nobody to message yet."
+- [ ] Calendar: **Mine only | All**; mine bold with a solid edge and "Yours", others gray and dashed, "Responsible: …" in the day list; the filter survives changing month.
+- [ ] Today, My tasks, All Tasks: start fully expanded, button says **Collapse All**; then Expand One Level, Expand All. Heading **Org > Proj > Tasks** whether expanded or collapsed. Buttons **Task** (green), **Project** (orange), **Organization** (blue) after the filters; each opens a dialog and creates nothing until submitted. At 320px they wrap with no sideways scrolling; the toolbar stays sticky.
+
 ## After the production release
 
 - [ ] (Organization-wide visibility release) Rules were deployed **before** merging (`docs/deploying-rules.md`). Nobody saw "Many Hands is being updated".

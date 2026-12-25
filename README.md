@@ -133,7 +133,7 @@ npm run preview
 | `tasks/{id}` | `orgId`, `projectId`, `title`, `description`, `status` (`todo`, `waiting`, `done`; legacy `doing` is still accepted and shown as To Do), `priority` (`low`, `normal`, `high`), `assigneeId`, `assignedBy`, `createdBy`, `createdAt`, `updatedAt`, `dueDate`, `followUpDate`, optional `delegatedTo` (1–80 characters: someone outside Many Hands doing the task; only on a `waiting` or `done` task; Delegated = `waiting` + `delegatedTo`), and `issueId` on migrated tasks |
 | `comments/{id}` | `taskId`, `projectId`, `orgId`, `authorId`, `text`, `createdAt` |
 | `activity/{id}` | `taskId`, `projectId`, `orgId`, `actorId`, `type`, `text`, `createdAt` (append-only) |
-| `invites/{id}` | `orgId`, `orgName`, `projectId`, `projectName`, `email`, `orgRole`, `projectRole`, `invitedBy`, `invitedByName`, `status` (`pending`, `accepted`, `revoked`), `createdAt`, `expiresAt`, `acceptedBy`, `acceptedAt` |
+| `invites/{id}` | `orgId`, `orgName`, `projectId`, `projectName`, `email`, `orgRole`, `projectRole`, `invitedBy`, `invitedByName`, `status` (`pending`, `accepted`, `declined`, `revoked`), `createdAt`, `expiresAt`, `acceptedBy`, `acceptedAt` |
 | `issues/{id}` | Legacy only. Closed to all access and kept for rollback. |
 | `profilePhotos/{uid}` | `jpeg` (base64 of a 128×128 JPEG, at most 20,000 characters), `v` (version). Private: only the owner can read or change it. |
 | `orgPhotos/{orgId}_{uid}` | `uid`, `orgId`, `jpeg`, `v`. The copy members of that organization may read, one document at a time (no queries), while the owner is still a member. Written only by the owner; deleted by the owner, or by the organization's owner/admin (removing a member deletes it in the same step). |

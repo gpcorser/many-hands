@@ -12,7 +12,8 @@ import { canInvite } from '../lib/permissions.js';
 import { createInvite } from '../services/invites.js';
 import { ErrorNote, InfoTip, OrgName, ProjectName } from './ui.jsx';
 
-const appLink = () => `${window.location.origin}${window.location.pathname}#/invites`;
+// Optional: the app's Messages screen, where the invitation shows after signing in.
+const appLink = () => `${window.location.origin}${window.location.pathname}#/messages`;
 
 export function InviteForm({ org, presetProjectId, onCancel, bare = false }) {
   const { member } = useAuth();
@@ -46,7 +47,7 @@ export function InviteForm({ org, presetProjectId, onCancel, bare = false }) {
         <span className="lbl-row">
           <label htmlFor={`invite-email-${org.id}`}>Member email</label>
           <InfoTip label="How invitations work"
-            text="Many Hands doesn't send email. Creating an invitation gives you a link to send yourself. It works once, only for someone who signs in with this exact address and confirms it." />
+            text="The invitation appears in the recipient's Messages when they sign in with this exact address and confirm it. Many Hands doesn't send email, and no link is needed. It works once." />
         </span>
         <input id={`invite-email-${org.id}`} className="field" type="email" required autoComplete="off" value={email}
           onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
@@ -79,10 +80,16 @@ export function InviteForm({ org, presetProjectId, onCancel, bare = false }) {
       </div>
       {made && (
         <div role="status" className="note-box stack-sm">
-          <p><strong>Invitation created for {made.email} to join <OrgName>{org.name}</OrgName>{made.project && <>, project <ProjectName>{made.project}</ProjectName></>}. Nothing has been sent.</strong> Valid once, for {INVITE_DAYS} days.</p>
-          <p>Send this link yourself. The recipient signs in with {made.email} and confirms it:</p>
-          <input className="field field-sm copy-field" readOnly value={appLink()} aria-label="Invitation link to copy" onFocus={(e) => e.target.select()} />
-          <CopyButton text={appLink()} />
+          <p><strong>Invitation created for {made.email} to join <OrgName>{org.name}</OrgName>{made.project && <>, project <ProjectName>{made.project}</ProjectName></>}.</strong> Valid once, for {INVITE_DAYS} days.</p>
+          <p>It will appear in their Messages when they sign in to Many Hands using {made.email} and confirm that address. No email is sent and nothing else is needed.</p>
+          <details className="more-details">
+            <summary className="textlink">Optional: copy a link to the app</summary>
+            <div className="stack-sm more-details-body">
+              <p className="muted-sm">Only if you'd like to point them to Many Hands yourself. The invitation works without it.</p>
+              <input className="field field-sm copy-field" readOnly value={appLink()} aria-label="App link to copy" onFocus={(e) => e.target.select()} />
+              <CopyButton text={appLink()} />
+            </div>
+          </details>
         </div>
       )}
     </form>
@@ -125,7 +132,7 @@ export function InvitePanel({ onCancel, defaultOrgId }) {
     return (
       <div className="inline-create" role="note" aria-label="Invite member">
         <div className="form-title">Invite member</div>
-        <p className="muted-sm">Only owners and administrators can invite people, and you aren't one in any of your organizations. Ask one of them to invite the person.</p>
+        <p className="muted-sm">Only owners and administrators can invite members, and you aren't one in any of your organizations. Ask one of them to send the invitation.</p>
         {onCancel && <button type="button" className="textlink" onClick={onCancel}>Close</button>}
       </div>
     );

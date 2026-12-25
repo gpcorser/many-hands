@@ -100,7 +100,7 @@ export default function Me() {
         <div className="appearance" role="group" aria-label="Appearance">
           <ThemeSwitch dark={dark} onToggle={toggle} />
           <Switch label="Tight display" on={tight} onToggle={() => setTight(!tight)} />
-          <p className="muted-sm appearance-note">Tight display shows Today, My tasks, Projects and People as compact one-line rows. Saved for this account on this device.</p>
+          <p className="muted-sm appearance-note">Tight display shows Today, My tasks, All Tasks and Members as compact one-line rows. Saved for this account on this device.</p>
         </div>
         <div className="logout-row">
           <button type="button" className="textlink muted-link" onClick={logOut}>Log out</button>

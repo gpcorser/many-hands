@@ -4,20 +4,20 @@ import { useData } from '../lib/data.jsx';
 import { myTaskLists } from '../lib/today.js';
 import { useDisplay } from '../lib/display.jsx';
 import FlatBoard from '../components/FlatBoard.jsx';
-import { buildBoard, collapsedView, openChecker, toggled, viewFor } from '../lib/board.js';
+import CreateButtons from '../components/CreateButtons.jsx';
+import { buildBoard, initialView, openChecker, toggled, viewFor } from '../lib/board.js';
 import { DEFAULT_CATEGORY, TASK_CATEGORIES as VIEWS, includeDoneState } from '../lib/categories.js';
 import { canClaim } from '../lib/permissions.js';
 import { PageBar } from '../components/Layout.jsx';
 import { DoneButton, TakeButton } from '../components/cards.jsx';
-import { AddTaskButton } from '../components/AddTask.jsx';
 import {
   CategoryBar, IncludeDone, ListToolbar, TaskRowContent, TreeList, TreeTools, taskCountSummary, useVisit,
 } from '../components/TaskTree.jsx';
 import { Icons } from '../components/ui.jsx';
 
 // The categories (src/lib/categories.js), applied to my own work by myTaskLists.
-// Each visit starts fully collapsed, on To Do, with Include done off.
-const FRESH = () => ({ view: collapsedView(), category: DEFAULT_CATEGORY, includeDone: false });
+// Each visit starts fully expanded, on To Do, with Include done off.
+const FRESH = () => ({ view: initialView(), category: DEFAULT_CATEGORY, includeDone: false });
 const EMPTY = {
   todo: 'Nothing on your list. Add a task, or take one from a project.',
   waiting: 'Nothing is waiting on something right now.',
@@ -57,13 +57,13 @@ export default function MyTasks() {
     <>
       <PageBar title="My tasks" sub={<span aria-live="polite">{countText}</span>}>
         <Link to="/calendar" state={{ fromLabel: 'My tasks' }} className="icon-btn phone-only" aria-label="Calendar"><Icons.calendar width="22" height="22" /></Link>
-        <AddTaskButton forMe compact />
       </PageBar>
       <div className="page-body page-tight">
         <ListToolbar>
           <CategoryBar name="my-view" value={tab} onChange={(next) => update({ category: next })} />
           <TreeTools expand={tight || !n ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
             <IncludeDone category={tab} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
+            <CreateButtons forMe />
           </TreeTools>
         </ListToolbar>
         {!n ? <p className="empty">{(withDone && EMPTY_WITH_DONE[tab]) || EMPTY[tab]}</p> : tight ? (

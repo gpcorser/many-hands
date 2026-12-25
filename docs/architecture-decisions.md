@@ -278,3 +278,20 @@ Rules that apply to everyone:
   - Firestore's offline copy can still show a photo while the device is offline, until it reconnects or signs out (sign-out wipes it, ADR-006).
   - A changed photo replaces the old one on other screens when they next load that person's card (the version number changes); an old copy may show until then.
 - This reverses an earlier requirement ("no blobs in Firestore") for these small thumbnails only, with the user's agreement.
+
+## ADR-017: Invitations in Messages; composing; calendar ownership; screens start expanded (December 2026)
+
+**Context.** Invited people had to be sent a link by hand, and many never found the Invitations page. Messages had no way to start a conversation except from a member's profile. The calendar didn't say whose items were whose. The task screens started collapsed, which hid everything on arrival.
+
+**Decision.**
+- **Invitations are delivered in Messages, from the existing data.** No new collection and no mail. The app queries `invites` where `email == ` the signed-in account's verified email: the rules already allow exactly that and nothing wider, so nobody can see an invitation meant for someone else. Until the email is confirmed nothing can be read, and Messages says so with an "I've confirmed it" check. Invitations count towards the Messages badge and are shown as **Invitation** cards (text label and accent edge), never as conversations.
+- **Actionable** means pending, unexpired, and still granting something (not yet in that organization, or a project not yet joined) (`src/lib/invitations.js`). Repeats for the same organization and project show once (the newest; its role is used). Accepting uses the existing `acceptInvite` and marks the older duplicates accepted in the same batch, so inviters don't see stale "pending" rows. **Decline** is new: the invitee may set `pending → declined` (rules), together with duplicates.
+- The old acceptance code treated "can see the project" as "is on the project" and could skip creating the project membership, which the rules then refused. It now checks the real project role.
+- **Composer.** The + on Messages lists only people in the member directories this account may already read (shared organizations), and sends with the existing conversation functions; the conversation id is fixed by the two uids, so writing again continues the same thread.
+- **Calendar ownership.** "Mine" = tasks assigned to me, the same rule as My tasks. Projects are never "mine" (they have no assignee). **All** is what the app has already loaded for this account. Mine is highlighted (bold, solid edge, "Yours" badge); others are gray with a dashed edge, so color isn't the only cue. The filter lives in the address (`?who=mine`), alongside the month and day.
+- **Expansion.** A view now has a default for projects too (`projectsOpen`), so "expanded" stays expanded when more organizations or projects load. Today, My tasks and All Tasks start fully expanded (supersedes ADR-013's collapsed start); the three-step button cycle is unchanged.
+- **Naming.** The Projects tab is **All Tasks** (projects remain the concept and the route `/projects`); People is **Members** (route `/people` kept); the assignee column is **Member**; the hierarchy column is **Org > Proj > Tasks**. The sidebar's second link with the user's name is gone; **Me** remains.
+- **Creating** is three visible buttons on the three task screens: Add task (action color), Add project (orange), Add organization (blue), each opening the existing form in a dialog. Invite member keeps its own button on All Tasks.
+
+**Consequences.** One small rules change (decline); no indexes, no schema migration. A person still has to confirm their email (Firebase's own verification) before invitations can be read: that is the privacy boundary, not an invitation email.
+

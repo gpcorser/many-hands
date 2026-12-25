@@ -25,12 +25,14 @@ async function verifyEmail(request, email) {
   await request.get(code.oobLink);
 }
 
+// Creating is a visible button (Add project, Add organization); the getting-started screen has New ... buttons.
+const ADD_NAME = { 'New organization': 'Add organization', 'New project': 'Add project' };
 async function boardAction(page, name) {
   const direct = page.getByRole('button', { name, exact: true });
-  const more = page.getByRole('button', { name: 'More actions' });
-  await expect(direct.or(more).first()).toBeVisible();
-  if (!(await direct.first().isVisible())) await more.click();
-  await direct.first().click();
+  const add = page.getByRole('button', { name: ADD_NAME[name] || name, exact: true });
+  await expect(direct.or(add).first()).toBeVisible();
+  if (await direct.first().isVisible()) await direct.first().click();
+  else await add.first().click();
 }
 
 // A synthetic 640x480 PNG drawn in the page (two colored halves), handed back as file bytes.
@@ -116,8 +118,8 @@ test('profile photo: choose, preview, save; a fellow member sees it; remove brin
   await guest.goto('./#/invites');
   await verifyEmail(request, guestEmail);
   await guest.getByRole('button', { name: "I've confirmed it" }).click();
-  await guest.getByRole('button', { name: 'Accept and join' }).click();
-  await expect(guest.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+  await guest.getByRole('button', { name: 'Accept invitation' }).click();
+  await expect(guest.getByRole('heading', { level: 1, name: 'All Tasks' })).toBeVisible();
   await guest.goto('./#/people');
   const piaRow = guest.getByRole('link', { name: /Pia Photo · Owner/ });
   await expect(piaRow).toBeVisible();

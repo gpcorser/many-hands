@@ -23,7 +23,7 @@ const MESSAGES = {
   'app/chat-not-allowed': "You can't send messages in this conversation.",
   'app/move-stale': 'This project has already moved or changed. Reload the page and try again.',
   'app/move-in-progress': 'A move of this project is already under way. Finish that move first.',
-  'app/move-needs-choice': 'Some people on this project aren’t in the destination. Choose what happens to them, then continue.',
+  'app/move-needs-choice': 'Some members of this project aren’t in the destination. Choose what happens to them, then continue.',
   'app/move-incomplete': 'Some records could not be moved yet. Nothing is lost: choose “Finish moving” to try again.',
 };
 

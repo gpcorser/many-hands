@@ -111,7 +111,7 @@ function Timeline({ task }) {
           <input id="new-comment" className="field" type="text" required maxLength={TEXT_MAX} placeholder="Add a comment" value={draft} onChange={(e) => setDraft(e.target.value)} />
           <button type="submit" className="pill" disabled={busy || !draft.trim()}>Post</button>
         </form>
-      ) : <p className="muted-sm">Only people on this task's project can comment.</p>}
+      ) : <p className="muted-sm">Only members of this task's project can comment.</p>}
       <ErrorNote>{error}</ErrorNote>
       <span className="muted-sm">Everyone in this organization can see these. Many Hands doesn't send notifications, so mention it to the person if it's urgent.</span>
     </section>
@@ -211,7 +211,7 @@ function AssignPicker({ task }) {
           {!known && task.assigneeId && <option value={task.assigneeId}>Someone no longer in this project</option>}
           {members.map((m) => <option key={m.uid} value={m.uid}>{m.uid === uid ? `${m.name} (you)` : m.name}</option>)}
         </select>
-        <span className="hint">Only people in this project can be chosen.</span>
+        <span className="hint">Only members of this project can be chosen.</span>
       </label>
       <ErrorNote>{error}</ErrorNote>
     </div>
@@ -368,7 +368,7 @@ export default function TaskPanel() {
             </div>
           )}
           {!isMemberOf(can, task) && (
-            <div className="lock-box"><LockNote>You can see this task because you're in its organization. Only people on {project?.name || 'its project'} can take, change or comment on it.</LockNote></div>
+            <div className="lock-box"><LockNote>You can see this task because you're in its organization. Only members of {project?.name || 'its project'} can take, change or comment on it.</LockNote></div>
           )}
           {!editable && isMemberOf(can, task) && task.assigneeId && (
             <div className="lock-box"><LockNote>Only {firstName(assigneeName)} or a project manager can change this task. You can still comment.</LockNote></div>

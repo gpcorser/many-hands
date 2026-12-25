@@ -79,7 +79,7 @@ export function movePlan({ project, from, to, fromMembers, toMembers, roster, ta
 /** Can the move go ahead with these choices? Every incompatible member and assignee needs an explicit yes. */
 export function moveBlocked(plan, { removeMembers = false, unassign = false } = {}) {
   if (plan.needs.removeMembers && !removeMembers) return 'Confirm removing the project members who aren’t in the destination.';
-  if (plan.needs.unassign && !unassign) return 'Confirm unassigning the tasks held by people who aren’t in the destination.';
+  if (plan.needs.unassign && !unassign) return 'Confirm unassigning the tasks held by members who aren’t in the destination.';
   return '';
 }
 

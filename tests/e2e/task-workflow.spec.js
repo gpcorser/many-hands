@@ -16,14 +16,15 @@ async function signUp(page, { name, email }) {
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 }
 
-// Secondary Projects actions live in the "More actions" menu once there's a board; on the
-// getting-started screen they're plain buttons.
+// Creating is a visible button on Today, My tasks and All Tasks (Add project, Add organization; no "More
+// actions" menu). The getting-started screen has its own New organization / New project buttons.
+const ADD_NAME = { 'New organization': 'Add organization', 'New project': 'Add project' };
 async function boardAction(page, name) {
   const direct = page.getByRole('button', { name, exact: true });
-  const more = page.getByRole('button', { name: 'More actions' });
-  await expect(direct.or(more).first()).toBeVisible();
-  if (!(await direct.first().isVisible())) await more.click();
-  await direct.first().click();
+  const add = page.getByRole('button', { name: ADD_NAME[name] || name, exact: true });
+  await expect(direct.or(add).first()).toBeVisible();
+  if (await direct.first().isVisible()) await direct.first().click();
+  else await add.first().click();
 }
 
 async function startOrgAndProject(page, orgName, projectName) {
@@ -190,8 +191,8 @@ test('a new person sets up a project and works a task: add, take, ask for help, 
   await page.goto('./#/');
   await expect(page.getByText('Nothing overdue or due today.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Call the caterer' })).toHaveCount(0);
-  // Today is only what's due: no Add task, no "Next up", no "Needs someone".
-  await expect(page.getByRole('button', { name: 'Add task' })).toHaveCount(0);
+  // Today is only what's due: no "Next up", no "Needs someone". Add task is the one creation button.
+  await expect(page.getByRole('button', { name: 'Add task', exact: true })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: /Next up|Needs someone/ })).toHaveCount(0);
 
   // No horizontal scrolling on this screen size.
@@ -222,28 +223,38 @@ test('an invited person joins after verifying their email, sees the whole organi
   await owner.getByRole('button', { name: 'Create invitation' }).click();
   // The summary names the organization (blue) and the project (orange).
   const made = owner.getByRole('status').filter({ hasText: `Invitation created for ${guestEmail}` });
-  await expect(made).toContainText(`to join Shared Club ${id}, project Open house. Nothing has been sent.`);
+  await expect(made).toContainText(`to join Shared Club ${id}, project Open house.`);
+  await expect(made).toContainText(`It will appear in their Messages when they sign in to Many Hands using ${guestEmail}`);
+  await expect(made).not.toContainText('Send this link');
   await expect(made.locator('.ent-org')).toHaveText(`Shared Club ${id}`);
   await expect(made.locator('.ent-project')).toHaveText('Open house');
-  await expect(owner.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  // A link is optional, tucked away, never required.
+  await expect(owner.getByRole('button', { name: 'Copy link' })).toBeHidden();
 
   const guest = await (await browser.newContext()).newPage();
   await signUp(guest, { name: 'Gus Guest', email: guestEmail });
   // Signing up grants nothing by itself.
   await expect(guest.getByText("You aren't in any projects yet")).toBeVisible();
 
-  await guest.goto('./#/invites');
-  await expect(guest.getByText('Confirm your email first')).toBeVisible();
-  await expect(guest.getByRole('button', { name: 'Accept and join' })).toHaveCount(0);
+  // The invitation is delivered in Messages (no email, no link), once the address is confirmed.
+  await guest.goto('./#/messages');
+  await expect(guest.getByText(/Invitations to join an organization appear here once your email is confirmed/)).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0);
   await verifyEmail(request, guestEmail);
   await guest.getByRole('button', { name: "I've confirmed it" }).click();
-  await guest.getByRole('button', { name: 'Accept and join' }).click();
+  await expect(guest.getByRole('link', { name: 'Messages, 1 invitation' })).toBeVisible(); // the unread badge
+  const card = guest.getByRole('listitem', { name: `Invitation to join Shared Club ${id}` });
+  await expect(card.getByText('Invitation', { exact: true })).toBeVisible(); // marked as an invitation, not a chat
+  await expect(card).toContainText('Olive Owner invited you as member and to the project Open house as contributor');
+  await card.getByRole('button', { name: 'Accept invitation' }).click();
 
   await expect(guest.getByRole('heading', { level: 1, name: 'Open house' })).toBeVisible();
   await expect(guest.getByRole('link', { name: 'Bake cookies' })).toBeVisible();
   // Every member sees every project in the organization...
+  // The invitation is used up: Messages has nothing left to act on.
+  await expect(guest.getByRole('link', { name: 'Messages', exact: true })).toBeVisible();
   await guest.goto('./#/projects');
-  await openAll(guest);
+  await expect(expandButton(guest)).toHaveText('Collapse All'); // All Tasks starts fully expanded
   await expect(guest.getByRole('link', { name: 'Board plans' }).first()).toBeVisible();
   await expect(guest.getByRole('link', { name: 'Board task' })).toBeVisible();
   // ...but seeing is not editing: no Add task, no Take, no comments on a project they're not on.
@@ -253,7 +264,7 @@ test('an invited person joins after verifying their email, sees the whole organi
   await expect(guest.getByText('Ask one of its project managers to add you.')).toBeVisible();
   await guest.getByRole('link', { name: 'Board task' }).click();
   const panel = guest.getByRole('dialog', { name: 'Board task' });
-  await expect(panel.getByText(/Only people on Board plans can take, change or comment/)).toBeVisible();
+  await expect(panel.getByText(/Only members of Board plans can take, change or comment/)).toBeVisible();
   await expect(panel.getByRole('button', { name: "I'll do it" })).toHaveCount(0);
   await expect(panel.getByLabel('Add a comment')).toHaveCount(0);
   await panel.getByRole('button', { name: '‹ Back' }).click();
@@ -404,19 +415,26 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   expect(c.got).toBe(c.want);
 
   await page.goto('./#/projects');
-  // One "Projects" heading. Entering Projects is fully collapsed: organization rows only.
-  await expect(page.getByRole('heading', { name: /^Projects\.?$/ })).toHaveCount(1);
+  // One "All Tasks" heading. Entering All Tasks is fully expanded: every organization, project and task.
+  await expect(page.getByRole('heading', { name: /^All Tasks\.?$/ })).toHaveCount(1);
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
   const hoa = 'Meadow Lake Estates Homeowners Association';
   const expand = expandButton(page);
   await expect(page.getByRole('link', { name: hoa })).toBeVisible();
   await expect(page.getByText('1 project · 2 tasks')).toBeVisible();
   await expect(page.getByText('1 project · 0 tasks')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
+  await expect(expand).toHaveText('Collapse All');
+  // The button is the leftmost item of the toolbar, then Include done and Include archived, then the creation buttons.
+  expect(await page.getByRole('group', { name: 'Filters' }).locator(':scope > *').evaluateAll((els) => els.map((e) => e.className.split(' ')[0])))
+    .toEqual(['tool-btn', 'tool-check', 'tool-check', 'create-tools']);
+  expect(await page.getByRole('group', { name: 'Filters' }).locator(':scope > *').evaluateAll((els) => els.slice(0, 3).map((e) => e.textContent.trim())))
+    .toEqual(['Collapse All', 'Include done', 'Include archived']);
+  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
+  await expand.click(); // Collapse All: organization rows only
   await expect(page.getByRole('link', { name: 'Pool opening' })).toBeHidden();
   await expect(expand).toHaveText('Expand One Level');
-  // The button is the leftmost item of the toolbar, before Include done and Include archived.
-  expect(await page.getByRole('group', { name: 'Filters' }).locator(':scope > *').evaluateAll((els) => els.map((e) => e.textContent.trim())))
-    .toEqual(['Expand One Level', 'Include done', 'Include archived']);
   await expand.click();
   await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Quarterly review' })).toBeVisible();
@@ -460,22 +478,25 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
   await page.getByRole('link', { name: 'Pool opening' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Pool opening' })).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Projects' }).click();
+  await page.getByRole('link', { name: 'Back to All Tasks' }).click();
   await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
   await expect(page.getByText('No tasks to do')).toBeVisible();
 
-  // Entering from the navigation starts fresh, fully collapsed, even after Expand All.
+  // Entering from the navigation starts fresh, fully expanded, even after Collapse All.
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await openAll(page);
+  await closeAll(page);
   await nav.getByRole('link', { name: 'Today' }).click();
-  await nav.getByRole('link', { name: 'Projects' }).click();
+  await nav.getByRole('link', { name: 'All Tasks' }).click();
   await expect(page.getByRole('link', { name: hoa })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeHidden();
-  await expect(expand).toHaveText('Expand One Level');
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
+  await expect(expand).toHaveText('Collapse All');
   await expand.click();
-  await nav.getByRole('link', { name: 'Projects' }).click(); // tapping it again while here too
-  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeHidden();
   await expect(expand).toHaveText('Expand One Level');
+  await nav.getByRole('link', { name: 'All Tasks' }).click(); // tapping it again while here too
+  await expect(page.getByRole('link', { name: 'Hire a lifeguard' })).toBeVisible();
+  await expect(expand).toHaveText('Collapse All');
+  await expand.click(); // back to organization rows for the cycle below
+  await expect(page.getByRole('link', { name: 'Pool opening' })).toBeHidden();
 
   // One button, three steps, then back to the start.
   await expect(expand).toHaveCount(1);
@@ -528,7 +549,7 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(filters.getByRole('checkbox', { name: 'Include archived' })).toBeVisible();
   await search.fill('zzz nothing');
   // The status sits right under the field: "No results", saying which filters are off.
-  await expect(page.getByRole('heading', { level: 1, name: 'Projects › Search' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'All Tasks › Search' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'No results for “zzz nothing” in To Do (done tasks and archived projects not included).' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(page.getByRole('link', { name: 'Pool opening' })).toBeVisible();
@@ -541,10 +562,10 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await expect(page.getByRole('button', { name: 'View options' })).toHaveCount(0);
   await openAll(page);
   if (!phone) {
-    for (const name of ['Task', 'Person', 'Status', 'Due']) {
+    for (const name of ['Org > Proj > Tasks', 'Member', 'Status', 'Due']) {
       await expect(page.getByRole('columnheader', { name: new RegExp(`^${name}`) })).toBeVisible();
     }
-    const taskHead = page.getByRole('columnheader', { name: /^Task/ });
+    const taskHead = page.getByRole('columnheader', { name: /^Org > Proj > Tasks/ });
     await expect(taskHead).toHaveAttribute('aria-sort', 'none');
     await taskHead.getByRole('button').focus();
     await page.keyboard.press('Enter');
@@ -586,7 +607,7 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await page.getByText('Project settings').click();
   await page.getByRole('button', { name: 'Archive project' }).click();
   await expect(page.locator('.row-badges').getByText('Archived', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Projects' }).click();
+  await page.getByRole('link', { name: 'Back to All Tasks' }).click();
   await expect(page.getByRole('link', { name: 'Quarterly review' })).toHaveCount(0);
   const includeArchived = page.getByRole('checkbox', { name: 'Include archived' });
   await includeDone.check();
@@ -601,7 +622,7 @@ test('Projects tree: organization → project → task, expand/collapse, search,
   await includeArchived.uncheck();
   await expect(page.getByRole('status').filter({ hasText: 'No results for “quarterly”' })).toBeVisible();
   await page.getByRole('button', { name: 'Close search' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'All Tasks' })).toBeVisible();
   await includeDone.check();
   await expect(includeArchived).not.toBeChecked();
 
@@ -645,10 +666,10 @@ test('every main screen has one title and no repeated heading', async ({ page })
     const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     expect(sw, `no sideways scrolling on ${path}`).toBeLessThanOrEqual(cw);
   }
-  // Today: compact date line, no greeting, no Add task.
+  // Today: compact date line, no greeting; the three creation buttons, each its own visible button.
   await page.goto('./#/');
   await expect(page.getByRole('heading', { name: /^Hi,/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add task' })).toHaveCount(0);
+  for (const name of ['Add task', 'Add project', 'Add organization']) await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   // The organization page: name once, Invite member opens the form, help opens and closes.
   await page.goto('./#/org');
   await expect(page.getByText(`Heading Club ${id}`, { exact: true })).toHaveCount(1);
@@ -695,10 +716,14 @@ test('Today and My tasks group by organization and project; the global Add task 
   await dialog.getByLabel('What needs doing?').fill('Renew passport');
   await dialog.getByRole('button', { name: 'Add task' }).click();
   await expect(dialog).toBeHidden();
-  // The tree starts fully collapsed: Personal only. One level shows its project, the task closed until opened.
+  // The tree starts fully expanded, so the new task shows at once, under the same column heading.
   await expect(page.getByText('Personal (only you)')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Personal tasks' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Renew passport' })).toBeVisible();
+  await expect(expandButton(page)).toHaveText('Collapse All');
+  await expect(page.getByText('Org > Proj > Tasks')).toBeVisible();
+  await expandButton(page).click();
   await expect(expandButton(page)).toHaveText('Expand One Level');
+  await expect(page.getByText('Org > Proj > Tasks')).toBeVisible(); // the same heading collapsed
   await expandButton(page).click();
   await expect(expandButton(page)).toHaveText('Expand All');
   await expect(page.getByRole('link', { name: 'Personal tasks' })).toBeVisible();
@@ -725,19 +750,17 @@ test('Today and My tasks group by organization and project; the global Add task 
   await expect(page.getByRole('link', { name: 'Bake sale' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Spring fair' })).toHaveCount(0); // groups without my tasks are hidden
 
-  // Today: the same tree, only what's due, fully collapsed at first; one row with a short "Due today" badge.
+  // Today: the same tree, only what's due, fully expanded at first; one row with a short "Due today" badge.
   await page.goto('./#/');
   await expect(page.getByRole('link', { name: club })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Bake sale' })).toBeHidden();
-  await expandButton(page).click();
   await expect(page.getByRole('link', { name: 'Bake sale' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Personal tasks' })).toHaveCount(0); // nothing due there
-  await expect(page.getByRole('link', { name: 'Buy flour' })).toBeHidden();
-  await openAll(page);
+  await expect(page.getByRole('link', { name: 'Buy flour' })).toBeVisible();
+  await expect(expandButton(page)).toHaveText('Collapse All');
   const flour = page.locator('.tree-task').filter({ hasText: 'Buy flour' });
   await expect(flour).toHaveCount(1);
   await expect(flour.getByText('Due today')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Add task' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add task', exact: true })).toHaveCount(1);
   // Mark done with Undo, from the tree.
   await flour.getByRole('button', { name: 'Mark “Buy flour” done' }).click();
   await expect(page.getByText('Nothing overdue or due today.')).toBeVisible();
@@ -750,13 +773,13 @@ test('Today and My tasks group by organization and project; the global Add task 
   await expect(page.getByRole('link', { name: 'Bake sale' })).toBeHidden();
   await page.goto('./#/tasks');
   await expect(page.getByRole('link', { name: 'Bake sale' })).toBeVisible(); // My tasks keeps its own view
-  await expect(expandButton(page)).toHaveText('Expand All'); // its own view: organizations open, projects closed
+  await expect(expandButton(page)).toHaveText('Expand All'); // its own view: organizations open, Bake sale closed
   await expect(page.getByRole('button', { name: /^(Collapse All|Expand One Level)$/ })).toHaveCount(0); // one button, never a set
-  // A new visit (here, a reload) starts fully collapsed again.
+  // A new visit (here, a reload) starts fully expanded again.
   await page.reload();
   await expect(page.getByRole('link', { name: club })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Bake sale' })).toBeHidden();
-  await expect(expandButton(page)).toHaveText('Expand One Level');
+  await expect(page.getByRole('link', { name: 'Buy flour' })).toBeVisible();
+  await expect(expandButton(page)).toHaveText('Collapse All');
   // The button comes first and shares one line with Include done.
   const tools = page.getByRole('group', { name: 'List tools' });
   const check = await tools.locator('.tool-check').boundingBox();
@@ -803,7 +826,7 @@ test('an owner of both organizations moves a whole project in the app, with a pr
   await page.getByLabel('Organization name').fill(to);
   await page.getByRole('button', { name: 'Create organization' }).click();
   await page.goto('./#/projects');
-  await expandButton(page).click(); // Projects starts with organization rows only; one level shows the projects
+  await expect(expandButton(page)).toHaveText('Collapse All'); // All Tasks starts fully expanded
   await page.getByRole('link', { name: 'Food drive' }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Food drive' })).toBeVisible();
 

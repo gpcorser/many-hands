@@ -40,6 +40,7 @@ export const Icons = {
   messages: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6a7.5 7.5 0 1 1 17-3.5Z" /><path d="M8 11h8M8 14.5h5" /></svg>),
   calendar: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17" /><path d="M8 3v4" /><path d="M16 3v4" /></svg>),
   chevronLeft: (p) => (<svg width="16" height="16" strokeWidth="2.2" {...svgProps} {...p}><path d="M15 6l-6 6 6 6" /></svg>),
+  invite: (p) => (<svg width="22" height="22" strokeWidth="2" {...svgProps} {...p}><circle cx="10" cy="8" r="3.5" /><path d="M3.5 20c1-3.5 3.6-5.5 6.5-5.5 1.6 0 3 .5 4.2 1.4" /><path d="M18.5 13v7M15 16.5h7" /></svg>),
   me: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>),
   search: (p) => (<svg width="22" height="22" strokeWidth="2" {...svgProps} {...p}><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L20 20" /></svg>),
   more: (p) => (<svg width="22" height="22" strokeWidth="2.6" {...svgProps} {...p}><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>),

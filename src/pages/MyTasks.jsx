@@ -5,9 +5,9 @@ import { myTasksFor } from '../lib/today.js';
 import { AddOrgButton } from '../components/RowActions.jsx';
 import { focusedBoard, initialView, openChecker, toggled, viewFor } from '../lib/board.js';
 import { DEFAULT_CATEGORY, TASK_CATEGORIES as VIEWS, includeDoneState } from '../lib/categories.js';
-import { canClaim, canEditTask } from '../lib/permissions.js';
+import { canEditTask } from '../lib/permissions.js';
 import { PageBar } from '../components/Layout.jsx';
-import { DoneButton, TakeButton } from '../components/cards.jsx';
+import { DoneButton } from '../components/cards.jsx';
 import {
   CategoryBar, IncludeDone, ListToolbar, TaskRowContent, TreeList, TreeTools, taskCountSummary, useVisit,
 } from '../components/TaskTree.jsx';
@@ -49,7 +49,6 @@ export default function MyTasks() {
     if (task.status === 'done') return null;
     // Tight display has no Mark done; the category still changes in the task's edit form.
     if (task.assigneeId === uid && canEditTask(can, task)) return tight ? null : <DoneButton task={task} />;
-    if (!task.assigneeId && canClaim(can, task)) return <TakeButton task={task} />;
     return null;
   };
 

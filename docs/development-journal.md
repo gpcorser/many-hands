@@ -708,5 +708,4 @@ App only: no rules or index changes.
 - Unit (tests/focused-lists.test.js): hierarchy and empty-row hiding on both screens; assignment, date, category and Include done changes; Today's overdue/follow-up rules unchanged; expansion kept across recalculation; `peopleByOrg` keep; source checks for no Mark done in Tight and + Member wiring.
 - e2e (tests/e2e/focused-lists.spec.js): both screens in normal and Tight display at desktop, 390px and 320px; changes through the edit form; Mark done only in normal display; Edit/Delete with confirmation; + Member targets the right organization (the invitation names it); viewers get no + Member.
 
-### Known limitations
-- My tasks' Waiting and Delegated tabs still include follow-ups (tasks I assigned or created for someone else), as before; only To Do and Done are strictly my assigned tasks.
+- **My tasks is only what's assigned to me, in every category.** Waiting and Delegated no longer include follow-ups (tasks I created or assigned to someone else); those are on All Tasks. "Take it" no longer appears on My tasks, since unassigned tasks aren't listed there.

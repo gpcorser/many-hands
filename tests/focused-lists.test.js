@@ -89,6 +89,31 @@ test('My tasks: only my matching tasks, and only their projects and organization
   }
 });
 
+test('every My tasks tab lists only tasks assigned to me, never ones I created or gave someone else', () => {
+  const tasks = [
+    t('mine-todo'), t('mine-waiting', { status: 'waiting' }), t('mine-delegated', { status: 'waiting', delegatedTo: 'Ace Plumbing' }),
+    t('mine-done', { status: 'done' }),
+    t('gave-todo', { assigneeId: 'sam', assignedBy: 'me' }),
+    t('gave-waiting', { projectId: 'p3', orgId: 'o2', assigneeId: 'sam', assignedBy: 'me', status: 'waiting' }),
+    t('gave-delegated', { projectId: 'p3', orgId: 'o2', assigneeId: 'sam', assignedBy: 'me', status: 'waiting', delegatedTo: 'Ace' }),
+    t('gave-done', { assigneeId: 'sam', assignedBy: 'me', status: 'done' }),
+    t('created-unassigned-waiting', { projectId: 'p3', orgId: 'o2', assigneeId: null, status: 'waiting' }),
+    t('created-for-lee-delegated', { projectId: 'p3', orgId: 'o2', assigneeId: 'lee', status: 'waiting', delegatedTo: 'Bee' }),
+  ];
+  const tab = (category, includeDone = false) => myTasksFor(tasks, 'me', { category, includeDone }).map((x) => x.id);
+  assert.deepEqual(tab('todo'), ['mine-todo']);
+  assert.deepEqual(tab('todo', true), ['mine-todo', 'mine-done']);
+  assert.deepEqual(tab('waiting'), ['mine-waiting']);
+  assert.deepEqual(tab('delegated'), ['mine-delegated']);
+  assert.deepEqual(tab('done'), ['mine-done']);
+  for (const category of ['todo', 'waiting', 'delegated', 'done']) {
+    assert.ok(myTasksFor(tasks, 'me', { category, includeDone: true }).every((x) => x.assigneeId === 'me'), category);
+  }
+  // So the Choir rows (only follow-ups of mine there) never appear on My tasks.
+  assert.deepEqual(shape(mine(tasks, 'waiting')), [['o1', [['p1', ['mine-waiting']]]]]);
+  assert.deepEqual(shape(mine(tasks, 'delegated')), [['o1', [['p1', ['mine-delegated']]]]]);
+});
+
 test('expansion choices survive a recalculation for rows that stay visible', () => {
   let view = toggled(initialView(), 'project', 'p1');
   view = toggled(view, 'org', 'o2');

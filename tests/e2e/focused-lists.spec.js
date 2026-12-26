@@ -273,4 +273,36 @@ test('+ Member invites into the organization it sits beside; viewers get none', 
   await expect(owner.locator('li.tree-org-item', { has: owner.getByRole('link', { name: clubA, exact: true }) }).getByRole('link', { name: /Val Viewer/ })).toBeVisible();
   await expect(owner.locator('li.tree-org-item', { has: owner.getByRole('link', { name: clubB, exact: true }) }).getByText('0 members')).toBeVisible();
   await expect(owner.getByRole('button', { name: /^Add member to / })).toHaveCount(2);
+
+  // My tasks is only what's assigned to me, in every category: a Waiting task Olga gives Val, and a Delegated
+  // one Olga created and gave Val, are on Val's My tasks and on All Tasks, never on Olga's My tasks.
+  await addProject(owner, clubA, 'Hall');
+  await owner.goto('./#/projects');
+  await addTask(owner, 'Hall', 'Ask about keys');
+  await addTask(owner, 'Hall', 'Fix the lock');
+  await editTask(owner, 'Ask about keys', async (form) => {
+    await form.locator('label.seg-item', { hasText: 'Waiting' }).click();
+    await form.getByLabel('Responsible', { exact: true }).selectOption({ label: 'Val Viewer' });
+  });
+  await editTask(owner, 'Fix the lock', async (form) => {
+    await form.locator('label.seg-item', { hasText: 'Delegated' }).click();
+    await form.getByLabel('Who is doing it?').fill('Ace Locksmith');
+    await form.getByLabel('Responsible', { exact: true }).selectOption({ label: 'Val Viewer' });
+  });
+  await owner.getByRole('radio', { name: 'Waiting' }).check({ force: true });
+  await expect(link(owner, 'Ask about keys')).toBeVisible(); // All Tasks still has it
+  await owner.goto('./#/tasks');
+  for (const category of ['To Do', 'Waiting', 'Delegated', 'Done']) {
+    await owner.getByRole('radio', { name: category }).check({ force: true });
+    await expect(link(owner, 'Ask about keys')).toHaveCount(0);
+    await expect(link(owner, 'Fix the lock')).toHaveCount(0);
+    await expect(link(owner, clubA)).toHaveCount(0);
+  }
+  await val.goto('./#/tasks');
+  await val.getByRole('radio', { name: 'Waiting' }).check({ force: true });
+  await expect(link(val, 'Ask about keys')).toBeVisible();
+  await expect(link(val, 'Fix the lock')).toHaveCount(0);
+  await val.getByRole('radio', { name: 'Delegated' }).check({ force: true });
+  await expect(link(val, 'Fix the lock')).toBeVisible();
+  await expect(link(val, 'Ask about keys')).toHaveCount(0);
 });

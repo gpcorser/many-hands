@@ -83,17 +83,16 @@ export function myTasks(tasks, uid, { includeDone = false } = {}) {
 
 /**
  * The four My tasks tabs, using the shared categories (src/lib/categories.js), each task in one tab.
- * To Do: my tasks that are To do or In progress. Waiting: plain Waiting tasks I hold or follow up on.
- * Delegated: tasks I hold or follow up on that are delegated to someone outside Many Hands. Done: my
- * finished tasks, newest first. includeDone adds my finished tasks to To Do, after the unfinished ones.
+ * Every tab lists only tasks assigned to me (never ones I merely created or assigned to someone else; those
+ * are on All Tasks). To Do: To do or In progress. Waiting: plain Waiting. Delegated: delegated to someone
+ * outside Many Hands. Done: finished, newest first. includeDone adds my finished tasks to To Do.
  */
 export function myTaskLists(tasks, uid, { includeDone = false } = {}) {
   const all = myTasks(tasks, uid, { includeDone: true });
-  const followed = tasks.filter(isFollowUpFor(uid));
   return {
     todo: all.filter((t) => inCategory(t, 'todo', { includeDone })),
-    waiting: followed.filter((t) => categoryOf(t) === 'waiting').sort(byPriorityThenDue),
-    delegated: followed.filter((t) => categoryOf(t) === 'delegated').sort(byPriorityThenDue),
+    waiting: all.filter((t) => categoryOf(t) === 'waiting'),
+    delegated: all.filter((t) => categoryOf(t) === 'delegated'),
     done: all.filter((t) => t.status === 'done').reverse(),
   };
 }

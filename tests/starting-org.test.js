@@ -76,8 +76,10 @@ test('a viewer sees both projects (organization-wide) and comments, but changes 
   await assertSucceeds(addComment(as('member'), 'member', bags, 'I have spare gloves.'));
 });
 
-test('only the owner changes roles; an admin cannot promote anyone', async () => {
-  await assertFails(setOrgRole(as('admin'), built.orgId, 'member', 'admin'));
+test('an admin may promote a viewer; only the owner demotes an administrator', async () => {
+  await assertSucceeds(setOrgRole(as('admin'), built.orgId, 'member', 'admin'));
+  await assertFails(setOrgRole(as('admin'), built.orgId, 'member', 'viewer'));
+  await assertSucceeds(setOrgRole(as('owner'), built.orgId, 'member', 'viewer'));
   await assertSucceeds(setOrgRole(as('owner'), built.orgId, 'member', 'admin'));
 });
 

@@ -227,17 +227,18 @@ The rules allow one new thing: the **invitee** may decline their own invitation.
 What the rules change:
 - Roles are `owner`, `admin`, `viewer`; legacy `member` is treated as `viewer`. Owners may set `admin`/`viewer`/`member`; administrators may remove `viewer`/`member` members; invitations may carry `viewer`/`member` (owners and admins) or `admin` (owners only).
 - Projects: owners and administrators create (no roster row required) and edit. Tasks: owners and administrators create, edit and delete anywhere in their organization; the responsible member may be any member. `projectMembers` roles no longer grant editing.
+- Roles: besides the owner's role changes, an owner or administrator may promote a `viewer`/`member` of their organization to `admin` (never their own record, role only). Demoting administrators stays owner-only.
 - Comments: any member of the organization (including viewers) may comment and edit their own; the author or an owner/admin may delete. Activity entries: owners and administrators.
 - Unchanged: organization boundaries, invitations discovery, messaging, photos, personal workspaces, and `delete: if false` on projects and organizations.
 
 | State | What happens | Safe? |
 | --- | --- | --- |
 | **New rules, old app** | Owners and administrators work as before. Members (now viewers) who were project managers or contributors get "You don't have permission…" when editing; nothing is written. Old apps show the `viewer` role without a label. | Yes |
-| **New app, old rules** | Inviting as Viewer, changing a role to Viewer, creating a project, and administrators creating tasks outside their projects are refused. | No: deploy the rules first |
+| **New app, old rules** | Inviting as Viewer, changing a role to Viewer, an administrator's "Make administrator", creating a project, and administrators creating tasks outside their projects are refused. | No: deploy the rules first |
 | **Cached PWAs** | Behave as "old app" until reopened. | Yes |
 
 **Order:**
-1. Check out the reviewed commit and run `npm.cmd run test:rules` (includes `tests/roles.rules.test.js`).
+1. Check out the reviewed commit (the PR's final head) and run `npm.cmd run test:rules` (includes `tests/roles.rules.test.js`).
 2. Deploy `firestore.rules` to `many-hands-7ebea` (dry run first, as above).
 3. Merge only after "Deploy complete!". Merging publishes the app.
 4. Before or after: an owner should make anyone who still needs to edit an **Administrator** (Members → role). Nobody is promoted automatically.

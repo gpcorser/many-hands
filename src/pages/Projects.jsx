@@ -4,7 +4,7 @@ import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { orgFullName, personalOrgId, personalTasksProjectId } from '../lib/model.js';
+import { personalOrgId, personalTasksProjectId } from '../lib/model.js';
 import {
   BOARD_COLUMNS, DEFAULT_SORT, ariaSort, buildBoard, initialView, nextSort, openChecker, plural, readVisit, searchClosedFor,
   toggled, viewFor, visibleRows, writeVisit,
@@ -15,9 +15,7 @@ import { NewOrgForm, NewProjectForm } from '../components/CreateForms.jsx';
 import { AddOrgButton, TaskRowActions } from '../components/RowActions.jsx';
 import { TaskLink } from '../components/cards.jsx';
 import { CategoryBar, Due, IncludeDone, ListToolbar, OrgLine, ProjectLine, ToolCheck, TreeList, TreeTools } from '../components/TaskTree.jsx';
-import FlatBoard from '../components/FlatBoard.jsx';
 import { InvitePanel, invitableOrgs } from '../components/Invite.jsx';
-import { useDisplay } from '../lib/display.jsx';
 import { ErrorNote, Icons, StatusBadge } from '../components/ui.jsx';
 import { PageBar } from '../components/Layout.jsx';
 
@@ -196,7 +194,6 @@ const FRESH = () => ({
 
 export default function Projects() {
   const { uid, orgs, projects, tasks, nameOf, orgLoadState, currentOrg, can } = useData();
-  const { tight } = useDisplay();
   const wide = useMatches(TABLE_QUERY);
   const [panel, setPanel] = useState(null); // 'invite' | null
   const [query, setQuery] = useState('');
@@ -279,8 +276,8 @@ export default function Projects() {
   };
   // One level, everything, or back to organization rows. During a search only the search's own state changes.
   const onAction = (action) => (searching ? setSearchClosed(searchClosedFor(action, board)) : update({ view: viewFor(action, board) }));
-  // Tight display is flat: no expansion button there.
-  const expand = tight ? null : { board, isOpen, onAction };
+  // Normal and Tight display share the tree and its expansion button; Tight is only more compact.
+  const expand = { board, isOpen, onAction };
   const empty = emptyText(category, withDone);
 
   const shared = { board, isOpen, toggle, stateOf: orgLoadState, searching, empty, sort, setSort: (next) => update({ sort: next }) };
@@ -291,7 +288,6 @@ export default function Projects() {
   const states = orgs.map((o) => orgLoadState(o.id));
   const loadingAny = states.includes('loading');
   const failedAny = states.includes('failed');
-  const resetKey = `${query}|${category}|${withDone}|${showArchived}|${sort.key}${sort.dir}`;
 
   // Right under the search field: loading, error, "No results", or the result count.
   let status = null;
@@ -351,17 +347,7 @@ export default function Projects() {
 
         {!searching && <p className="sr-only" aria-live="polite">{counts}</p>}
 
-        {searching && !board.groups.length ? null : tight ? (
-          <>
-            {orgs.filter((o) => orgLoadState(o.id) !== 'ready').map((o) => (
-              <p key={o.id} className={`board-note${orgLoadState(o.id) === 'failed' ? ' board-note-error' : ''}`} role="status">
-                <span className="ent-org">{orgFullName(o)}</span>: {orgLoadState(o.id) === 'failed' ? 'couldn’t load its projects and tasks.' : 'loading projects and tasks…'}
-              </p>
-            ))}
-            <FlatBoard board={board} label="All tasks by organization and project" withEmpty sort={sort} setSort={(next) => update({ sort: next })}
-              emptyText={empty} resetKey={resetKey} />
-          </>
-        ) : wide ? <TreeTable {...shared} /> : (
+        {searching && !board.groups.length ? null : wide ? <TreeTable {...shared} /> : (
           <TreeList {...shared} label="Organizations, projects and tasks" emptyText={empty} heading
             notice={(g, state) => (state !== 'ready' || !g.projects.length ? <OrgNotice state={state} group={g} searching={searching} /> : null)} />
         )}

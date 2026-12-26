@@ -307,13 +307,20 @@ service cloud.firestore {
           && validCard(incoming())
           && validPhotoField()
           && incoming().email == request.auth.token.email)
-        // Only the owner changes roles, never their own, and never to or from owner. 'member' is still
+        // The owner changes roles (either way), never their own, and never to or from owner. 'member' is still
         // accepted from older clients and means viewer.
         || (isOrgOwner(existing().orgId)
           && existing().uid != uid()
           && changedOnly(['role'])
           && existing().role in ['admin', 'viewer', 'member']
           && incoming().role in ['admin', 'viewer', 'member'])
+        // Administrators (and owners) may promote a viewer of their organization to administrator. Only that:
+        // never their own record, never demoting an administrator, never touching the owner.
+        || (isOrgAdmin(existing().orgId)
+          && existing().uid != uid()
+          && changedOnly(['role'])
+          && existing().role in viewerRoles()
+          && incoming().role == 'admin')
       );
 
       allow delete: if active() && existing().role != 'owner' && (

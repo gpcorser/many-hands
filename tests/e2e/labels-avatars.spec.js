@@ -99,14 +99,16 @@ test('project short label: set in settings, validated, shown in Tight display, f
   await expect(settings).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Spring fair and bake sale' })).toBeVisible(); // back where it was opened
 
-  // Tight display uses it in the Proj column; the full name stays in the normal display.
+  // Tight display shows it as a small tag beside the project name; normal display shows the name only.
   await page.goto('./#/me');
   await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
   await page.goto('./#/projects');
-  const table = page.getByRole('table').first();
-  await expect(table.locator('.c-proj', { hasText: 'FAIR' }).first()).toBeVisible();
+  await expect(page.locator('.tree-project .short-tag', { hasText: 'FAIR' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Spring fair and bake sale', exact: true }).first()).toBeVisible();
   await page.goto('./#/me');
   await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
+  await page.goto('./#/projects');
+  await expect(page.locator('.short-tag')).toHaveCount(0);
   // Search finds the project by its label.
   await page.goto('./#/projects');
   await page.getByRole('button', { name: 'Search' }).click();

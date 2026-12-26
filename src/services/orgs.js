@@ -63,9 +63,21 @@ export async function updateOrganization(db, orgId, { name, shortLabel }) {
 
 export async function setOrgRole(db, orgId, uid, role) {
   requireOnline();
+  if (!['viewer', 'admin'].includes(role)) throw new Error(`Unknown role: ${role}`);
   const batch = writeBatch(db);
   batch.update(doc(db, 'orgMembers', orgMemberId(orgId, uid)), { role });
   await batch.commit();
+}
+
+/**
+ * An owner or administrator makes a viewer an administrator. Checked here as well as in the rules: only a
+ * viewer (or legacy 'member') is promoted, and never the caller's own membership.
+ */
+export async function promoteToAdmin(db, callerUid, orgId, membership) {
+  if (!membership || membership.uid === callerUid || !['viewer', 'member'].includes(membership.role)) {
+    throw Object.assign(new Error('Only a viewer can be made an administrator.'), { friendly: 'Only a viewer can be made an administrator.' });
+  }
+  await setOrgRole(db, orgId, membership.uid, 'admin');
 }
 
 /**

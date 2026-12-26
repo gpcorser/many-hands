@@ -4,10 +4,9 @@ import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { orgRoleLabel, personalOrgId } from '../lib/model.js';
+import { orgRoleLabel, personalOrgId, personalTasksProjectId } from '../lib/model.js';
 import { displayPhone, phoneDigits } from '../lib/phone.js';
-import { createPersonalWorkspace } from '../services/orgs.js';
-import { createProject } from '../services/projects.js';
+import { ensurePersonalTasks } from '../services/projects.js';
 import { PageBar } from '../components/Layout.jsx';
 import { Avatar, ErrorNote, Icons, InfoTip, Switch, ThemeSwitch } from '../components/ui.jsx';
 import PersonAvatar from '../components/PersonAvatar.jsx';
@@ -19,13 +18,15 @@ import { useTheme } from '../lib/theme.jsx';
 export default function Me() {
   const { user, member, card, isAdmin, emailVerified, logOut } = useAuth();
   const { dark, toggle } = useTheme();
-  const { orgs, setCurrentOrgId, currentOrg } = useData();
+  const { orgs, projects, orgById, projectById, setCurrentOrgId, currentOrg } = useData();
   const { tight, setTight } = useDisplay();
   const [panel, setPanel] = useState(null); // 'org' | 'project' | 'invite' | null
   const toggleAction = (name) => setPanel((p) => (p === name ? null : name));
   const navigate = useNavigate();
   const { busy, error, run } = useAction();
-  const hasPersonal = orgs.some((o) => o.id === personalOrgId(user.uid));
+  // The Personal list: the private workspace's default project (or, for older accounts, any of its projects).
+  const personalId = personalOrgId(user.uid);
+  const personalList = projectById.get(personalTasksProjectId(user.uid)) || projects.find((p) => p.orgId === personalId && !p.archived);
   const email = typeof member.email === 'string' ? member.email.trim() : user.email;
   const hasPhone = phoneDigits(member.phone).length === 10;
 
@@ -33,9 +34,11 @@ export default function Me() {
     setCurrentOrgId(org.id);
     navigate(org.kind === 'personal' ? '/projects' : '/org');
   };
+  // The same creation as the getting-started screen: fixed ids, so a second tap or device never makes another.
   const startPersonal = () => run(async () => {
-    const orgId = await createPersonalWorkspace(db, user.uid, card);
-    const projectId = await createProject(db, user.uid, orgId, { name: 'My list' });
+    const { orgId, projectId } = await ensurePersonalTasks(db, user.uid, card, {
+      org: orgById.has(personalId), project: projectById.has(personalTasksProjectId(user.uid)),
+    });
     setCurrentOrgId(orgId);
     navigate(`/projects/${projectId}`);
   });
@@ -75,9 +78,14 @@ export default function Me() {
               ))}
             </ul>
           ) : <p className="muted">None yet.</p>}
-          {!hasPersonal && (
-            <button type="button" className="pill pill-sm pill-plain" onClick={startPersonal} disabled={busy}>Start my private personal list</button>
-          )}
+          <div className="row-gap personal-list">
+            {personalList ? (
+              <Link to={`/projects/${personalList.id}`} className="pill pill-sm pill-plain" onClick={() => setCurrentOrgId(personalId)}>Open Personal list</Link>
+            ) : (
+              <button type="button" className="pill pill-sm pill-plain" onClick={startPersonal} disabled={busy}><Icons.plus width="18" height="18" />{busy ? 'Creating…' : 'Create Personal list'}</button>
+            )}
+            <InfoTip label="About the Personal list" text="A private list only you can see. Nobody else, not even organization owners, can open it." />
+          </div>
           <ErrorNote>{error}</ErrorNote>
           {/* Each action opens its real form right here. */}
           <div className="me-actions" role="group" aria-label="Create and invite">
@@ -100,7 +108,7 @@ export default function Me() {
         <div className="appearance" role="group" aria-label="Appearance">
           <ThemeSwitch dark={dark} onToggle={toggle} />
           <Switch label="Tight display" on={tight} onToggle={() => setTight(!tight)} />
-          <p className="muted-sm appearance-note">Tight display shows Today, My tasks, All Tasks and Members as compact one-line rows. Saved for this account on this device.</p>
+          <p className="muted-sm appearance-note">Tight display makes lists more compact. Saved for this account on this device.</p>
         </div>
         <div className="logout-row">
           <button type="button" className="textlink muted-link" onClick={logOut}>Log out</button>

@@ -310,7 +310,8 @@ Rules that apply to everyone:
   | Message members of a shared organization | ✓ | ✓ | ✓ |
   | Create, edit, archive, move projects; create, edit, delete tasks; change category and responsible member | ✓ | ✓ | – |
   | Edit organization name and label; invite viewers; cancel invitations; remove viewers; delete anyone's comment | ✓ | ✓ | – |
-  | Invite administrators; change roles; remove administrators; transfer ownership | ✓ | – | – |
+  | Promote a viewer to administrator | ✓ | ✓ | – |
+  | Invite administrators; demote or remove administrators; any other role change; transfer ownership | ✓ | – | – |
   | Delete a project or organization | – (never) | – | – |
 
   Personal account settings (profile, photo, appearance) are each person's own. A Personal workspace's owner is its only member.
@@ -323,6 +324,12 @@ Rules that apply to everyone:
 - **Optional help** sits behind small ⓘ buttons (click/tap/Enter, Escape or ✕ to close, an accessible name), not in paragraphs on edit screens.
 - **Contextual creation.** Organization rows have **+ Project** (orange); project rows have **+ Task** (action color); the toolbar has **+ Organization** (blue). The parent is shown as "In …" and not asked again. Empty organizations and projects stay visible where the viewer may create in them.
 - **Deletion.** Only tasks and comments can be deleted; every delete (and archive, remove member, cancel invitation, leave organization) goes through a confirmation naming the item and its consequences, with Cancel focused, and stays open with an error if it fails. A task delete removes only the task document: its comments and history are not cascaded (they remain, unreachable from the app). **Projects and organizations cannot be deleted** (rules: `allow delete: if false`); projects are archived. *Proposal, not implemented:* a project/organization delete would need a server-side (Admin SDK) job to remove contained tasks, comments, activity, memberships, invitations and photos atomically; client-side batches can't do that reliably within the 500-write limit and rules.
+
+**Update (final decisions for PR #16).**
+- **Administrators promote viewers.** An owner or administrator may change a viewer (or legacy `member`) of their organization to administrator: Members → "Make administrator", confirmed first. Rules: a new `orgMembers` update branch (`isOrgAdmin`, not their own record, role only, `viewer`/`member` → `admin`); `promoteToAdmin` in `src/services/orgs.js` checks the same before writing. Demoting or removing administrators, inviting administrators and anything about the owner stay owner-only. Nobody is promoted automatically.
+- **Tight display is the same tree.** Today, My tasks and All Tasks use the same Org > Proj > Tasks tree in both displays: the same heading, three-step expansion button (starting at Collapse All), triangles, + Project / + Task, Edit and Delete. Tight display only tightens spacing and type (`[data-display='tight']` CSS); short labels appear there as a small tag beside the name. The separate flat table (`FlatBoard`) is gone; this supersedes the earlier Tight-display exceptions (ADR-015's flat rows, no expansion button, no task actions).
+- **Personal list from Me.** Me shows **Create Personal list** for anyone without one (including people in no organization), using the same duplicate-safe `ensurePersonalTasks` as the getting-started screen (fixed ids; the rules refuse a second create). Once it exists, Me links to it (**Open Personal list**). Privacy is unchanged: only its owner can read it.
+- **No cascading deletion** in this release: projects and organizations still can't be deleted; archiving and the task/comment deletes stay confirmed.
 
 **Consequences.**
 - Rules must be deployed before the app: the new app writes `viewer`, creates projects without a roster row and lets administrators create tasks without project membership, which the previous rules refuse.

@@ -2,10 +2,11 @@
 // controls that would work. The rules are still the real enforcement; these never grant anything.
 //
 // Three organization roles (ADR-018):
-//   Owner          everything an administrator can do, plus roles, inviting administrators and other
-//                  ownership actions
+//   Owner          everything an administrator can do, plus changing any role (including demoting
+//                  administrators), inviting administrators and other ownership actions
 //   Administrator  creates and edits organizations' projects and tasks anywhere in the organization, with
-//                  no project membership or assignment needed; invites viewers; edits the organization's name
+//                  no project membership or assignment needed; invites viewers; edits the organization's name;
+//                  promotes a viewer to administrator
 //   Viewer         reads what the organization shares and comments. Nothing else.
 // 'member' is the legacy stored name of Viewer. Legacy project roles (manager, contributor) grant nothing.
 //
@@ -59,6 +60,11 @@ export function canRemoveOrgMember(ctx, orgId, membership) {
 /** Owner only, never their own role, never to or from Owner. */
 export function canChangeOrgRole(ctx, orgId, membership) {
   return ctx.orgRole(orgId) === 'owner' && membership.uid !== ctx.uid && membership.role !== 'owner';
+}
+
+/** Owners and administrators may make a viewer of their organization an administrator (never themselves). */
+export function canPromoteToAdmin(ctx, orgId, membership) {
+  return Boolean(membership) && isOrgAdminRole(ctx.orgRole(orgId)) && membership.uid !== ctx.uid && isViewerRole(membership.role);
 }
 
 // Projects and organizations are never deleted (projects are archived; organizations have no delete). These

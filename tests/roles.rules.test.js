@@ -16,7 +16,7 @@ import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebas
 import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import * as tasks from '../src/services/tasks.js';
 import { createProject, updateProject, addProjectMember, setProjectRole } from '../src/services/projects.js';
-import { removeOrgMember, setOrgRole, updateOrganization } from '../src/services/orgs.js';
+import { promoteToAdmin, removeOrgMember, setOrgRole, updateOrganization } from '../src/services/orgs.js';
 import { acceptInvite, createInvite } from '../src/services/invites.js';
 import { taskFormValues } from '../src/lib/taskForm.js';
 import { orgMemberId, projectMemberId } from '../src/lib/model.js';
@@ -174,16 +174,50 @@ test('tasks are deleted only by owners and administrators; projects and organiza
 });
 
 // ---------------------------------------------------------------- roles, invitations and membership
-test('only the owner changes roles; legacy member can become viewer or administrator; administrators never change roles', async () => {
+test('the owner changes roles either way; legacy member can become viewer or administrator', async () => {
   const own = asUser('own');
   await assertSucceeds(setOrgRole(own, 'club', 'lmgr', 'viewer'));
   await assertSucceeds(setOrgRole(own, 'club', 'vie', 'admin'));
   await assertSucceeds(setOrgRole(own, 'club', 'vie', 'viewer'));
-  await assertFails(setOrgRole(own, 'club', 'vie', 'owner'));
+  await assertFails(updateDoc(doc(own, 'orgMembers', orgMemberId('club', 'vie')), { role: 'owner' }));
   await assertFails(setOrgRole(own, 'club', 'own', 'admin'), 'never their own role');
-  await assertFails(setOrgRole(asUser('adm'), 'club', 'vie', 'admin'));
-  await assertFails(setOrgRole(asUser('adm'), 'club', 'adm', 'owner'));
-  await assertFails(setOrgRole(own, 'club', 'vie', 'superuser'));
+  await assertFails(updateDoc(doc(own, 'orgMembers', orgMemberId('club', 'vie')), { role: 'superuser' }));
+  await assert.rejects(setOrgRole(own, 'club', 'vie', 'superuser'), /Unknown role/, 'the service refuses unknown roles too');
+});
+
+test('administrators promote a viewer (or legacy member) of their organization to administrator, and nothing more', async () => {
+  const adm = asUser('adm');
+  await assertSucceeds(promoteToAdmin(adm, 'adm', 'club', { uid: 'vie', role: 'viewer' }));
+  assert.equal((await raw(`orgMembers/${orgMemberId('club', 'vie')}`)).role, 'admin');
+  await assertSucceeds(promoteToAdmin(adm, 'adm', 'club', { uid: 'lmgr', role: 'member' }));
+  assert.equal((await raw(`orgMembers/${orgMemberId('club', 'lmgr')}`)).role, 'admin');
+  // ...but never demotes an administrator, never touches the owner, never makes anyone owner.
+  await assertFails(setOrgRole(adm, 'club', 'vie', 'viewer'), 'demoting an administrator stays owner-only');
+  await assertFails(updateDoc(doc(adm, 'orgMembers', orgMemberId('club', 'own')), { role: 'admin' }));
+  await assertFails(updateDoc(doc(adm, 'orgMembers', orgMemberId('club', 'lcon')), { role: 'owner' }));
+  await assertFails(updateDoc(doc(adm, 'orgMembers', orgMemberId('club', 'adm')), { role: 'owner' }), 'not their own record either');
+  await assertFails(updateDoc(doc(adm, 'orgMembers', orgMemberId('club', 'lcon')), { role: 'admin', name: 'Renamed' }), 'role only');
+  await assertFails(updateDoc(doc(adm, 'orgs', 'club'), { ownerId: 'adm' }), 'no ownership transfer');
+  // The service refuses anything but a viewer before writing.
+  await assert.rejects(promoteToAdmin(adm, 'adm', 'club', { uid: 'own', role: 'owner' }), /Only a viewer/);
+  await assert.rejects(promoteToAdmin(adm, 'adm', 'club', { uid: 'adm', role: 'viewer' }), /Only a viewer/);
+});
+
+test('viewers cannot promote themselves or anyone else; nobody promotes across organizations', async () => {
+  for (const who of ['vie', 'lcon']) {
+    await assertFails(setOrgRole(asUser(who), 'club', who, 'admin'), `${who} cannot promote themselves`);
+    await assertFails(updateDoc(doc(asUser(who), 'orgMembers', orgMemberId('club', who)), { role: 'admin' }));
+    await assertFails(setOrgRole(asUser(who), 'club', 'lmgr', 'admin'), `${who} cannot promote others`);
+  }
+  // An administrator (or owner) of club has no say in far, and far's owner none in club.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'orgMembers', orgMemberId('far', 'fv')), { orgId: 'far', uid: 'fv', role: 'viewer', ...card('fv'), addedBy: 'out', createdAt: when, viaInvite: null });
+  });
+  await assertFails(setOrgRole(asUser('adm'), 'far', 'fv', 'admin'));
+  await assertFails(setOrgRole(asUser('own'), 'far', 'fv', 'admin'));
+  await assertFails(setOrgRole(asUser('out'), 'club', 'vie', 'admin'));
+  assert.equal((await raw(`orgMembers/${orgMemberId('far', 'fv')}`)).role, 'viewer');
+  assert.equal((await raw(`orgMembers/${orgMemberId('club', 'vie')}`)).role, 'viewer');
 });
 
 test('administrators invite viewers, only the owner invites administrators; a viewer invitation is accepted as viewer', async () => {

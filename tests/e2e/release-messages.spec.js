@@ -255,7 +255,7 @@ test('creation buttons open dialogs and create nothing until submitted; navigati
     expect(colors.task).toBe(colors.accent);
     expect(colors.project).toBe(colors.orange);
     expect(colors.org).toBe(colors.blue);
-    // The hierarchy column heading, the same expanded or collapsed (not in Tight display, which has none).
+    // The hierarchy column heading, the same expanded or collapsed (and in Tight display).
     await expect(page.getByText('Org > Proj > Tasks').first()).toBeVisible();
     await expect(page.locator('.expand-btn')).toHaveText('Collapse All');
     await page.locator('.expand-btn').click();

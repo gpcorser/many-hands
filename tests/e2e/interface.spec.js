@@ -82,30 +82,6 @@ async function oneLine(page) {
   expect(Math.abs((a.y + a.height / 2) - (b.y + b.height / 2))).toBeLessThan(4);
 }
 
-// Tight display: every visible heading starts at the same left edge as its column's cells, in every row,
-// and the heading's text starts at that edge too (a sort arrow goes after the text, never before it).
-async function tightAligned(table) {
-  await expect(table.locator('.flat-head .flat-th').first()).toBeVisible();
-  const worst = await table.evaluate((t) => {
-    const shown = (e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0;
-    const textLeft = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects()[0]?.left ?? e.getBoundingClientRect().left; };
-    let max = 0;
-    for (const th of t.querySelectorAll('.flat-head .flat-th')) {
-      if (!shown(th)) continue;
-      const left = th.getBoundingClientRect().left;
-      max = Math.max(max, Math.abs(textLeft(th.querySelector('button') ?? th) - left));
-      const col = [...th.classList].find((c) => c.startsWith('c-'));
-      for (const td of t.querySelectorAll(`.flat-row:not(.flat-head) .flat-td.${col}`)) {
-        if (!shown(td)) continue;
-        max = Math.max(max, Math.abs(td.getBoundingClientRect().left - left));
-        const first = [...td.children].find((c) => shown(c) && getComputedStyle(c).position !== 'absolute');
-        if (first) max = Math.max(max, Math.abs(first.getBoundingClientRect().left - left));
-      }
-    }
-    return max;
-  });
-  expect(worst).toBeLessThan(1.5);
-}
 
 const noSideScroll = async (page) => {
   const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
@@ -215,7 +191,7 @@ test('Include done, clearing dates, and Back keep the navigation; unsaved edits 
   await noSideScroll(page);
 });
 
-test('Me and People open the real forms; Tight display flattens lists and is remembered', async ({ page }, info) => {
+test('Me and People open the real forms; Tight display is the same tree, compact, and is remembered', async ({ page }, info) => {
   const phone = info.project.name === 'phone';
   const id = stamp();
   await signUp(page, { name: 'Tess Tight', email: `tess${id}@example.com` });
@@ -254,86 +230,94 @@ test('Me and People open the real forms; Tight display flattens lists and is rem
   await expect(tight).toHaveAttribute('aria-checked', 'true');
   await expect(dark).toHaveAttribute('aria-checked', darkBefore);
 
-  // My tasks: one row per task, Org | Proj | Task (| Person | Status on wider screens), no triangles.
+  // Tight display uses the same Org > Proj > Tasks tree as normal display, only more compact (ADR-018 update):
+  // the same heading, the same three-step button starting at Collapse All, the same triangles and row actions.
+  for (const [path, heading] of [['./#/tasks', 'My tasks'], ['./#/', 'Today'], ['./#/projects', 'All Tasks']]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await expect(expandButton(page)).toHaveText('Collapse All');
+    await expect(page.getByText('Org > Proj > Tasks').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: `Add project to Tight Club ${id}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add task to Spring fair with a very long project name' })).toBeVisible();
+    await expect(page.getByRole('link', { name: `Edit organization Tight Club ${id}` })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.display)).toBe('tight');
+    await noSideScroll(page);
+  }
+  // My tasks: the cycle and a row's own triangle work as in normal display; the task row has Edit and Delete.
   await page.goto('./#/tasks');
-  const table = page.getByRole('table', { name: 'To Do tasks' });
-  await expect(table).toBeVisible();
-  for (const name of ['Org', 'Proj', 'Task']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
-  if (!phone) for (const name of ['Member', 'Status']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
-  await expect(expandButton(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Expand / })).toHaveCount(0);
-  await expect(page.getByRole('checkbox', { name: /Include done/ })).toBeVisible(); // kept, without the button
-  await tightAligned(table);
-  // The full organization name is there for screen readers; the task opens on tap.
-  await expect(table.getByRole('cell', { name: `Tight Club ${id}` }).first()).toBeAttached();
-  await table.getByRole('link', { name: /^Book a bouncy castle/ }).click();
+  const castle = page.getByRole('link', { name: /^Book a bouncy castle/ });
+  await expect(castle).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Edit task “Book a bouncy castle/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Delete task “Book a bouncy castle/ })).toBeVisible();
+  await expandButton(page).click();
+  await expect(expandButton(page)).toHaveText('Expand One Level');
+  await expect(castle).toBeHidden();
+  await expandButton(page).click();
+  await expect(expandButton(page)).toHaveText('Expand All');
+  await page.getByRole('button', { name: 'Expand Spring fair with a very long project name' }).click();
+  await expect(expandButton(page)).toHaveText('Collapse All'); // accurate after a manual change
+  await page.getByRole('button', { name: 'Collapse Spring fair with a very long project name' }).click();
+  await expect(castle).toBeHidden();
+  await expect(expandButton(page)).toHaveText('Expand All');
+  // A row action never toggles its row.
+  await page.getByRole('button', { name: 'Add task to Spring fair with a very long project name' }).click();
+  await page.getByRole('dialog', { name: 'Add task' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Expand Spring fair with a very long project name' })).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: 'Expand Spring fair with a very long project name' }).click();
+  // Opening a task and coming back keeps this visit's expansion.
+  await castle.click();
   const edit = page.getByRole('dialog', { name: 'Edit task' });
   await expect(edit.getByLabel('Title', { exact: true })).toHaveValue(/Book a bouncy castle/);
   await edit.getByRole('button', { name: 'Cancel' }).click();
   await expect(edit).toBeHidden();
+  await expect(castle).toBeVisible();
+  await expect(expandButton(page)).toHaveText('Collapse All');
 
-  // Projects: empty projects stay as a placeholder row; the tab, filters and search survive switching modes.
+  // All Tasks: an empty project stays listed with its + Task; search still narrows the tree.
   await page.goto('./#/projects');
-  await boardAction(page, 'New project');
+  await page.getByRole('button', { name: `Add project to Tight Club ${id}` }).click();
   await page.getByRole('textbox', { name: 'Project name' }).fill('Empty corner');
   await page.getByRole('button', { name: 'Create project' }).click();
-  await openProject(page, 'Empty corner');
-  await page.goto('./#/projects');
-  const board = page.getByRole('table', { name: 'All tasks by organization and project' });
-  await expect(board.getByRole('row').filter({ hasText: 'Empty corner' })).toContainText('No tasks to do');
-  await expect(expandButton(page)).toHaveCount(0);
-  await tightAligned(board); // long names, an empty row and empty Person/Status cells
-  // A sort arrow appears after the heading's text; the text itself doesn't move.
-  const taskText = () => board.getByRole('columnheader', { name: /^Task/ }).getByRole('button').evaluate((b) => {
-    const r = document.createRange(); r.selectNodeContents(b); return r.getClientRects()[0].left;
-  });
-  const before = await taskText();
-  await board.getByRole('button', { name: /^Task\./ }).click();
-  await expect(board.getByRole('columnheader', { name: /^Task/ })).toHaveAttribute('aria-sort', /ascending|descending/);
-  expect(Math.abs((await taskText()) - before)).toBeLessThan(1);
-  await tightAligned(board);
+  await expect(page.getByRole('link', { name: 'Empty corner', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add task to Empty corner' })).toBeVisible();
   await page.getByRole('checkbox', { name: 'Include done' }).check();
   await page.getByRole('button', { name: 'Search projects and tasks' }).click();
   await page.getByRole('searchbox', { name: /Search/ }).fill('bouncy');
-  // heading row, the organization and project lines (with their + Project / + Task), and the one match
-  await expect(board.getByRole('row')).toHaveCount(4);
-  await expect(board.getByRole('button', { name: 'Add task to Spring fair with a very long project name' })).toBeVisible();
+  await expect(castle).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Empty corner', exact: true })).toHaveCount(0);
 
-  // People: with nobody else to show, still the plain message (and Invite member), no table.
+  // People: with nobody else to show, still the plain message (and Invite member).
   await page.goto('./#/people');
   await expect(page.getByText('No other members.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite member' })).toBeVisible();
-  await expect(expandButton(page)).toHaveCount(0);
 
   // Remembered for this account on this device.
   await page.goto('./#/tasks');
   await page.reload();
-  await expect(page.getByRole('table', { name: 'To Do tasks' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.display)).toBe('tight');
+  await expect(expandButton(page)).toHaveText('Collapse All');
 
-  // Narrow phones (320px): no sideways scrolling in either display.
+  // Narrow phones (320px): no sideways scrolling in either display, and the tree keeps its controls.
   await page.setViewportSize({ width: 320, height: 700 });
   for (const path of ['./#/', './#/tasks', './#/projects', './#/people', './#/me', './#/calendar']) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     await noSideScroll(page);
   }
+  for (const path of ['./#/tasks', './#/projects']) {
+    await page.goto(path);
+    await expect(expandButton(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add task to Spring fair with a very long project name' })).toBeVisible();
+    await page.evaluate(() => { document.body.style.zoom = '1.5'; });
+    await noSideScroll(page);
+    await page.evaluate(() => { document.body.style.zoom = ''; });
+  }
+  await page.screenshot({ path: `test-results/screens/tight-320-${info.project.name}.png` });
   await page.goto('./#/me');
   await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
   for (const path of ['./#/tasks', './#/projects', './#/people']) {
     await page.goto(path);
     await noSideScroll(page);
-  }
-  // Back to Tight display at 320px and at large text: headings still line up with their cells.
-  await page.goto('./#/me');
-  await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
-  for (const [path, name] of [['./#/tasks', 'To Do tasks'], ['./#/projects', 'All tasks by organization and project']]) {
-    await page.goto(path);
-    const t = page.getByRole('table', { name });
-    await tightAligned(t);
-    await page.evaluate(() => { document.body.style.zoom = '1.5'; });
-    await tightAligned(t);
-    await noSideScroll(page);
-    await page.evaluate(() => { document.body.style.zoom = ''; });
   }
 });
 

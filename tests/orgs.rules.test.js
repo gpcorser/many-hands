@@ -291,7 +291,7 @@ test('records cannot be moved to another project or organization', async () => {
 test('nobody can raise their own role', async () => {
   await assertFails(projects.setProjectRole(asUser('pat'), 'board', 'pat', 'contributor'));
   await assertFails(orgs.setOrgRole(asUser('dee'), 'alano', 'dee', 'admin'));
-  await assertFails(orgs.setOrgRole(asUser('ann'), 'alano', 'ann', 'owner'));
+  await assertFails(updateDoc(doc(asUser('ann'), `orgMembers/${orgMemberId('alano', 'ann')}`), { role: 'owner' }));
   await assertFails(updateDoc(doc(asUser('dee'), `orgMembers/${orgMemberId('alano', 'dee')}`), { role: 'admin', name: 'dee' }));
   // Can't join an org, or a project, by writing a membership directly.
   await assertFails(setDoc(doc(asUser('xena'), `orgMembers/${orgMemberId('alano', 'xena')}`), {
@@ -303,8 +303,9 @@ test('nobody can raise their own role', async () => {
   await assertFails(projects.addProjectMember(asUser('dee'), 'dee', { projectId: 'meet', orgId: 'alano', uid: 'dee', role: 'manager' }));
 });
 
-test('only the org owner changes roles; admins manage ordinary members only', async () => {
-  await assertFails(orgs.setOrgRole(asUser('ann'), 'alano', 'dee', 'admin'));
+test('admins may promote a viewer; only the org owner demotes; admins remove ordinary members only', async () => {
+  await assertSucceeds(orgs.setOrgRole(asUser('ann'), 'alano', 'dee', 'admin')); // ADR-018 update: administrators promote viewers
+  await assertFails(orgs.setOrgRole(asUser('ann'), 'alano', 'dee', 'viewer'));    // ...but never demote
   await assertSucceeds(orgs.setOrgRole(asUser('george'), 'alano', 'dee', 'admin'));
   await assertFails(orgs.removeOrgMember(asUser('ann'), 'alano', 'dee'));           // dee is now an admin
   await assertFails(orgs.removeOrgMember(asUser('ann'), 'alano', 'george'));        // never the owner
@@ -480,6 +481,13 @@ test('Personal default project: two devices creating it at once make one workspa
   await assertSucceeds(projects.ensurePersonalTasks(phone, 'cal', card('cal'), { org: true, project: true }));
   // A task can go straight into it.
   await assertSucceeds(tasks.createTask(phone, 'cal', { orgId: 'personal-cal', projectId: 'personal-cal-tasks', title: 'Dentist', assigneeId: 'cal' }));
+  // Private: nobody else, not even an owner of a shared organization, can read the list or its tasks, or join it.
+  for (const other of ['george', 'mia']) {
+    await assertFails(getDoc(doc(asUser(other), 'projects/personal-cal-tasks')));
+    await assertFails(getDoc(doc(asUser(other), 'orgs/personal-cal')));
+    await assertFails(getDocs(query(collection(asUser(other), 'tasks'), where('orgId', '==', 'personal-cal'))));
+    await assertFails(projects.ensurePersonalTasks(asUser(other), 'cal', card('cal')));
+  }
 });
 
 test('the reserved default-project id can only be created by its owner, in their own Personal workspace', async () => {

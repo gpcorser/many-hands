@@ -2,8 +2,6 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { myTaskLists } from '../lib/today.js';
-import { useDisplay } from '../lib/display.jsx';
-import FlatBoard from '../components/FlatBoard.jsx';
 import { AddOrgButton } from '../components/RowActions.jsx';
 import { buildBoard, initialView, openChecker, toggled, viewFor } from '../lib/board.js';
 import { DEFAULT_CATEGORY, TASK_CATEGORIES as VIEWS, includeDoneState } from '../lib/categories.js';
@@ -30,7 +28,6 @@ const EMPTY_WITH_DONE = {
 
 export default function MyTasks() {
   const { uid, tasks, orgs, projects, nameOf, can } = useData();
-  const { tight } = useDisplay();
   const [{ view, category: tab, includeDone }, update] = useVisit('mytasks', uid, FRESH);
   // Done always lists finished tasks, Waiting and Delegated never do; only To Do follows the checkbox.
   const withDone = includeDoneState(tab, includeDone).effective && tab !== 'done';
@@ -65,15 +62,14 @@ export default function MyTasks() {
       <div className="page-body page-tight">
         <ListToolbar>
           <CategoryBar name="my-view" value={tab} onChange={(next) => update({ category: next })} />
-          <TreeTools expand={tight || !board.groups.length ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
+          <TreeTools expand={!board.groups.length ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
             <IncludeDone category={tab} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
             <AddOrgButton />
           </TreeTools>
         </ListToolbar>
         {!n && <p className="empty">{(withDone && EMPTY_WITH_DONE[tab]) || EMPTY[tab]}</p>}
-        {!board.groups.length ? null : tight ? (
-          <FlatBoard board={board} label={`${VIEWS[tab]} tasks`} resetKey={`${tab}:${withDone}`} emptyText="None of your tasks" />
-        ) : (
+        {/* Normal and Tight display: the same tree; Tight is only more compact (CSS). */}
+        {!board.groups.length ? null : (
           <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => update({ view: toggled(view, kind, id) })} idPrefix="mine"
             label={`${VIEWS[tab]} tasks by organization and project`} summary={taskCountSummary} emptyText="None of your tasks"
             renderTask={(row) => <TaskRowContent row={row} action={action(row.task)} />} />

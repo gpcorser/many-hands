@@ -134,7 +134,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Projects → search icon: the title reads "Projects › Search". Include done and Include archived sit above the field, and the result count (or "No results") sits right under it. Include archived works with Include done off. Closing search brings back the same open/closed rows.
 - [ ] People → **+** opens Invite member. An ordinary member sees a short "only owners and administrators" note instead. Expand all / Collapse all work.
 - [ ] Me: New organization, New project and Invite members each open their form right there.
-- [ ] Me → **Tight display**: Today, My tasks, Projects and People become one-line rows, with no triangles and no Expand/Collapse. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
+- [ ] (Superseded for task screens by ADR-018's update: Tight display keeps the tree.) Me → **Tight display**: People becomes one-line rows. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
 - [ ] With Tight display at the largest text size: no sideways scrolling, and task names are readable.
 - [ ] Phone font size at its largest (Settings → Display → Font size and style): on Today and My tasks, **Mark done** is fully visible (below the task name if needed) and easy to tap. The To Do/Waiting/Delegated/Done choices wrap instead of overlapping.
 
@@ -183,6 +183,9 @@ Use three synthetic accounts on the emulators: an owner, an administrator and a 
 - [ ] Edit project / Edit organization (pencil on the row or page): Save and Cancel return to where you were.
 - [ ] ⓘ buttons open on tap/click/Enter and close on ✕ or Escape.
 - [ ] At 320px and in Tight display: + Project / + Task stay on their parent rows; no sideways scrolling; Save/Cancel easy to tap.
+- [ ] Tight display on Today, My tasks and All Tasks: the same tree as normal display (Org > Proj > Tasks, triangles, the button starting at Collapse All, pencil/trash on tasks), just more compact. Opening a task and coming back keeps what was open.
+- [ ] Me with no Personal list: **Create Personal list** opens it; back on Me it says **Open Personal list**. Another account can't open its address.
+- [ ] As an administrator: Members → **Make administrator** on a viewer (asks first). Not shown for administrators or the owner; no role picker. As a viewer: no promotion control.
 
 ## After the production release
 

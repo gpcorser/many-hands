@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   assignableMembers, canAssignOthers, canClaim, canComment, canCreateProject, canCreateTask, canDeleteOrg, canDeleteProject,
   canDeleteTask, canEditIn, canEditOrg, canEditTask, canGiveBack, canInvite, canInviteAdmins, canManageProject,
-  canRemoveOrgMember, canChangeOrgRole,
+  canRemoveOrgMember, canChangeOrgRole, canPromoteToAdmin,
 } from '../src/lib/permissions.js';
 import { ORG_ROLE, normalizeOrgRole, orgRoleLabel } from '../src/lib/model.js';
 
@@ -76,6 +76,17 @@ test('assignment: any member of the organization, chosen by owners and administr
   const directory = [{ uid: 'own' }, { uid: 'vie' }];
   assert.equal(assignableMembers(ctx('adm'), 'o1', directory).length, 2);
   assert.deepEqual(assignableMembers(ctx('vie'), 'o1', directory), []);
+});
+
+test('owners and administrators promote viewers to administrator; viewers never promote; nobody promotes themselves', () => {
+  assert.equal(canPromoteToAdmin(ctx('own'), 'o1', { uid: 'vie', role: 'viewer' }), true);
+  assert.equal(canPromoteToAdmin(ctx('adm'), 'o1', { uid: 'vie', role: 'viewer' }), true);
+  assert.equal(canPromoteToAdmin(ctx('adm'), 'o1', { uid: 'lmgr', role: 'member' }), true, 'legacy member = viewer');
+  assert.equal(canPromoteToAdmin(ctx('adm'), 'o1', { uid: 'x', role: 'admin' }), false, 'already an administrator');
+  assert.equal(canPromoteToAdmin(ctx('adm'), 'o1', { uid: 'own', role: 'owner' }), false, 'never the owner');
+  assert.equal(canPromoteToAdmin(ctx('vie'), 'o1', { uid: 'vie', role: 'viewer' }), false, 'not themselves');
+  assert.equal(canPromoteToAdmin(ctx('vie'), 'o1', { uid: 'lmgr', role: 'member' }), false, 'viewers promote nobody');
+  assert.equal(canPromoteToAdmin(ctx('adm'), 'o2', { uid: 'vie', role: 'viewer' }), false, 'not in another organization');
 });
 
 test('owner-only powers stay with the owner', () => {

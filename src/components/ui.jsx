@@ -271,7 +271,7 @@ export function ConfirmRow({ question, onConfirm, onCancel, busy, confirmLabel =
  * if it fails the dialog stays open and shows the error, so the person can retry or cancel.
  * onDone runs after onConfirm succeeds (normally to close the dialog).
  */
-export function ConfirmDialog({ title, confirmLabel = 'Delete', onConfirm, onCancel, onDone, children }) {
+export function ConfirmDialog({ title, confirmLabel = 'Delete', danger = true, onConfirm, onCancel, onDone, children }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const cancelRef = useRef(null);
@@ -297,7 +297,7 @@ export function ConfirmDialog({ title, confirmLabel = 'Delete', onConfirm, onCan
         <ErrorNote>{error}</ErrorNote>
         <div className="confirm-buttons">
           <button ref={cancelRef} type="button" className="pill pill-plain" disabled={busy} onClick={onCancel}>Cancel</button>
-          <button type="button" className="pill pill-danger" disabled={busy} onClick={confirm}>{busy ? 'Working…' : confirmLabel}</button>
+          <button type="button" className={danger ? 'pill pill-danger' : 'pill'} disabled={busy} onClick={confirm}>{busy ? 'Working…' : confirmLabel}</button>
         </div>
       </div>
     </Modal>

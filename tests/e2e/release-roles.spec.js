@@ -269,6 +269,31 @@ test('roles end to end: an administrator edits without project membership, a vie
   await expect(owner.getByRole('heading', { level: 2, name: /^Members/ })).toBeVisible();
   await expect(owner.getByLabel('Role for Vera Viewer')).toHaveValue('viewer');
   await expect(owner.getByLabel('Role for Adam Admin')).toHaveValue('admin');
+
+  // ---- promotion: a viewer can't promote anyone (not even themselves); an administrator can promote a viewer
+  await vera.goto('./#/org');
+  await expect(vera.getByRole('heading', { level: 2, name: /^Members/ })).toBeVisible();
+  await expect(vera.getByRole('button', { name: /^Make .* an administrator$/ })).toHaveCount(0);
+  await expect(vera.getByRole('combobox', { name: /^Role for / })).toHaveCount(0);
+  await adam.goto('./#/org');
+  await expect(adam.getByRole('heading', { level: 2, name: /^Members/ })).toBeVisible();
+  await expect(adam.getByRole('combobox', { name: /^Role for / })).toHaveCount(0); // the full role picker stays the owner's
+  await expect(adam.getByRole('button', { name: 'Make Olive Owner an administrator' })).toHaveCount(0);
+  const promote = adam.getByRole('button', { name: 'Make Vera Viewer an administrator' });
+  await promote.click();
+  const asking = adam.getByRole('alertdialog', { name: 'Make administrator?' });
+  await expect(asking).toContainText('Only the owner can change an administrator back to viewer.');
+  await asking.getByRole('button', { name: 'Cancel' }).click(); // Cancel changes nothing
+  await expect(owner.getByLabel('Role for Vera Viewer')).toHaveValue('viewer');
+  await promote.click();
+  await shot(adam, 'promote-confirm', info);
+  await asking.getByRole('button', { name: 'Make administrator' }).click();
+  await expect(asking).toBeHidden();
+  await expect(promote).toHaveCount(0);
+  await expect(owner.getByLabel('Role for Vera Viewer')).toHaveValue('admin'); // live on the owner's screen
+  // Vera can now create, without reloading.
+  await vera.goto('./#/projects');
+  await expect(vera.getByRole('button', { name: /^Add task to/ }).first()).toBeVisible();
 });
 
 test('contextual creation and layouts on Today, My Tasks and All Tasks, including 320px and Tight display', async ({ page }, info) => {
@@ -340,16 +365,86 @@ test('contextual creation and layouts on Today, My Tasks and All Tasks, includin
   await shot(page, 'delete-confirm-320', info);
   await page.getByRole('alertdialog', { name: 'Delete task?' }).getByRole('button', { name: 'Cancel' }).click();
 
-  // Tight display: creation stays beside its parent on slim parent lines.
-  await page.setViewportSize({ width: 390, height: 800 });
+  // Tight display: the same Org > Proj > Tasks tree and interaction model, only more compact (ADR-018 update).
   await page.goto('./#/me');
   await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
-  await page.goto('./#/projects');
-  await expect(page.getByRole('button', { name: `Add project to ${club}` })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add task to Empty project' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add task to Bake sale' })).toBeVisible();
-  expect(await noSideScroll(page)).toBe(true);
-  await shot(page, 'tight-display', info);
+  const widths = info.project.name === 'phone' ? [390, 320] : [1280, 390];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ['./#/projects', './#/tasks', './#/']) {
+      await page.goto(path);
+      await page.reload(); // a new visit starts fully expanded
+      await expect(page.locator('.expand-btn')).toHaveText('Collapse All');
+      await expect(page.getByText('Org > Proj > Tasks').first()).toBeVisible();
+      await expect(page.getByRole('button', { name: `Add project to ${club}` })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Add task to Empty project' })).toBeVisible();
+      await expect(page.getByRole('link', { name: `Edit organization ${club}` })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Edit project Empty project' })).toBeVisible();
+      expect(await noSideScroll(page), `${path} at ${width}px`).toBe(true);
+    }
+    await page.goto('./#/projects');
+    await expect(page.getByRole('link', { name: 'Edit task “Rent tables”' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete task “Rent tables”' })).toBeVisible();
+    // The same three-step cycle; a row's triangle keeps the label accurate; a row action never toggles its row.
+    const expand = page.locator('.expand-btn');
+    await expand.click();
+    await expect(expand).toHaveText('Expand One Level');
+    await expect(page.getByRole('link', { name: 'Rent tables', exact: true })).toBeHidden();
+    await expand.click();
+    await expect(expand).toHaveText('Expand All');
+    await page.getByRole('button', { name: 'Expand Empty project' }).click();
+    await expect(page.getByRole('link', { name: 'Rent tables', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add task to Bake sale' }).click();
+    await page.getByRole('dialog', { name: 'Add task' }).getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('button', { name: 'Expand Bake sale' })).toHaveAttribute('aria-expanded', 'false');
+    // Delete is confirmed here too; Cancel changes nothing.
+    await page.getByRole('button', { name: 'Delete task “Rent tables”' }).click();
+    await page.getByRole('alertdialog', { name: 'Delete task?' }).getByRole('button', { name: 'Cancel' }).click();
+    // Opening a task and coming back keeps the expansion.
+    await page.getByRole('link', { name: 'Edit task “Rent tables”' }).click();
+    await page.getByRole('dialog', { name: 'Edit task' }).getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('link', { name: 'Rent tables', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Expand Bake sale' })).toHaveAttribute('aria-expanded', 'false');
+    await expand.click(); // Expand All
+    await expect(expand).toHaveText('Collapse All');
+    await shot(page, `tight-display-${width}`, info);
+  }
   await page.goto('./#/me');
   await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
 });
+
+test('Personal list from Me: created once, then opened; private to its owner', async ({ browser }, info) => {
+  test.skip(info.project.name === 'phone', 'two accounts once is enough');
+  const id = stamp();
+  // Someone in no organization at all.
+  const solo = await (await browser.newContext()).newPage();
+  await signUp(solo, { name: 'Sol Solo', email: `sol${id}@example.com` });
+  await solo.goto('./#/me');
+  await expect(solo.getByRole('link', { name: 'Open Personal list' })).toHaveCount(0);
+  const tip = solo.getByRole('button', { name: 'About the Personal list' });
+  await tip.click();
+  await expect(solo.getByText('A private list only you can see.', { exact: false })).toBeVisible();
+  await solo.keyboard.press('Escape');
+  await solo.getByRole('button', { name: 'Create Personal list' }).click();
+  // Creating waits for the server to confirm both records; allow for a slow emulator late in a long run.
+  await expect(solo.getByRole('heading', { level: 1, name: 'Personal tasks' })).toBeVisible({ timeout: 45_000 });
+  const listUrl = solo.url();
+  await addTaskTo(solo, 'Personal tasks', 'Call the dentist');
+  // Back on Me: a link to the existing list, never a second "Create".
+  await solo.goto('./#/me');
+  await expect(solo.getByRole('button', { name: 'Create Personal list' })).toHaveCount(0);
+  await solo.reload();
+  await expect(solo.getByRole('button', { name: 'Create Personal list' })).toHaveCount(0);
+  await solo.getByRole('link', { name: 'Open Personal list' }).click();
+  await expect(solo).toHaveURL(listUrl);
+  await expect(solo.getByRole('link', { name: 'Call the dentist', exact: true })).toBeVisible();
+  await shot(solo, 'personal-list', info);
+
+  // Another account opening the same address sees nothing of it.
+  const other = await (await browser.newContext()).newPage();
+  await signUp(other, { name: 'Ott Other', email: `ott${id}@example.com` });
+  await other.goto(listUrl.replace(/^.*#/, './#'));
+  await expect(other.getByText('Call the dentist')).toHaveCount(0);
+  await expect(other.getByRole('heading', { level: 1, name: 'Personal tasks' })).toHaveCount(0);
+});
+

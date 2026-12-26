@@ -5,8 +5,8 @@ import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { ORG_ROLE, normalizeOrgRole, orgRoleLabel } from '../lib/model.js';
-import { canChangeOrgRole, canEditOrg, canInvite, canRemoveOrgMember } from '../lib/permissions.js';
-import { removeOrgMember, setOrgRole } from '../services/orgs.js';
+import { canChangeOrgRole, canEditOrg, canInvite, canPromoteToAdmin, canRemoveOrgMember } from '../lib/permissions.js';
+import { promoteToAdmin, removeOrgMember, setOrgRole } from '../services/orgs.js';
 import { isExpired, revokeInvite, watchOrgInvites } from '../services/invites.js';
 import { InviteForm } from '../components/Invite.jsx';
 import { OrgSwitcher, PageBar } from '../components/Layout.jsx';
@@ -19,8 +19,11 @@ const whenText = (ts) => ts?.toDate?.().toLocaleDateString([], { month: 'short',
 function MemberRow({ org, member }) {
   const { uid, can, projectsIn, roster } = useData();
   const [confirming, setConfirming] = useState(false);
+  const [promoting, setPromoting] = useState(false);
   const { busy, error, run } = useAction();
   const isMe = member.uid === uid;
+  // Owners have the full role picker; administrators may only promote a viewer.
+  const mayPromote = !canChangeOrgRole(can, org.id, member) && canPromoteToAdmin(can, org.id, member);
   // Project memberships we can see are removed too; access to the rest ends with the org membership.
   const projectIds = projectsIn(org.id).filter((p) => roster(p.id).some((m) => m.uid === member.uid)).map((p) => p.id);
   return (
@@ -46,10 +49,20 @@ function MemberRow({ org, member }) {
               </select>
             </>
           )}
+          {mayPromote && (
+            <button type="button" className="textlink small" onClick={() => setPromoting(true)} aria-label={`Make ${member.name} an administrator`}>Make administrator</button>
+          )}
           {!isMe && canRemoveOrgMember(can, org.id, member) && (
             <button type="button" className="textlink small danger" onClick={() => setConfirming(true)}>Remove</button>
           )}
         </span>
+      )}
+      {promoting && (
+        <ConfirmDialog title="Make administrator?" confirmLabel="Make administrator" danger={false} onCancel={() => setPromoting(false)}
+          onConfirm={() => promoteToAdmin(db, uid, org.id, member)} onDone={() => setPromoting(false)}>
+          <p><strong>{member.name}</strong> will be able to create, edit and delete projects and tasks in <OrgName>{org.name}</OrgName>, and invite viewers.</p>
+          <p>Only the owner can change an administrator back to viewer.</p>
+        </ConfirmDialog>
       )}
       {confirming && (
         <ConfirmDialog title="Remove member?" confirmLabel="Remove member" onCancel={() => setConfirming(false)}

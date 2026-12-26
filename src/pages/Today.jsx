@@ -12,7 +12,6 @@ import {
 } from '../components/TaskTree.jsx';
 import { Icons } from '../components/ui.jsx';
 import { GetStarted } from './Projects.jsx';
-import FlatBoard from '../components/FlatBoard.jsx';
 import { AddOrgButton } from '../components/RowActions.jsx';
 import { useDisplay } from '../lib/display.jsx';
 import { canEditIn, canEditTask } from '../lib/permissions.js';
@@ -95,7 +94,7 @@ export default function Today() {
       <div className="page-body page-tight">
         <ListToolbar>
           <CategoryBar name="today-view" value={category} onChange={(next) => update({ category: next })} />
-          <TreeTools expand={tight || !board.groups.length ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
+          <TreeTools expand={!board.groups.length ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
             <IncludeDone category={category} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
             <AddOrgButton />
           </TreeTools>
@@ -103,15 +102,13 @@ export default function Today() {
         {!items.length && (
           <p className={category === 'todo' ? 'all-clear' : 'empty'} role="status">{category === 'todo' && <Icons.check />} {(withDone && EMPTY_WITH_DONE[category]) || EMPTY[category]}</p>
         )}
-        {!board.groups.length ? null : tight ? (
-          <FlatBoard board={board} label={`Today's ${name} tasks`} resetKey={`${category}:${withDone}`} emptyText="Nothing today"
-            extra={(row) => <span className="flat-badges"><ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} short /></span>} />
-        ) : (
+        {/* Normal and Tight display: the same tree; Tight is only more compact (CSS). */}
+        {!board.groups.length ? null : (
           <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => update({ view: toggled(view, kind, id) })} idPrefix="today"
             label={`Today's ${name} tasks by organization and project`} summary={taskCountSummary} emptyText="Nothing today"
             renderTask={(row) => (
               <TaskRowContent row={row} showDue={false}
-                badges={<ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} />}
+                badges={<ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} short={tight} />}
                 action={row.task.assigneeId === uid && row.task.status !== 'done' && canEditTask(can, row.task) ? <DoneButton task={row.task} /> : null} />
             )} />
         )}

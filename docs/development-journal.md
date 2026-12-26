@@ -675,6 +675,21 @@ Rules first (docs/deploying-rules.md, "Release: three roles…"), then merge. Op
 - e2e: `tests/e2e/release-roles.spec.js` (three accounts, Edit task save/cancel/validation/delegation/return with filters, uniform comments with and without a photo, viewer read-only, delete cancel/failure/success, Edit project/organization, ⓘ by mouse/keyboard/touch, contextual creation, 320px, Tight display), plus older specs updated for the new buttons and forms.
 
 ### Known limitations
-- Tight display has no per-task pencil/trash; opening a task gives the edit form, which has Delete.
+- ~~Tight display has no per-task pencil/trash~~ (resolved in the update below).
 - Former project managers/contributors with the Member role lose editing until an owner makes them Administrator.
 - Old cached apps show the `viewer` role without a label until reopened.
+
+## 2026-12-26 (later): PR #16 final decisions: Tight display as the same tree, Personal list from Me, administrators promote viewers
+
+### What changed
+- **Tight display** now renders the same Org > Proj > Tasks tree as normal display on Today, My tasks and All Tasks: the same heading, three-step expansion button (starting at Collapse All), triangles, + Project / + Task and Edit/Delete. It is only more compact (`[data-display='tight']` styles). `FlatBoard` (the separate Org | Proj | Task table) was removed. Short labels show as a small tag beside names in Tight display.
+- **Me → Create Personal list** for anyone without one, using the duplicate-safe `ensurePersonalTasks` (the old Me button made a randomly named "My list" each time). Once it exists: **Open Personal list**.
+- **Administrators promote viewers**: Members → Make administrator (confirmed). New rules branch and `promoteToAdmin` service check; demotion stays owner-only. `ConfirmDialog` gained `danger={false}` for non-destructive confirmations.
+
+### Deployment order
+Unchanged: rules first (they include the new promotion branch), then merge.
+
+### Tests
+- Rules: administrators promote viewers and legacy members only; never demote, never the owner, never themselves, role only, no ownership transfer; viewers promote nobody; no cross-organization changes; Personal list private to its owner.
+- Unit: `canPromoteToAdmin`.
+- e2e: Tight display on all three screens at 320px/390px/desktop (heading, cycle, triangles, row actions not toggling, Edit/Delete with confirmation, expansion kept after a task), Personal list from Me (create once, then link, private), administrator promotes a viewer (cancel, confirm, live update), viewer sees no promotion control.

@@ -1335,3 +1335,27 @@ html { scroll-padding-top: calc(var(--sticky-top) + var(--list-tools-h, 0px) + v
 .flat-group-cell { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .flat-group-name { font-weight: 700; overflow-wrap: anywhere; }
 .flat-group-project .flat-group-cell { padding-left: var(--space-4); }
+
+/* Tight display (ADR-018 update): the same Org > Proj > Tasks tree as normal display, only more compact.
+   Rows and type shrink; buttons keep at least 40px so they stay easy to tap on phones. */
+[data-display='tight'] .tree-row { min-height: 40px; }
+[data-display='tight'] .tree-text { padding: 2px 0; }
+[data-display='tight'] .tree-org .tree-name { font-size: 15px; }
+[data-display='tight'] .tree-project .tree-name { font-size: 14px; }
+[data-display='tight'] .tree-count { font-size: 12px; }
+[data-display='tight'] .tree-projects { padding-left: var(--space-2); }
+[data-display='tight'] .tree-tasks { margin-left: 15px; padding-left: var(--space-2); }
+[data-display='tight'] .tree-task { min-height: 40px; padding: 2px var(--space-1) 2px 0; gap: 0 var(--space-2); }
+[data-display='tight'] .tree-task-body { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+[data-display='tight'] .tree-task-title { font-size: 14px; }
+[data-display='tight'] .tree-task-meta, [data-display='tight'] .tree-due { font-size: 12px; }
+[data-display='tight'] .tri-btn { width: 36px; height: 40px; }
+[data-display='tight'] .tree-task-action .pill-sm { min-height: 40px; }
+[data-display='tight'] .create-btn { min-height: 36px; padding-top: 0; padding-bottom: 0; font-size: 13px; }
+[data-display='tight'] .tree-head { margin-top: var(--space-1); font-size: 12px; }
+[data-display='tight'] .tree-table { font-size: 13px; line-height: 1.25; }
+[data-display='tight'] .tree-table tr.tr-task td { height: 32px; }
+[data-display='tight'] .tree-table tr.tr-org th { padding: 0; }
+[data-display='tight'] .tree-table tr.tr-project td { padding-left: var(--space-4); }
+[data-display='tight'] .tree-table tr.tr-task td.c-name { padding-left: calc(var(--space-4) + 36px + var(--space-1)); }
+.short-tag { padding: 0 var(--space-1); border-radius: 4px; background: var(--chip-bg, var(--separator)); color: var(--ink-2); font-size: 11px; font-weight: 700; letter-spacing: .03em; }

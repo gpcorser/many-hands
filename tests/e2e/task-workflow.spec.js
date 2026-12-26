@@ -31,12 +31,15 @@ async function boardAction(page, name) {
 }
 
 // Creating a project from a row keeps the list on screen; open the new project by its link.
+// The getting-started form opens the new project by itself once the save resolves, which on a slow
+// machine can come after the list has already appeared; so retry until the project page is showing.
 async function openProject(page, name) {
   const heading = page.getByRole('heading', { level: 1, name });
   const link = page.getByRole('link', { name, exact: true }).first();
-  await expect(heading.or(link).first()).toBeVisible();
-  if (!(await heading.isVisible())) await link.click();
-  await expect(heading).toBeVisible();
+  await expect(async () => {
+    if (!(await heading.isVisible())) await link.click({ timeout: 2000 });
+    await expect(heading).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 async function startOrgAndProject(page, orgName, projectName) {

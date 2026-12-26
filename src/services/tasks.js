@@ -15,6 +15,7 @@ import { ACTIVITY_MAX, TASK_STATUS } from '../lib/model.js';
 import { delegatedToOf, patchForCategory } from '../lib/categories.js';
 import { plainInstant, stateChangeText, stateUndoText, statusChangeText, undoProblem } from '../lib/status.js';
 import { assertValidEdit, assertValidTask } from '../lib/taskInput.js';
+import { taskSavePlan } from '../lib/taskForm.js';
 import { newId, requireOnline, watch } from './common.js';
 
 const clip = (text = '', max = ACTIVITY_MAX) => String(text).trim().slice(0, max);
@@ -34,8 +35,8 @@ function addActivity(db, batch, uid, task, type, text = '', ref = doc(collection
 }
 
 /**
- * Creates a task. Only the title is required; the project decides who can see it.
- * Contributors may leave it unassigned or take it themselves; managers may assign any project member.
+ * Creates a task. Only the title is required. Owners and administrators of the project's organization
+ * create tasks and may assign any member of the organization (ADR-018).
  * Bad content (a title over 120 characters, a date not written YYYY-MM-DD, ...) fails with app/invalid-task
  * naming the problem, before anything is written; who may create or assign is still decided by the rules.
  */
@@ -128,6 +129,24 @@ export async function editTask(db, uid, task, patch) {
   const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
   assertValidEdit(task, clean);
   return update(db, uid, task, clean, { type: 'edited', text: 'Edited the details' });
+}
+
+/**
+ * Save on the Edit task form: every field the person changed (src/lib/taskForm.js taskSavePlan), with one
+ * history line per kind of change, in one batch. Fields nobody touched in the form are not written, so a
+ * change saved meanwhile by someone else to another field stays. Returns false when nothing changed.
+ * Owners and administrators only (the rules agree).
+ */
+export async function saveTask(db, uid, task, initial, form, { nameOf } = {}) {
+  const { patch, entries } = taskSavePlan(task, initial, form, { uid, nameOf });
+  if (!Object.keys(patch).length) return false;
+  assertValidEdit(task, patch);
+  requireOnline();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'tasks', task.id), { ...patch, updatedAt: serverTimestamp() });
+  entries.forEach((e) => addActivity(db, batch, uid, task, e.type, e.text));
+  await batch.commit();
+  return true;
 }
 
 const activityRef = (db) => doc(collection(db, 'activity'));
@@ -234,7 +253,7 @@ export async function claimTask(db, uid, task) {
   }
 }
 
-/** Managers only: assign or reassign to an eligible project member (or null for nobody). */
+/** Owners and administrators: assign or reassign to a member of the organization (or null for nobody). */
 // Unassigning or giving a task back puts it back to To Do, so a delegation (kept only on Waiting or Done
 // tasks) is cleared with it.
 const backToTodo = (task) => (task.status === 'done' ? {} : { status: 'todo', ...(task.delegatedTo != null ? { delegatedTo: null } : {}) });

@@ -13,8 +13,9 @@ import {
 import { Icons } from '../components/ui.jsx';
 import { GetStarted } from './Projects.jsx';
 import FlatBoard from '../components/FlatBoard.jsx';
-import CreateButtons from '../components/CreateButtons.jsx';
+import { AddOrgButton } from '../components/RowActions.jsx';
 import { useDisplay } from '../lib/display.jsx';
+import { canEditIn, canEditTask } from '../lib/permissions.js';
 
 // Calendar isn't a phone tab, so Today keeps a one-tap way there (desktops have it in the sidebar).
 const CalendarLink = () => (
@@ -49,7 +50,7 @@ const EMPTY = {
 const EMPTY_WITH_DONE = { todo: 'Nothing overdue, due today or finished today.' };
 
 export default function Today() {
-  const { uid, tasks, projects, orgs, nameOf } = useData();
+  const { uid, tasks, projects, orgs, nameOf, can } = useData();
   const { tight } = useDisplay();
   const [{ view, category, includeDone }, update] = useVisit('today', uid, FRESH);
   const now = new Date();
@@ -63,9 +64,13 @@ export default function Today() {
   const reasonsById = new Map(items.map((i) => [i.task.id, i.reasons]));
   const itemKey = items.map((i) => `${i.task.id}:${i.task.status}:${i.reasons.join(',')}`).join('|');
   const board = useMemo(
-    () => buildBoard({ orgs, projects, tasks: items.map((i) => i.task), personName: nameOf, includeDone: true, includeArchived: true, onlyWithTasks: true, sort: { key: 'none' } }),
+    () => buildBoard({
+      orgs, projects, tasks: items.map((i) => i.task), personName: nameOf, includeDone: true, includeArchived: true, onlyWithTasks: true, sort: { key: 'none' },
+      // Organizations where I can create stay listed with their projects, so + Project and + Task are always at hand.
+      keepEmpty: (orgId) => canEditIn(can, orgId),
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orgs, projects, itemKey, nameOf],
+    [orgs, projects, itemKey, nameOf, can],
   );
 
   if (!projects.length) {
@@ -90,23 +95,24 @@ export default function Today() {
       <div className="page-body page-tight">
         <ListToolbar>
           <CategoryBar name="today-view" value={category} onChange={(next) => update({ category: next })} />
-          <TreeTools expand={tight || !items.length ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
+          <TreeTools expand={tight || !board.groups.length ? null : { board, isOpen, onAction: (a) => update({ view: viewFor(a, board) }) }}>
             <IncludeDone category={category} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
-            <CreateButtons />
+            <AddOrgButton />
           </TreeTools>
         </ListToolbar>
-        {!items.length ? (
+        {!items.length && (
           <p className={category === 'todo' ? 'all-clear' : 'empty'} role="status">{category === 'todo' && <Icons.check />} {(withDone && EMPTY_WITH_DONE[category]) || EMPTY[category]}</p>
-        ) : tight ? (
-          <FlatBoard board={board} label={`Today's ${name} tasks`} resetKey={`${category}:${withDone}`}
+        )}
+        {!board.groups.length ? null : tight ? (
+          <FlatBoard board={board} label={`Today's ${name} tasks`} resetKey={`${category}:${withDone}`} emptyText="Nothing today"
             extra={(row) => <span className="flat-badges"><ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} short /></span>} />
         ) : (
           <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => update({ view: toggled(view, kind, id) })} idPrefix="today"
-            label={`Today's ${name} tasks by organization and project`} summary={taskCountSummary}
+            label={`Today's ${name} tasks by organization and project`} summary={taskCountSummary} emptyText="Nothing today"
             renderTask={(row) => (
               <TaskRowContent row={row} showDue={false}
                 badges={<ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} />}
-                action={row.task.assigneeId === uid && row.task.status !== 'done' ? <DoneButton task={row.task} /> : null} />
+                action={row.task.assigneeId === uid && row.task.status !== 'done' && canEditTask(can, row.task) ? <DoneButton task={row.task} /> : null} />
             )} />
         )}
       </div>

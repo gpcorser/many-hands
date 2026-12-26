@@ -170,6 +170,20 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Calendar: **Mine only | All**; mine bold with a solid edge and "Yours", others gray and dashed, "Responsible: …" in the day list; the filter survives changing month.
 - [ ] Today, My tasks, All Tasks: start fully expanded, button says **Collapse All**; then Expand One Level, Expand All. Heading **Org > Proj > Tasks** whether expanded or collapsed. Buttons **Task** (green), **Project** (orange), **Organization** (blue) after the filters; each opens a dialog and creates nothing until submitted. At 320px they wrap with no sideways scrolling; the toolbar stays sticky.
 
+## Roles, edit forms, comments, deletes (ADR-018)
+
+Use three synthetic accounts on the emulators: an owner, an administrator and a viewer in one organization.
+- [ ] Owner invites one address as **Administrator** and one as **Viewer** (an administrator's invite form has no role choice: Viewer only). Members shows the roles; there is no "Member" role.
+- [ ] Administrator, on no project: **+ Task** on a project row creates a task; the dialog says "In Org › Project" and asks for no project. **+ Project** on an organization row: "In Org", no organization picker.
+- [ ] Open a task as administrator: heading **Edit task**, title once as a field, no Back, no badge, no "Edit details". Empty title → "Enter a title." Delegated without a name → "Enter who is doing it." Save returns to the same list with the same filters, expansion and scroll; Cancel discards.
+- [ ] Comments: "Name: text", the same look for everyone (also the owner with a photo), your own shown by your name. Post comment doesn't save the form, and Cancel doesn't drop a posted comment.
+- [ ] Viewer: no + Project, + Task, Edit or Delete anywhere; a task opens read-only with Comments, and commenting works. No Save button.
+- [ ] Delete task (row trash or the form's "Delete task"): a dialog naming the task and organization; Cancel keeps it; offline → the error shows and the dialog stays; Delete removes it.
+- [ ] Archive project, remove member, cancel invitation, leave organization: each asks first.
+- [ ] Edit project / Edit organization (pencil on the row or page): Save and Cancel return to where you were.
+- [ ] ⓘ buttons open on tap/click/Enter and close on ✕ or Escape.
+- [ ] At 320px and in Tight display: + Project / + Task stay on their parent rows; no sideways scrolling; Save/Cancel easy to tap.
+
 ## After the production release
 
 - [ ] (Organization-wide visibility release) Rules were deployed **before** merging (`docs/deploying-rules.md`). Nobody saw "Many Hands is being updated".

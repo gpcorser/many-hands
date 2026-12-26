@@ -5,7 +5,8 @@ import { createPersonalWorkspace } from './orgs.js';
 import { newId, requireOnline, watch, watchDoc } from './common.js';
 
 /**
- * Starts a project in an organization. The creator becomes its manager. Returns the project id.
+ * Starts a project in an organization (owners and administrators). No project roster entry is written:
+ * project roles grant nothing (ADR-018). Returns the project id.
  * shortLabel is optional (one word, 1-10 letters or digits); leave it empty to store none.
  */
 export async function createProject(db, uid, orgId, { name, description = '', dueDate = null, shortLabel = '', projectId = newId(db, 'projects') }) {
@@ -22,9 +23,6 @@ export async function createProject(db, uid, orgId, { name, description = '', du
     createdBy: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'projectMembers', projectMemberId(projectId, uid)), {
-    projectId, orgId, uid, role: 'manager', addedBy: uid, createdAt: serverTimestamp(), viaInvite: null,
   });
   await batch.commit();
   return projectId;

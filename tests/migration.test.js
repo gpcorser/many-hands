@@ -128,9 +128,12 @@ test('after migration, the new rules give members exactly the old shared view', 
   await assertSucceeds(getDoc(doc(ivy, 'tasks/t1')));
   await assertSucceeds(getDocs(tasks.projectTasksQuery(ivy, 'alano-club', 'issueA')));
   await assertSucceeds(getDocs(tasks.taskCommentsQuery(ivy, { id: 't1', orgId: 'alano-club', projectId: 'issueA' })));
-  // The migrated task can be worked on with the new services.
-  await assertSucceeds(tasks.setStatus(ivy, 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, 'done'));
-  await assertSucceeds(tasks.claimTask(asUser('hal'), 'hal', { id: 't2', orgId: 'alano-club', projectId: 'issueA' }));
+  // The migrated task can be worked on with the new services: by the owner, since migrated members are
+  // 'member', the legacy name of viewer (ADR-018). They read and comment.
+  await assertSucceeds(tasks.setStatus(asUser('gina'), 'gina', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, 'done'));
+  await assertSucceeds(tasks.claimTask(asUser('gina'), 'gina', { id: 't2', orgId: 'alano-club', projectId: 'issueA' }));
+  await assertSucceeds(tasks.addComment(ivy, 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, 'Coats are in.'));
+  await assertFails(tasks.setStatus(ivy, 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, 'todo'));
   // Not for a newcomer, a removed member, or anyone, for the orphaned task.
   await assertFails(getDoc(doc(asUser('stranger'), 'tasks/t1')));
   await assertFails(getDoc(doc(asUser('kicked'), 'tasks/t1')));
@@ -243,9 +246,9 @@ test('undo rollback keeps later edits and makes tasks editable by the old app ag
   const { writes, report } = await planMigration(store, OPTS);
   await applyPlan(store, writes);
   // After go-live, people work in the new app.
-  await tasks.needHelp(asUser('ivy'), 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA', status: 'doing' }, 'Need tape');
-  await tasks.editTask(asUser('ivy'), 'ivy', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, { title: 'Collect coats (east side)', followUpDate: '2025-12-01' });
-  const newTask = await tasks.createTask(asUser('hal'), 'hal', { orgId: 'alano-club', projectId: 'issueA', title: 'Made in new app' });
+  await tasks.needHelp(asUser('gina'), 'gina', { id: 't1', orgId: 'alano-club', projectId: 'issueA', status: 'doing' }, 'Need tape');
+  await tasks.editTask(asUser('gina'), 'gina', { id: 't1', orgId: 'alano-club', projectId: 'issueA' }, { title: 'Collect coats (east side)', followUpDate: '2025-12-01' });
+  const newTask = await tasks.createTask(asUser('gina'), 'gina', { orgId: 'alano-club', projectId: 'issueA', title: 'Made in new app' });
 
   const { writes: undo, notes } = await planRollback(store, backup, report);
   await applyPlan(store, undo);

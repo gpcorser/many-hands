@@ -16,7 +16,15 @@ export const DELEGATED_TO_MAX = 80;
 export const PRIORITY = { high: 'High', normal: 'Normal', low: 'Low' };
 export const PRIORITY_RANK = { high: 0, normal: 1, low: 2 };
 
-export const ORG_ROLE = { owner: 'Owner', admin: 'Administrator', member: 'Member' };
+// The three organization roles (ADR-018). Everyone in an organization is one of its members; "Members" is
+// the list of them. 'member' is the legacy stored name of Viewer: read it as viewer, never write it.
+export const ORG_ROLE = { owner: 'Owner', admin: 'Administrator', viewer: 'Viewer' };
+export const ORG_ROLE_KEYS = Object.keys(ORG_ROLE);
+/** A stored role as one of owner | admin | viewer ('member', the legacy name, is viewer). null for none. */
+export const normalizeOrgRole = (role) => (role === 'member' ? 'viewer' : ORG_ROLE[role] ? role : role ? 'viewer' : null);
+/** The label for a stored role: Owner, Administrator or Viewer. */
+export const orgRoleLabel = (role) => ORG_ROLE[normalizeOrgRole(role)] || '';
+// Legacy project roster roles. They are still stored, but grant nothing (ADR-018) and are not shown.
 export const PROJECT_ROLE = { manager: 'Project manager', contributor: 'Contributor' };
 export const PROJECT_STATUS = { active: 'Active', archived: 'Archived' };
 

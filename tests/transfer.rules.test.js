@@ -64,7 +64,7 @@ async function reset() {
     ['orgs/gala', { name: 'Gala Committee', kind: 'org', ownerId: 'mia', createdAt: when }],
     member('alano', 'george', 'owner'), member('alano', 'ann', 'admin'), member('alano', 'mia', 'member'),
     member('alano', 'cal', 'member'), member('alano', 'sam', 'member'), member('alano', 'dee', 'member'),
-    member('hoa', 'xena', 'owner'), member('hoa', 'george', 'admin'), member('hoa', 'sam', 'member'),
+    member('hoa', 'xena', 'owner'), member('hoa', 'george', 'admin'), member('hoa', 'sam', 'admin'), // sam edits in the destination (ADR-018)
     member('gala', 'mia', 'owner'),
     project('alano', 'meet', 'Monthly meeting'),
     project('hoa', 'pool', 'Pool opening'),
@@ -189,7 +189,7 @@ test('records can only follow their project: nothing can be pulled into another 
   await transfer.startMove(asUser('george'), 'george', MEET);
   // Only to where the project now is, and only by an owner/admin there.
   await assertFails(updateDoc(doc(asUser('george'), 'tasks/openTask'), { orgId: 'gala' }));
-  await assertFails(updateDoc(doc(asUser('sam'), 'tasks/openTask'), { orgId: 'hoa' })); // a member, not an admin
+  await assertFails(updateDoc(doc(asUser('cal'), 'tasks/openTask'), { orgId: 'hoa' })); // not in the destination
   await assertFails(updateDoc(doc(asUser('mia'), 'activity/a1'), { orgId: 'hoa' }));
   await assertSucceeds(updateDoc(doc(asUser('xena'), 'activity/a1'), { orgId: 'hoa' }));
   // History text can never change on the way.
@@ -361,7 +361,8 @@ async function checkInterruptedState(label) {
   await assertFails(tasks.createTask(asUser('sam'), 'sam', { orgId: 'alano', projectId: 'meet', title: 'Source' }));
   await assertFails(tasks.createTask(asUser('mia'), 'mia', { orgId: 'alano', projectId: 'meet', title: 'Source' }));
   await assertFails(tasks.createTask(asUser('mia'), 'mia', { orgId: 'gala', projectId: 'meet', title: 'Mismatched' }));
-  await assertFails(tasks.createTask(asUser('xena'), 'xena', { orgId: 'hoa', projectId: 'meet', title: 'Not on it' }));
+  // An owner of the destination creates there without a project place (ADR-018).
+  await assertSucceeds(tasks.createTask(asUser('xena'), 'xena', { orgId: 'hoa', projectId: 'meet', title: `Owner, ${label}` }));
   // Nobody but an owner/admin of both can declare the move finished.
   for (const who of ['xena', 'ann', 'sam']) {
     await assertFails(updateDoc(doc(asUser(who), 'projects/meet'), { moveFrom: deleteField(), moveBy: deleteField(), updatedAt: serverTimestamp() }));

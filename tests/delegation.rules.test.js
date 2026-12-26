@@ -1,8 +1,9 @@
 // Delegated: a task waiting on someone outside Many Hands, recorded by name in the optional delegatedTo field.
 // Runs the app's own service code against the Firestore rules in the emulator (npm run test:rules). Synthetic data only.
 //
-// Cast (org "club", project "fair"): mia manager, cal contributor (assignee of "t1"), dee contributor,
-// eve contributor and creator of the unassigned "t2", out (not a member of the organization).
+// Cast (org "club", project "fair"): mia owner, cal administrator (assignee of "t1"), dee viewer (a legacy
+// contributor), eve administrator and creator of the unassigned "t2", out (not a member of the organization).
+// Since ADR-018 only owners and administrators change tasks; the legacy project roles are seeded but grant nothing.
 import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,7 +32,7 @@ beforeEach(async () => {
     const db = ctx.firestore();
     const card = (uid) => ({ name: uid, email: `${uid}@example.com`, phone: '' });
     await setDoc(doc(db, 'orgs/club'), { name: 'Club', kind: 'org', ownerId: 'mia', createdAt: when });
-    for (const [uid, role] of [['mia', 'owner'], ['cal', 'member'], ['dee', 'member'], ['eve', 'member']]) {
+    for (const [uid, role] of [['mia', 'owner'], ['cal', 'admin'], ['dee', 'viewer'], ['eve', 'admin']]) {
       await setDoc(doc(db, `orgMembers/${orgMemberId('club', uid)}`), { orgId: 'club', uid, role, ...card(uid), addedBy: 'mia', createdAt: when, viaInvite: null });
     }
     await setDoc(doc(db, 'projects/fair'), { orgId: 'club', name: 'Fair', description: '', status: 'active', createdBy: 'mia', createdAt: when, updatedAt: when });
@@ -100,11 +101,11 @@ test('Waiting and To Do clear the name: Waiting means no outside person is recor
   assert.equal(t.delegatedTo, null);
 });
 
-test('who may delegate: the manager, the assignee and the creator of an unassigned task; nobody else', async () => {
+test('who may delegate: owners and administrators; viewers and outsiders cannot', async () => {
   assert.ok(await tasks.setCategory(asUser('mia'), 'mia', T1, 'delegated', { delegatedTo: ACE }));
   assert.ok(await tasks.setCategory(asUser('eve'), 'eve', T2, 'delegated', { delegatedTo: 'County office' }));
   assert.equal((await read('t2')).assigneeId, null, 'delegating does not assign anyone');
-  // Dee is on the project but neither the assignee, a manager nor the creator.
+  // Dee is a viewer (and a legacy contributor on the project): read and comment only.
   await assertFails(tasks.setCategory(asUser('dee'), 'dee', T1, 'delegated', { delegatedTo: 'Dee’s cousin' }));
   await assertFails(tasks.setCategory(asUser('dee'), 'dee', T1, 'waiting'));
   await assertFails(tasks.setCategory(asUser('out'), 'out', T1, 'delegated', { delegatedTo: 'Someone' }));
@@ -128,7 +129,7 @@ test('the rules refuse a bad delegation even when the app is bypassed', async ()
 });
 
 test('assignment and pick-up never delegate; giving back or unassigning clears a delegation', async () => {
-  await tasks.claimTask(asUser('dee'), 'dee', T2);
+  await tasks.claimTask(asUser('eve'), 'eve', T2);
   let t2 = await read('t2');
   assert.equal(categoryOf(t2), 'todo', 'picking up a task is not delegating it');
   await tasks.assignTask(asUser('mia'), 'mia', { ...T2, ...t2 }, 'cal', 'cal');

@@ -9,8 +9,40 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FLAT_PAGE, ariaSort, flatRows, nextSort, plural } from '../lib/board.js';
+import { useData } from '../lib/data.jsx';
+import { canEditIn } from '../lib/permissions.js';
 import { TaskLink } from './cards.jsx';
 import { StatusBadge } from './ui.jsx';
+import { OrgRowActions, ProjectRowActions } from './RowActions.jsx';
+
+/**
+ * Tight display keeps creation with its parent: in organizations where this person can create, a slim
+ * organization line (with + Project) and a line per project (with + Task, even when it has no task to show)
+ * come before that project's rows. Organizations where they only view stay a plain flat list.
+ */
+function withParents(board, rows, mayCreate) {
+  const out = [];
+  let lastOrg = null;
+  let lastProject = null;
+  const byProject = new Map();
+  rows.forEach((r) => {
+    const id = r.item.project.id;
+    if (!byProject.has(id)) byProject.set(id, []);
+    byProject.get(id).push(r);
+  });
+  for (const group of board.groups) {
+    const create = mayCreate(group.org.id);
+    for (const item of group.projects) {
+      const own = byProject.get(item.project.id) || [];
+      if (!create && !own.length) continue;
+      if (create && lastOrg !== group.org.id) { out.push({ kind: 'org', key: `go:${group.org.id}`, group }); lastOrg = group.org.id; }
+      if (create && lastProject !== item.project.id) { out.push({ kind: 'project', key: `gp:${item.project.id}`, group, item }); lastProject = item.project.id; }
+      out.push(...own.filter((r) => !(create && r.kind === 'empty')));
+    }
+    if (create && !group.projects.length) out.push({ kind: 'org', key: `go:${group.org.id}`, group });
+  }
+  return out;
+}
 
 const COLUMNS = [
   { key: 'org', label: 'Org', name: 'organization', cls: 'c-org' },
@@ -48,7 +80,8 @@ function OrgCell({ r }) {
  * resetKey: when it changes (a new search or filter), the list starts again at the first page.
  */
 export default function FlatBoard({ board, label, withEmpty = false, sort, setSort, extra, emptyText = 'No tasks', resetKey = '' }) {
-  const rows = flatRows(board, { withEmpty });
+  const { can } = useData();
+  const rows = withParents(board, flatRows(board, { withEmpty }), (orgId) => canEditIn(can, orgId));
   const [limit, setLimit] = useState(FLAT_PAGE);
   useEffect(() => setLimit(FLAT_PAGE), [resetKey]);
   const shown = rows.slice(0, limit);
@@ -62,7 +95,22 @@ export default function FlatBoard({ board, label, withEmpty = false, sort, setSo
           </div>
         </div>
         <div role="rowgroup">
-          {shown.map((r) => (r.kind === 'empty' ? (
+          {shown.map((r) => (r.kind === 'org' ? (
+            <div role="row" key={r.key} className="flat-row flat-group flat-group-org">
+              <span role="cell" aria-colspan={5} className="flat-td flat-group-cell">
+                <span className="ent-org flat-group-name">{r.group.full}</span>
+                <OrgRowActions org={r.group.org} />
+              </span>
+            </div>
+          ) : r.kind === 'project' ? (
+            <div role="row" key={r.key} className="flat-row flat-group flat-group-project">
+              <span role="cell" aria-colspan={5} className="flat-td flat-group-cell">
+                <Link to={`/projects/${r.item.project.id}`} className="ent-project flat-group-name">{r.item.name}</Link>
+                {!r.item.tasks.length && <span className="muted-sm">{emptyText}</span>}
+                <ProjectRowActions project={r.item.project} />
+              </span>
+            </div>
+          ) : r.kind === 'empty' ? (
             <div role="row" key={r.key} className="flat-row is-empty">
               <OrgCell r={r} />
               <span role="cell" className="flat-td c-proj">

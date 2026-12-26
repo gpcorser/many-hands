@@ -1,85 +1,104 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  assignableMembers, canAssignOthers, canClaim, canDeleteTask, canEditTask, canGiveBack,
-  canInvite, canManageProject, canRemoveOrgMember, canChangeOrgRole, canJoinProject, canEditOrg, isMemberOf,
+  assignableMembers, canAssignOthers, canClaim, canComment, canCreateProject, canCreateTask, canDeleteOrg, canDeleteProject,
+  canDeleteTask, canEditIn, canEditOrg, canEditTask, canGiveBack, canInvite, canInviteAdmins, canManageProject,
+  canRemoveOrgMember, canChangeOrgRole,
 } from '../src/lib/permissions.js';
+import { ORG_ROLE, normalizeOrgRole, orgRoleLabel } from '../src/lib/model.js';
 
-// Synthetic roles: "mgr" manages p1, "con" contributes to p1, "out" is in the org but not the project.
+// Synthetic accounts in organization o1. Legacy project roles are passed too, to prove they grant nothing:
+// "lmgr" is a legacy project manager whose org role is the legacy 'member' (= viewer).
 const roles = {
-  mgr: { org: 'member', p1: 'manager' },
-  con: { org: 'member', p1: 'contributor' },
-  out: { org: 'member' },
-  own: { org: 'owner' },
-  adm: { org: 'admin' },
+  own: 'owner',
+  adm: 'admin',
+  vie: 'viewer',
+  lmgr: 'member',
+  lcon: 'member',
 };
-const ctx = (uid) => ({ uid, orgRole: () => roles[uid].org || null, projectRole: (p) => roles[uid][p] || null });
-const t = (extra) => ({ id: 't', projectId: 'p1', orgId: 'o1', createdBy: 'con', assigneeId: null, ...extra });
+const ctx = (uid) => ({
+  uid,
+  orgRole: (orgId) => (orgId === 'o1' ? roles[uid] || null : null),
+  projectRole: () => (uid === 'lmgr' ? 'manager' : uid === 'lcon' ? 'contributor' : null),
+});
+const t = (extra) => ({ id: 't', projectId: 'p1', orgId: 'o1', createdBy: 'lcon', assigneeId: null, ...extra });
+const project = { id: 'p1', orgId: 'o1', status: 'active' };
+const org = { id: 'o1', kind: 'org' };
 
-test('contributors claim unassigned tasks; outsiders cannot', () => {
-  assert.equal(canClaim(ctx('con'), t()), true);
-  assert.equal(canClaim(ctx('out'), t()), false);
-  assert.equal(canClaim(ctx('con'), t({ assigneeId: 'mgr' })), false);
+test('three roles; the legacy Member role reads as Viewer', () => {
+  assert.deepEqual(Object.values(ORG_ROLE), ['Owner', 'Administrator', 'Viewer']);
+  assert.equal(normalizeOrgRole('member'), 'viewer');
+  assert.equal(normalizeOrgRole('admin'), 'admin');
+  assert.equal(normalizeOrgRole(null), null);
+  assert.equal(orgRoleLabel('member'), 'Viewer');
+  assert.equal(orgRoleLabel('owner'), 'Owner');
 });
 
-test('assignee and manager may edit; another contributor may not', () => {
-  assert.equal(canEditTask(ctx('con'), t({ assigneeId: 'con' })), true);
-  assert.equal(canEditTask(ctx('mgr'), t({ assigneeId: 'con' })), true);
-  assert.equal(canEditTask(ctx('con'), t({ assigneeId: 'mgr', createdBy: 'con' })), false);
-  assert.equal(canEditTask(ctx('out'), t()), false);
+test('owners and administrators create and edit everything in the organization with no project membership', () => {
+  for (const who of ['own', 'adm']) {
+    assert.equal(canEditIn(ctx(who), 'o1'), true);
+    assert.equal(canCreateProject(ctx(who), org), true);
+    assert.equal(canCreateTask(ctx(who), project), true);
+    assert.equal(canManageProject(ctx(who), project), true);
+    assert.equal(canEditTask(ctx(who), t({ assigneeId: 'vie' })), true, 'not assigned to them');
+    assert.equal(canAssignOthers(ctx(who), t()), true);
+    assert.equal(canDeleteTask(ctx(who), t({ assigneeId: 'vie' })), true);
+    assert.equal(canClaim(ctx(who), t()), true);
+  }
+  assert.equal(canCreateTask(ctx('adm'), { ...project, status: 'archived' }), false, 'archived projects take no new tasks');
 });
 
-test('creator can edit their unassigned task', () => {
-  assert.equal(canEditTask(ctx('con'), t()), true);
+test('viewers, including legacy members with project roles, only read and comment', () => {
+  for (const who of ['vie', 'lmgr', 'lcon']) {
+    const c = ctx(who);
+    assert.equal(canComment(c, t()), true, `${who} comments`);
+    assert.equal(canCreateProject(c, org), false);
+    assert.equal(canCreateTask(c, project), false);
+    assert.equal(canManageProject(c, project), false);
+    assert.equal(canEditTask(c, t({ assigneeId: who, createdBy: who })), false, 'even their own task');
+    assert.equal(canAssignOthers(c, t()), false);
+    assert.equal(canDeleteTask(c, t({ createdBy: who })), false);
+    assert.equal(canClaim(c, t()), false);
+    assert.equal(canGiveBack(c, t({ assigneeId: who })), false);
+    assert.equal(canEditOrg(c, org), false);
+    assert.equal(canInvite(c, org), false);
+  }
 });
 
-test('only managers assign to others', () => {
-  assert.equal(canAssignOthers(ctx('mgr'), t()), true);
-  assert.equal(canAssignOthers(ctx('con'), t()), false);
-  const members = [{ uid: 'mgr' }, { uid: 'con' }];
-  assert.deepEqual(assignableMembers(ctx('con'), 'p1', members), [{ uid: 'con' }]);
-  assert.equal(assignableMembers(ctx('mgr'), 'p1', members).length, 2);
+test('nothing outside the organization', () => {
+  const other = { id: 'p9', orgId: 'o2', status: 'active' };
+  assert.equal(canCreateTask(ctx('own'), other), false);
+  assert.equal(canEditTask(ctx('adm'), { ...t(), orgId: 'o2' }), false);
+  assert.equal(canComment(ctx('adm'), { ...t(), orgId: 'o2' }), false);
 });
 
-test('give back and delete', () => {
-  assert.equal(canGiveBack(ctx('con'), t({ assigneeId: 'con' })), true);
-  assert.equal(canDeleteTask(ctx('con'), t()), true);
-  assert.equal(canDeleteTask(ctx('con'), t({ assigneeId: 'mgr' })), false);
-  assert.equal(canDeleteTask(ctx('mgr'), t({ assigneeId: 'con', createdBy: 'mgr' })), true);
+test('assignment: any member of the organization, chosen by owners and administrators', () => {
+  const directory = [{ uid: 'own' }, { uid: 'vie' }];
+  assert.equal(assignableMembers(ctx('adm'), 'o1', directory).length, 2);
+  assert.deepEqual(assignableMembers(ctx('vie'), 'o1', directory), []);
 });
 
-test('project management, invites and org roles', () => {
-  const project = { id: 'p1', orgId: 'o1' };
-  assert.equal(canManageProject(ctx('mgr'), project), true);
-  assert.equal(canManageProject(ctx('adm'), project), true);
-  assert.equal(canManageProject(ctx('con'), project), false);
-  assert.equal(canInvite(ctx('adm'), { id: 'o1', kind: 'org' }), true);
-  assert.equal(canInvite(ctx('own'), { id: 'personal-own', kind: 'personal' }), false);
-  assert.equal(canInvite(ctx('con'), { id: 'o1', kind: 'org' }), false);
-  assert.equal(canRemoveOrgMember(ctx('adm'), 'o1', { uid: 'con', role: 'member' }), true);
+test('owner-only powers stay with the owner', () => {
+  assert.equal(canInviteAdmins(ctx('own'), org), true);
+  assert.equal(canInviteAdmins(ctx('adm'), org), false);
+  assert.equal(canChangeOrgRole(ctx('own'), 'o1', { uid: 'adm', role: 'admin' }), true);
+  assert.equal(canChangeOrgRole(ctx('adm'), 'o1', { uid: 'vie', role: 'viewer' }), false);
+  assert.equal(canChangeOrgRole(ctx('own'), 'o1', { uid: 'own', role: 'owner' }), false);
+  assert.equal(canRemoveOrgMember(ctx('adm'), 'o1', { uid: 'vie', role: 'viewer' }), true);
+  assert.equal(canRemoveOrgMember(ctx('adm'), 'o1', { uid: 'lmgr', role: 'member' }), true, 'legacy member = viewer');
   assert.equal(canRemoveOrgMember(ctx('adm'), 'o1', { uid: 'x', role: 'admin' }), false);
   assert.equal(canRemoveOrgMember(ctx('own'), 'o1', { uid: 'own', role: 'owner' }), false);
-  assert.equal(canChangeOrgRole(ctx('own'), 'o1', { uid: 'adm', role: 'admin' }), true);
-  assert.equal(canChangeOrgRole(ctx('adm'), 'o1', { uid: 'con', role: 'member' }), false);
+  assert.equal(canRemoveOrgMember(ctx('vie'), 'o1', { uid: 'vie', role: 'viewer' }), true, 'anyone may leave');
 });
 
-test('seeing a project (org member, not on it) grants no task actions; owners/admins may join it', () => {
-  const view = ctx('out');
-  assert.equal(isMemberOf(view, t()), false);
-  assert.equal(canClaim(view, t()), false);
-  assert.equal(canEditTask(view, t({ createdBy: 'out' })), false);
-  assert.equal(canDeleteTask(view, t({ createdBy: 'out' })), false);
-  const project = { id: 'p1', orgId: 'o1' };
-  assert.equal(canJoinProject(view, project), false);
-  assert.equal(canJoinProject(ctx('adm'), project), true);
-  assert.equal(canJoinProject(ctx('own'), project), true);
-  assert.equal(canJoinProject(ctx('mgr'), project), false, 'already on it');
-});
-
-test('only owners and admins edit the organization name and short label', () => {
-  const org = { id: 'o1', kind: 'org' };
+test('organization fields: owners and administrators of a shared organization', () => {
   assert.equal(canEditOrg(ctx('own'), org), true);
   assert.equal(canEditOrg(ctx('adm'), org), true);
-  assert.equal(canEditOrg(ctx('mgr'), org), false);
-  assert.equal(canEditOrg(ctx('out'), org), false);
+  assert.equal(canEditOrg(ctx('own'), { id: 'o1', kind: 'personal' }), false, 'Personal has no editable name');
+  assert.equal(canInvite(ctx('own'), { id: 'o1', kind: 'personal' }), false);
+});
+
+test('projects and organizations are never deleted, so no Delete control is offered for them', () => {
+  assert.equal(canDeleteProject(ctx('own'), project), false);
+  assert.equal(canDeleteOrg(ctx('own'), org), false);
 });

@@ -265,8 +265,9 @@ export function DataProvider({ children }) {
       projectRole,
       orgLoadState,
       projects,
-      // Projects I have a place on (manager or contributor): where I can add and take tasks.
-      myProjects: projects.filter((p) => p.role),
+      // Projects where I can add tasks: those in organizations where I'm an owner or administrator (ADR-018).
+      // Legacy project roles grant nothing.
+      myProjects: projects.filter((p) => ['owner', 'admin'].includes(roleByOrg.get(p.orgId))),
       projectById,
       projectsIn,
       // Kept for older callers: every member now sees every project in the org.

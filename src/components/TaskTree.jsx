@@ -9,6 +9,7 @@ import { TASK_CATEGORIES, includeDoneState } from '../lib/categories.js';
 import { formatDue, isOverdue } from '../lib/dates.js';
 import { TaskLink } from './cards.jsx';
 import { Icons, Segmented, StatusBadge } from './ui.jsx';
+import { OrgRowActions, ProjectRowActions, TaskRowActions } from './RowActions.jsx';
 
 const Triangle = ({ open }) => (
   <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className={`tri${open ? ' is-open' : ''}`}>
@@ -46,6 +47,7 @@ export function OrgLine({ group, open, onToggle, controls, state = 'ready', summ
         <TreeOrgName org={group.org}>{group.full}</TreeOrgName>
         <span className="tree-count">{state === 'ready' ? summary.org(group) : state === 'failed' ? 'Not available' : 'Loading…'}</span>
       </span>
+      {state === 'ready' && <OrgRowActions org={group.org} />}
     </>
   );
 }
@@ -58,6 +60,7 @@ export function ProjectLine({ item, open, onToggle, controls, summary = boardSum
         <Link to={`/projects/${item.project.id}`} className="tree-name ent-project">{item.name}</Link>
         <span className="tree-count">{summary.project(item)}{item.archived && ' · archived'}</span>
       </span>
+      <ProjectRowActions project={item.project} />
     </>
   );
 }
@@ -81,7 +84,7 @@ export function TaskRowContent({ row, badges = null, action = null, showDue = tr
           {showDue && <Due row={row} />}
         </span>
       </span>
-      {action && <span className="tree-task-action">{action}</span>}
+      <span className="tree-task-action">{action}<TaskRowActions task={row.task} /></span>
     </>
   );
 }

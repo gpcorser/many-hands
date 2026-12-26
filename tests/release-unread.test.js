@@ -31,7 +31,8 @@ async function seed(env) {
       ['tasks/t1', { orgId: 'club', projectId: 'p1', title: 'Chairs', description: '', status: 'todo', priority: 'normal', assigneeId: 'mem', assignedBy: 'own', createdBy: 'own', createdAt: when, updatedAt: when, dueDate: null, followUpDate: null }],
       ['conversations/mem~own', { participantIds: ['mem', 'own'], orgId: 'club', createdAt: when, updatedAt: when, lastMessage: '', lastMessageId: null, lastSenderId: null }],
     ];
-    for (const [uid, role] of [['own', 'owner'], ['mem', 'member']]) {
+    // mem is an administrator: since ADR-018 only owners and administrators change tasks.
+    for (const [uid, role] of [['own', 'owner'], ['mem', 'admin']]) {
       docs.push([`members/${uid}`, { ...card(uid), createdAt: when }]);
       docs.push([`orgMembers/${orgMemberId('club', uid)}`, { orgId: 'club', uid, role, ...card(uid), addedBy: 'own', createdAt: when, viaInvite: null }]);
     }

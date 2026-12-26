@@ -4,6 +4,7 @@ import { PHONE_PATTERN, PHONE_PLACEHOLDER, formatPhone } from '../lib/phone.js';
 import { PRIORITY, PROJECT_STATUS, TASK_STATUS } from '../lib/model.js';
 import { TASK_CATEGORIES, categoryOf } from '../lib/categories.js';
 import { setDirty } from '../lib/unsaved.js';
+import { friendlyError as friendlyErrorText } from '../lib/errors.js';
 
 export { TASK_STATUS };
 
@@ -55,6 +56,8 @@ export const Icons = {
   admin: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></svg>),
   moon: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>),
   sun: (p) => (<svg width="24" height="24" strokeWidth="1.8" {...svgProps} {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>),
+  edit: (p) => (<svg width="20" height="20" strokeWidth="2" {...svgProps} {...p}><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></svg>),
+  trash: (p) => (<svg width="20" height="20" strokeWidth="2" {...svgProps} {...p}><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13" /><path d="M9 7V4h6v3" /></svg>),
   offline: (p) => (<svg width="16" height="16" strokeWidth="2" {...svgProps} {...p}><path d="M3 3l18 18" /><path d="M8.5 16.5a5 5 0 0 1 7 0" /><path d="M5 12.5a10 10 0 0 1 5-2.7" /><path d="M19 12.5a10 10 0 0 0-3-2" /><circle cx="12" cy="20" r="0.5" /></svg>),
 };
 
@@ -261,12 +264,54 @@ export function ConfirmRow({ question, onConfirm, onCancel, busy, confirmLabel =
   );
 }
 
+/**
+ * Confirms a deletion (or another removal) in a dialog: it names the item and its type, says what actually
+ * happens, and offers Cancel (focused first, so Enter never destroys anything) and a clearly marked
+ * destructive button. Cancel and Escape change nothing. onConfirm runs only after the destructive button;
+ * if it fails the dialog stays open and shows the error, so the person can retry or cancel.
+ * onDone runs after onConfirm succeeds (normally to close the dialog).
+ */
+export function ConfirmDialog({ title, confirmLabel = 'Delete', onConfirm, onCancel, onDone, children }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const cancelRef = useRef(null);
+  useEffect(() => { cancelRef.current?.focus(); }, []);
+  const confirm = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onConfirm();
+      setBusy(false);
+      (onDone || onCancel)();
+    } catch (e) {
+      console.error(e);
+      setBusy(false);
+      setError(e?.friendly || friendlyErrorText(e));
+    }
+  };
+  return (
+    <Modal title={title} variant="confirm" bar={false} onClose={() => { if (!busy) onCancel(); }}>
+      <div className="confirm-dialog" role="alertdialog" aria-label={title}>
+        <h2 className="confirm-title">{title}</h2>
+        <div className="confirm-body">{children}</div>
+        <ErrorNote>{error}</ErrorNote>
+        <div className="confirm-buttons">
+          <button ref={cancelRef} type="button" className="pill pill-plain" disabled={busy} onClick={onCancel}>Cancel</button>
+          <button type="button" className="pill pill-danger" disabled={busy} onClick={confirm}>{busy ? 'Working…' : confirmLabel}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 // Native <dialog>. Two kinds:
 // - A transient dialog (Add task, confirmations): modal, with focus trap, Esc and backdrop from the browser.
 //   CSS makes it a full-screen page under 900px, and a centered card at 900px and up.
 // - page: a screen that has its own address (task details, Edit profile). It opens non-modally and leaves
 //   the bottom navigation (sidebar on desktop) visible and usable; Esc and Back still close it.
-export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose, page = false, children }) {
+// bar={false}: no top bar (no close button and no title there). The screen's own heading names the dialog
+// (title is then its accessible name) and its own buttons close it, such as Save and Cancel on Edit task.
+export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose, page = false, bar = true, children }) {
   const ref = useRef(null);
   const unmounting = useRef(false);
   const titleId = useId();
@@ -286,7 +331,7 @@ export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose,
     if (page) {
       document.documentElement.classList.add('has-page-panel');
       under.forEach((el) => el.setAttribute('inert', ''));
-      dialog.querySelector('.modal-close')?.focus({ preventScroll: true });
+      (dialog.querySelector('.modal-close') || dialog.querySelector('h1'))?.focus({ preventScroll: true });
     }
     return () => {
       unmounting.current = true;
@@ -301,8 +346,9 @@ export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose,
   return (
     <dialog
       ref={ref}
-      className={`modal modal-${variant}${page ? ' modal-page' : ''}`}
-      aria-labelledby={titleId}
+      className={`modal modal-${variant}${page ? ' modal-page' : ''}${bar ? '' : ' modal-nobar'}`}
+      aria-labelledby={bar ? titleId : undefined}
+      aria-label={bar ? undefined : title}
       onKeyDown={page ? (e) => {
         // A non-modal dialog gets no cancel event: Esc is handled here (but not when a menu or tip took it).
         if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeRef.current(); }
@@ -326,11 +372,13 @@ export function Modal({ title, variant = 'form', closeLabel = 'Cancel', onClose,
       }}
     >
       <div className="modal-inner">
-        <header className="modal-bar">
-          <button type="button" className="modal-close" onClick={onClose}>{closeLabel}</button>
-          <span id={titleId} className="modal-title">{title}</span>
-          <span className="modal-spacer" aria-hidden="true" />
-        </header>
+        {bar && (
+          <header className="modal-bar">
+            <button type="button" className="modal-close" onClick={onClose}>{closeLabel}</button>
+            <span id={titleId} className="modal-title">{title}</span>
+            <span className="modal-spacer" aria-hidden="true" />
+          </header>
+        )}
         {children}
       </div>
     </dialog>

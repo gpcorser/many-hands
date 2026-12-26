@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { filterMembers } from '../lib/filter.js';
 import { peopleExpansion, readVisit, writeVisit } from '../lib/board.js';
-import { ORG_ROLE, orgCompactName, orgFullName } from '../lib/model.js';
+import { orgRoleLabel, orgCompactName, orgFullName } from '../lib/model.js';
 import { peopleByOrg } from '../lib/people.js';
 import { PageBar } from '../components/Layout.jsx';
 import { GroupsButton, TreeOrgName, TreeTools, TriButton } from '../components/TaskTree.jsx';
@@ -114,7 +114,7 @@ export default function People() {
                   <span role="cell" className="flat-td c-member">
                     <Link to={personLink(m, org)} className="stretched flat-title">{m.name}</Link>
                   </span>
-                  <span role="cell" className="flat-td c-role muted-sm">{ORG_ROLE[m.role]}</span>
+                  <span role="cell" className="flat-td c-role muted-sm">{orgRoleLabel(m.role)}</span>
                 </div>
               )))}
             </div>
@@ -141,7 +141,7 @@ export default function People() {
                           <PersonAvatar uid={m.uid} name={m.name} orgId={org.id} size={32} />
                           <span className="person-row-text">
                             <strong>{m.name}</strong>
-                            <span className="muted-sm nowrap"> · {ORG_ROLE[m.role]}</span>
+                            <span className="muted-sm nowrap"> · {orgRoleLabel(m.role)}</span>
                           </span>
                           <Icons.chevron />
                         </Link>

@@ -394,7 +394,7 @@ textarea.field { padding: var(--space-3) var(--space-4); line-height: 1.4; resiz
 .auth-card .form-head { padding-top: var(--space-14); }
 
 /* ---- Modal: a full-screen page on mobile ---- */
-.modal { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); overflow-y: auto; }
+.modal { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); overflow-y: auto; text-align: start; font-weight: normal; }
 .modal::backdrop { background: var(--backdrop); }
 .modal-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: var(--topbar-h); padding: 0 var(--space-2); background: var(--chrome-solid); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid var(--separator); }
 .modal-close { flex: 0 0 72px; min-height: var(--tap); padding: 0 var(--space-2); border: 0; background: transparent; color: var(--link); font-size: 14px; text-align: left; }
@@ -419,17 +419,18 @@ textarea.field { padding: var(--space-3) var(--space-4); line-height: 1.4; resiz
 
 .comments { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6) var(--space-5); border-radius: var(--radius-card); background: var(--card-tint); }
 .comments h2 { font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: var(--tracking-head); }
-.comment-list { display: flex; flex-direction: column; gap: var(--space-3); }
-.comment { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-5); border-radius: var(--radius-card-sm); background: var(--surface-raised); }
-.comment-head { display: flex; align-items: center; gap: var(--space-3); }
-.comment-who { flex: 1; display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--ink-2); }
-.comment-who strong { font-size: 15px; font-weight: 600; color: var(--ink); }
-.comment-actions { display: flex; gap: var(--space-4); }
-.comment-text { font-size: 16px; line-height: 1.5; white-space: pre-line; }
+.comment-list { display: flex; flex-direction: column; gap: var(--space-2); }
+/* Every author looks the same: name, colon, comment; the time below in one subdued style. No photos. */
+.comment { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-card-sm); background: var(--surface-raised); }
+.comment-text { font-size: 16px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.comment-author { font-weight: 600; color: var(--ink); }
+.comment-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); }
+.comment-when { font-size: 13px; color: var(--ink-2); }
+.comment-meta .textlink { min-height: 32px; }
 .comment-edit { display: flex; flex-direction: column; gap: var(--space-2); }
-.comment-form { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
-.comment-form .field { flex: 1; min-width: 0; background: var(--surface-raised); }
-.comment-form .pill { min-height: 54px; }
+.comment-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); margin-top: var(--space-1); }
+.comment-form .field { flex: 1 1 14em; min-width: 0; background: var(--surface-raised); }
+.comment-form .pill { min-height: var(--tap); }
 
 /* ---- Theme toggle (dark mode switch on Me and in the desktop sidebar) ---- */
 .theme-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); width: 100%; min-height: 60px; padding: var(--space-3) var(--space-5); border: 0; border-radius: var(--radius-card-sm); background: var(--card-tint); color: var(--ink); font-size: 17px; font-weight: 500; text-align: left; }
@@ -1282,3 +1283,55 @@ html { scroll-padding-top: calc(var(--sticky-top) + var(--list-tools-h, 0px) + v
 .status-option.is-on.status-delegated { cursor: pointer; }
 .delegate-form { display: flex; flex-direction: column; gap: var(--space-2); }
 .delegated-note { margin: 0; color: var(--ink); font-size: 15px; }
+
+
+/* ---------------------------------------------------------------- roles, editing and row actions (ADR-018) */
+/* A page panel with no top bar: its own heading and Save / Cancel. */
+.modal-nobar .panel-body { padding-top: var(--space-6); }
+.modal-nobar .panel-body h1:focus { outline: none; }
+.edit-form { display: flex; flex-direction: column; gap: var(--space-5); }
+.edit-form h1 { font-size: 28px; }
+.where-line { margin: calc(var(--space-2) * -1) 0 0; font-size: 15px; color: var(--ink-2); overflow-wrap: anywhere; }
+/* Save and Cancel at the bottom: big, side by side, easy to reach with a thumb. */
+.form-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); padding-top: var(--space-2); }
+.form-actions .pill { min-height: 52px; width: 100%; }
+@media (min-width: 640px) { .form-actions { display: flex; } .form-actions .pill { width: auto; min-width: 9em; } }
+.manage-area { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.history .history-list { display: flex; flex-direction: column; gap: var(--space-2); font-size: 14px; }
+.history .history-list li { display: flex; flex-direction: column; }
+.task-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin: 0; }
+.task-facts div { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+.task-facts dt { min-width: 8em; color: var(--ink-2); }
+.task-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.task-desc { margin: 0; }
+
+/* Confirmation dialogs: name the item, say what happens, Cancel or the red button. */
+.modal-confirm { width: min(100% - 2 * var(--gutter), 460px); max-height: calc(100dvh - 2 * var(--gutter)); margin: auto; inset: 0; height: fit-content; border-radius: var(--radius-card); }
+.confirm-dialog { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-6) var(--space-5) var(--space-5); }
+.confirm-title { font-size: 22px; font-weight: 700; line-height: 1.2; }
+.confirm-body { display: flex; flex-direction: column; gap: var(--space-2); font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.confirm-quote { margin: 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--separator-strong); color: var(--ink-2); white-space: pre-line; }
+.confirm-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); padding-top: var(--space-2); }
+.confirm-buttons .pill { min-height: 48px; width: 100%; }
+
+/* Row actions: + Project / + Task beside their parent, Edit and Delete beside a task. Each is its own
+   button above the row's stretched link, so using one never opens or toggles the row. */
+.row-actions { position: relative; z-index: 1; display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-left: auto; }
+.row-act { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--link); cursor: pointer; }
+.row-act:hover { background: var(--hover-tint); }
+.row-act:focus-visible { outline: 3px solid var(--link); outline-offset: -2px; }
+.row-act-danger { color: var(--danger); }
+.row-actions .create-btn { min-height: 34px; font-size: 13px; padding: 0 var(--space-2) 0 6px; }
+.tree-row.tree-org, .tree-row.tree-project { flex-wrap: wrap; }
+.tree-task-action { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.tree-task-action:empty { display: none; }
+.task-row-actions { position: relative; z-index: 1; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-left: auto; }
+.task-row-actions:empty { display: none; }
+.tree-table col.c-act { width: 92px; }
+.tree-table td.c-act { padding: 0; text-align: right; }
+.tree-table .row-actions { flex-wrap: nowrap; }
+/* Tight display: the parent lines that carry + Project and + Task. */
+.flat-group { min-height: 44px; background: var(--card-tint); }
+.flat-group-cell { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.flat-group-name { font-weight: 700; overflow-wrap: anywhere; }
+.flat-group-project .flat-group-cell { padding-left: var(--space-4); }

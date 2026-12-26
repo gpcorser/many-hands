@@ -53,9 +53,9 @@ const weekly = (projectId, week, extra = {}) => ({
   dueDate: day(week), assigneeId: 'george', ...extra,
 });
 // Creates one project's weeks in order and stops at the first failure, as a batch script would.
-async function runProject(db, projectId) {
+async function runProject(db, projectId, extra = {}) {
   for (let week = 1; week <= WEEKS; week += 1) {
-    try { await tasks.createTask(db, 'radar', weekly(projectId, week)); } catch (e) { return { projectId, failedAt: week, code: e.code }; }
+    try { await tasks.createTask(db, 'radar', weekly(projectId, week, extra)); } catch (e) { return { projectId, failedAt: week, code: e.code }; }
   }
   return { projectId, failedAt: null };
 }
@@ -116,15 +116,21 @@ for (const [what, extra, field] of [
 }
 
 // State that changes during a run also stops a project at one particular week, and only that project.
-test('state: the assignee leaving the project mid-run fails the next week as permission-denied; other projects carry on', async () => {
+test('state: the assignee leaving the ORGANIZATION mid-run fails the next week as permission-denied; other projects carry on', async () => {
+  // Since ADR-018 any member of the organization may be assigned, so leaving a project roster no longer matters;
+  // leaving the organization does.
   const db = asUser('radar');
   for (let week = 1; week <= 6; week += 1) await tasks.createTask(db, 'radar', weekly('csis-566', week));
   await env.withSecurityRulesDisabled(async (ctx) => {
     await deleteDoc(doc(ctx.firestore(), `projectMembers/${projectMemberId('csis-566', 'george')}`));
   });
-  const err = await tasks.createTask(db, 'radar', weekly('csis-566', 7)).then(() => null, (e) => e);
+  assert.ok(await tasks.createTask(db, 'radar', weekly('csis-566', 7)), 'a roster change alone changes nothing');
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), `orgMembers/${orgMemberId('uni', 'george')}`));
+  });
+  const err = await tasks.createTask(db, 'radar', weekly('csis-566', 8)).then(() => null, (e) => e);
   assert.equal(err?.code, 'permission-denied');
-  assert.deepEqual(await runProject(db, 'cs-403'), { projectId: 'cs-403', failedAt: null });
+  assert.deepEqual(await runProject(db, 'cs-403', { assigneeId: null }), { projectId: 'cs-403', failedAt: null });
 });
 
 test('state: a project moved to another organization mid-run refuses new tasks under the old organization', async () => {

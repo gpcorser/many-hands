@@ -13,6 +13,7 @@ import MyTasks from './pages/MyTasks.jsx';
 import Projects from './pages/Projects.jsx';
 import ProjectDetail from './pages/ProjectDetail.jsx';
 import TaskPanel from './pages/TaskPanel.jsx';
+import { EditOrg, EditProject } from './pages/EditEntity.jsx';
 import CalendarPage from './pages/Calendar.jsx';
 import People from './pages/People.jsx';
 import Person from './pages/Person.jsx';
@@ -45,7 +46,7 @@ function Gate() {
   );
 }
 
-// A task opens as a panel over the page it was opened from: links to a task carry that page as
+// A task, and Edit project / Edit organization, open as a panel over the page they were opened from: links to a task carry that page as
 // `backgroundLocation`, the main routes keep rendering it, and the panel is layered on top.
 // Opened directly (a saved link), the task appears over Today.
 function AppRoutes({ isAdmin }) {
@@ -60,6 +61,8 @@ function AppRoutes({ isAdmin }) {
           <Route path="projects" element={<Projects />} />
           <Route path="projects/:projectId" element={<ProjectDetail />} />
           <Route path="task/:taskId" element={<><Today /><TaskPanel /></>} />
+          <Route path="projects/:projectId/edit" element={<><ProjectDetail /><EditProject /></>} />
+          <Route path="orgs/:orgId/edit" element={<><Org /><EditOrg /></>} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="people" element={<People />} />
           <Route path="people/:memberId" element={<Person />} />
@@ -82,6 +85,8 @@ function AppRoutes({ isAdmin }) {
       {background && (
         <Routes>
           <Route path="task/:taskId" element={<TaskPanel />} />
+          <Route path="projects/:projectId/edit" element={<EditProject />} />
+          <Route path="orgs/:orgId/edit" element={<EditOrg />} />
         </Routes>
       )}
     </>

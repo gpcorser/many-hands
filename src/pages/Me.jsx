@@ -4,7 +4,7 @@ import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { ORG_ROLE, personalOrgId } from '../lib/model.js';
+import { orgRoleLabel, personalOrgId } from '../lib/model.js';
 import { displayPhone, phoneDigits } from '../lib/phone.js';
 import { createPersonalWorkspace } from '../services/orgs.js';
 import { createProject } from '../services/projects.js';
@@ -68,7 +68,7 @@ export default function Me() {
                 <li key={o.id}>
                   <button type="button" className="list-row" onClick={() => openOrg(o)}>
                     <span className="list-row-main ent-org">{o.kind === 'personal' ? 'Personal' : o.name}</span>
-                    <span className="list-row-side">{o.kind === 'personal' ? 'Only you' : ORG_ROLE[o.role]}</span>
+                    <span className="list-row-side">{o.kind === 'personal' ? 'Only you' : orgRoleLabel(o.role)}</span>
                     <Icons.chevron />
                   </button>
                 </li>

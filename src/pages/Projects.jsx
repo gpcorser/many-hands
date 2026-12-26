@@ -12,7 +12,7 @@ import {
 import { DEFAULT_CATEGORY, TASK_CATEGORIES, filterByCategory, includeDoneState } from '../lib/categories.js';
 import { ensurePersonalTasks } from '../services/projects.js';
 import { NewOrgForm, NewProjectForm } from '../components/CreateForms.jsx';
-import CreateButtons from '../components/CreateButtons.jsx';
+import { AddOrgButton, TaskRowActions } from '../components/RowActions.jsx';
 import { TaskLink } from '../components/cards.jsx';
 import { CategoryBar, Due, IncludeDone, ListToolbar, OrgLine, ProjectLine, ToolCheck, TreeList, TreeTools } from '../components/TaskTree.jsx';
 import FlatBoard from '../components/FlatBoard.jsx';
@@ -72,7 +72,6 @@ export function GetStarted() {
           <h2>Start a project in <span className="ent-org">{currentOrg.name}</span></h2>
           {projectOpen ? <NewProjectForm orgs={[currentOrg]} defaultOrgId={currentOrg.id} onCancel={() => setProjectOpen(false)} /> : (
             <>
-              <p className="muted">You'll manage it and choose who works on it.</p>
               <button type="button" className="pill pill-plain" onClick={() => setProjectOpen(true)}>New project</button>
             </>
           )}
@@ -137,22 +136,22 @@ function TreeTable({ board, isOpen, toggle, stateOf, searching, empty, sort, set
       const state = stateOf(r.id);
       body.push(
         <tr key={`o:${r.id}`} className="tr-org">
-          <th scope="colgroup" colSpan={4}><div className="tree-row tree-org"><OrgLine group={r.group} open={r.open} onToggle={() => toggle('org', r.id)} state={state} /></div></th>
+          <th scope="colgroup" colSpan={5}><div className="tree-row tree-org"><OrgLine group={r.group} open={r.open} onToggle={() => toggle('org', r.id)} state={state} /></div></th>
         </tr>,
       );
       if (r.open && (state !== 'ready' || !r.group.projects.length)) {
-        body.push(<tr key={`n:${r.id}`}><td colSpan={4} className="td-note"><OrgNotice state={state} group={r.group} searching={searching} /></td></tr>);
+        body.push(<tr key={`n:${r.id}`}><td colSpan={5} className="td-note"><OrgNotice state={state} group={r.group} searching={searching} /></td></tr>);
       }
     } else if (stateOf(r.group.org.id) !== 'ready') {
       continue;
     } else if (r.kind === 'project') {
       body.push(
         <tr key={`p:${r.id}`} className="tr-project">
-          <td colSpan={4}><div className="tree-row tree-project"><ProjectLine item={r.item} open={r.open} onToggle={() => toggle('project', r.id)} /></div></td>
+          <td colSpan={5}><div className="tree-row tree-project"><ProjectLine item={r.item} open={r.open} onToggle={() => toggle('project', r.id)} /></div></td>
         </tr>,
       );
     } else if (r.kind === 'empty') {
-      body.push(<tr key={`e:${r.id}`} className="tr-task"><td colSpan={4} className="c-name tree-empty">{empty}</td></tr>);
+      body.push(<tr key={`e:${r.id}`} className="tr-task"><td colSpan={5} className="c-name tree-empty">{empty}</td></tr>);
     } else {
       const row = r.row;
       body.push(
@@ -161,6 +160,7 @@ function TreeTable({ board, isOpen, toggle, stateOf, searching, empty, sort, set
           <td className={row.task.assigneeId ? '' : 'muted-sm'}>{row.person}</td>
           <td><StatusBadge status={row.statusKey} /></td>
           <td>{row.due ? <Due row={row} /> : <span className="muted-sm" aria-label="No due date">—</span>}</td>
+          <td className="c-act"><TaskRowActions task={row.task} /></td>
         </tr>,
       );
     }
@@ -168,7 +168,7 @@ function TreeTable({ board, isOpen, toggle, stateOf, searching, empty, sort, set
   return (
     <table className="tree-table">
       <caption className="sr-only">Organizations, their projects, and each project's tasks. Column headings sort the tasks within each project.</caption>
-      <colgroup><col className="c-name" /><col className="c-person" /><col className="c-status" /><col className="c-due" /></colgroup>
+      <colgroup><col className="c-name" /><col className="c-person" /><col className="c-status" /><col className="c-due" /><col className="c-act" /></colgroup>
       <thead>
         <tr>
           {TABLE_COLUMNS.map((c) => (
@@ -179,6 +179,7 @@ function TreeTable({ board, isOpen, toggle, stateOf, searching, empty, sort, set
               </button>
             </th>
           ))}
+          <th scope="col" className="c-act"><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>{body}</tbody>
@@ -335,7 +336,7 @@ export default function Projects() {
           <TreeTools label="Filters" expand={expand && board.groups.length ? expand : null}>
             <IncludeDone category={category} checked={includeDone} onChange={(v) => update({ includeDone: v })} />
             <ToolCheck label="Include archived" checked={showArchived} onChange={(v) => update({ showArchived: v })} />
-            <CreateButtons />
+            <AddOrgButton />
           </TreeTools>
         </ListToolbar>
         {showSearch && (

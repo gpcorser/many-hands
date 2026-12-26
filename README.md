@@ -127,9 +127,9 @@ npm run preview
 | --- | --- |
 | `members/{uid}` | `name`, `email`, `phone`, `createdAt`, optional `photo` (a version number when a profile photo is saved; the image is in `profilePhotos`/`orgPhotos`). Private: only the owner can read it. |
 | `orgs/{orgId}` | `name`, `kind` (`org` or `personal`), `ownerId`, `createdAt`, and optional `shortLabel` (1–10 letters or digits, a display value only). A personal workspace's id is `personal-{uid}`. |
-| `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `member`), directory card `name`/`email`/`phone`/optional `photo` (version number, set only by that person), `addedBy`, `createdAt`, `viaInvite` |
+| `orgMembers/{orgId}_{uid}` | `orgId`, `uid`, `role` (`owner`, `admin`, `viewer`; legacy `member` = viewer, ADR-018), directory card `name`/`email`/`phone`/optional `photo` (version number, set only by that person), `addedBy`, `createdAt`, `viaInvite` |
 | `projects/{id}` | `orgId`, `name`, `description`, `status` (`active`, `archived`), `dueDate`, `createdBy`, `createdAt`, `updatedAt`, optional `shortLabel` (same format as an organization's; shown in Tight display; not unique) |
-| `projectMembers/{projectId}_{uid}` | `projectId`, `orgId`, `uid`, `role` (`manager`, `contributor`), `addedBy`, `createdAt`, `viaInvite` |
+| `projectMembers/{projectId}_{uid}` | `projectId`, `orgId`, `uid`, `role` (`manager`, `contributor`; legacy history only, grants nothing since ADR-018), `addedBy`, `createdAt`, `viaInvite` |
 | `tasks/{id}` | `orgId`, `projectId`, `title`, `description`, `status` (`todo`, `waiting`, `done`; legacy `doing` is still accepted and shown as To Do), `priority` (`low`, `normal`, `high`), `assigneeId`, `assignedBy`, `createdBy`, `createdAt`, `updatedAt`, `dueDate`, `followUpDate`, optional `delegatedTo` (1–80 characters: someone outside Many Hands doing the task; only on a `waiting` or `done` task; Delegated = `waiting` + `delegatedTo`), and `issueId` on migrated tasks |
 | `comments/{id}` | `taskId`, `projectId`, `orgId`, `authorId`, `text`, `createdAt` |
 | `activity/{id}` | `taskId`, `projectId`, `orgId`, `actorId`, `type`, `text`, `createdAt` (append-only) |

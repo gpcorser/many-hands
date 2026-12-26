@@ -9,7 +9,7 @@ import { Timestamp, collection, doc, query, serverTimestamp, where, writeBatch }
 import { INVITE_DAYS, normalizeEmail, orgMemberId, projectMemberId } from '../lib/model.js';
 import { newId, requireOnline, watch } from './common.js';
 
-export async function createInvite(db, inviter, { org, project = null, email, orgRole = 'member', projectRole = 'contributor', days = INVITE_DAYS }) {
+export async function createInvite(db, inviter, { org, project = null, email, orgRole = 'viewer', projectRole = 'contributor', days = INVITE_DAYS }) {
   requireOnline();
   const id = newId(db, 'invites');
   const batch = writeBatch(db);

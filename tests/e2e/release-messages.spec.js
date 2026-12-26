@@ -33,10 +33,12 @@ async function firstOrgAndProject(page, orgName, projectName) {
   await page.getByLabel('Organization name').fill(orgName);
   await page.getByRole('button', { name: 'Create organization' }).click();
   await page.goto('./#/projects');
-  await page.getByRole('button', { name: 'Add project', exact: true }).click();
+  await page.getByRole('button', { name: `Add project to ${orgName}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Add project' });
   await dialog.getByLabel('Project name').fill(projectName);
   await dialog.getByRole('button', { name: 'Create project' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('link', { name: projectName, exact: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: projectName })).toBeVisible();
 }
 
@@ -107,14 +109,14 @@ test('invitations arrive in Messages: repeats fold, nobody else sees them, accep
   await verifyEmail(request, guestEmail);
   await guest.goto('./#/messages');
   await guest.getByRole('button', { name: "I've confirmed it" }).click();
-  await expect(guest.getByRole('link', { name: 'Messages, 1 invitation' })).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Messages, 1 invitation', exact: true })).toBeVisible();
   const cards = guest.getByRole('listitem', { name: `Invitation to join ${club}` });
   await expect(cards).toHaveCount(1); // two invitations to the same place show once
   await expect(cards.getByText('Invitation', { exact: true })).toBeVisible();
   await shot(guest, 'messages-invitation', info);
   await cards.getByRole('button', { name: 'Accept invitation' }).click();
   await expect(guest.getByRole('heading', { level: 1, name: 'All Tasks' })).toBeVisible();
-  await expect(guest.getByRole('link', { name: club }).first()).toBeVisible();
+  await expect(guest.getByRole('link', { name: club, exact: true }).first()).toBeVisible();
   await expect(guest.getByRole('link', { name: 'Messages', exact: true })).toBeVisible(); // nothing left to act on
   await guest.goto('./#/messages');
   await expect(guest.getByRole('button', { name: 'Accept invitation' })).toHaveCount(0);
@@ -132,7 +134,7 @@ test('invitations arrive in Messages: repeats fold, nobody else sees them, accep
   await expect(owner.getByRole('dialog', { name: 'Add organization' })).toHaveCount(0);
   await invite(owner, second, guestEmail);
   await guest.goto('./#/');
-  await expect(guest.getByRole('link', { name: 'Messages, 1 invitation' })).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Messages, 1 invitation', exact: true })).toBeVisible();
   await guest.goto('./#/messages');
   const next = guest.getByRole('listitem', { name: `Invitation to join ${second}` });
   await next.getByRole('button', { name: 'Decline' }).click();
@@ -162,12 +164,12 @@ test('invitations arrive in Messages: repeats fold, nobody else sees them, accep
   await composer.getByRole('button', { name: 'Send' }).click();
   await expect(guest.getByRole('status').filter({ hasText: 'Message sent to Oona Owner.' })).toBeVisible();
   await expect(guest.locator('.conversation-row')).toHaveCount(1);
-  await guest.getByRole('link', { name: 'Open conversation' }).click();
+  await guest.getByRole('link', { name: 'Open conversation', exact: true }).click();
   await expect(guest.getByText('Hello Oona, thanks for the invitation.')).toBeVisible();
   await expect(guest.getByText('One more thing.')).toBeVisible();
   // The owner sees one unread conversation, separate from any invitation.
   await owner.goto('./#/');
-  await expect(owner.getByRole('link', { name: 'Messages, 1 unread conversation' })).toBeVisible();
+  await expect(owner.getByRole('link', { name: 'Messages, 1 unread conversation', exact: true })).toBeVisible();
 });
 
 test('calendar: mine highlighted, others gray, Mine only | All, and who is responsible', async ({ page }, info) => {
@@ -223,10 +225,10 @@ test('creation buttons open dialogs and create nothing until submitted; navigati
   await addTaskHere(page, 'Buy nails', { mine: true, due: await todayIso(page) });
 
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('link', { name: 'All Tasks' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Members' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Projects' })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: 'People' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'All Tasks', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Members', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Projects', exact: true })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'People', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: 'Me', exact: true })).toBeVisible();
   // The sidebar no longer repeats the account as a second link named after the user.
   await expect(page.locator('aside.sidebar').getByRole('link', { name: /Bob Builder/ })).toHaveCount(0);
@@ -235,8 +237,11 @@ test('creation buttons open dialogs and create nothing until submitted; navigati
   for (const [path, title] of [['./#/', 'Today'], ['./#/tasks', 'My tasks'], ['./#/projects', 'All Tasks']]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
-    const task = page.getByRole('button', { name: 'Add task', exact: true });
-    const project = page.getByRole('button', { name: 'Add project', exact: true });
+    // Creation sits beside its parent (ADR-018): + Project on the organization row, + Task on the project row.
+    const task = page.getByRole('button', { name: 'Add task to Shed' });
+    const project = page.getByRole('button', { name: `Add project to Builder Club ${id}` });
+    await expect(page.getByRole('button', { name: 'Add task', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add project', exact: true })).toHaveCount(0);
     const org = page.getByRole('button', { name: 'Add organization', exact: true });
     for (const b of [task, project, org]) await expect(b).toBeVisible();
     await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
@@ -250,7 +255,7 @@ test('creation buttons open dialogs and create nothing until submitted; navigati
     expect(colors.task).toBe(colors.accent);
     expect(colors.project).toBe(colors.orange);
     expect(colors.org).toBe(colors.blue);
-    // The hierarchy column heading, the same expanded or collapsed (not in Tight display, which has none).
+    // The hierarchy column heading, the same expanded or collapsed (and in Tight display).
     await expect(page.getByText('Org > Proj > Tasks').first()).toBeVisible();
     await expect(page.locator('.expand-btn')).toHaveText('Collapse All');
     await page.locator('.expand-btn').click();
@@ -258,10 +263,11 @@ test('creation buttons open dialogs and create nothing until submitted; navigati
     await page.locator('.expand-btn').click();
     await page.locator('.expand-btn').click();
     await expect(page.locator('.expand-btn')).toHaveText('Collapse All');
-    // Add project: a dialog asking which organization; cancelling creates nothing.
+    // + Project: a dialog that already knows the organization; cancelling creates nothing.
     await project.click();
     const dialog = page.getByRole('dialog', { name: 'Add project' });
     await expect(dialog.getByLabel('Project name')).toBeVisible();
+    await expect(dialog.getByText(`In Builder Club ${id}`)).toBeVisible();
     await dialog.getByLabel('Project name').fill(`Never saved ${id}`);
     await dialog.getByRole('button', { name: 'Cancel' }).first().click();
     await expect(dialog).toHaveCount(0);
@@ -281,7 +287,7 @@ test('creation buttons open dialogs and create nothing until submitted; navigati
   await orgDialog.getByRole('button', { name: 'Create organization' }).click();
   await expect(orgDialog).toHaveCount(0);
   await page.goto('./#/projects');
-  await expect(page.getByRole('link', { name: `Made Here ${id}` })).toBeVisible();
+  await expect(page.getByRole('link', { name: `Made Here ${id}`, exact: true })).toBeVisible();
 
   // Members page naming.
   await page.goto('./#/people');

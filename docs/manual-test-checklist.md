@@ -134,7 +134,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Projects → search icon: the title reads "Projects › Search". Include done and Include archived sit above the field, and the result count (or "No results") sits right under it. Include archived works with Include done off. Closing search brings back the same open/closed rows.
 - [ ] People → **+** opens Invite member. An ordinary member sees a short "only owners and administrators" note instead. Expand all / Collapse all work.
 - [ ] Me: New organization, New project and Invite members each open their form right there.
-- [ ] Me → **Tight display**: Today, My tasks, Projects and People become one-line rows, with no triangles and no Expand/Collapse. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
+- [ ] (Superseded for task screens by ADR-018's update: Tight display keeps the tree.) Me → **Tight display**: People becomes one-line rows. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
 - [ ] With Tight display at the largest text size: no sideways scrolling, and task names are readable.
 - [ ] Phone font size at its largest (Settings → Display → Font size and style): on Today and My tasks, **Mark done** is fully visible (below the task name if needed) and easy to tap. The To Do/Waiting/Delegated/Done choices wrap instead of overlapping.
 
@@ -169,6 +169,23 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Messages **+**: choose a member, write, Send: "Message sent to …" and the conversation is listed once. Send again to the same person: still one conversation. With nobody shared: "There's nobody to message yet."
 - [ ] Calendar: **Mine only | All**; mine bold with a solid edge and "Yours", others gray and dashed, "Responsible: …" in the day list; the filter survives changing month.
 - [ ] Today, My tasks, All Tasks: start fully expanded, button says **Collapse All**; then Expand One Level, Expand All. Heading **Org > Proj > Tasks** whether expanded or collapsed. Buttons **Task** (green), **Project** (orange), **Organization** (blue) after the filters; each opens a dialog and creates nothing until submitted. At 320px they wrap with no sideways scrolling; the toolbar stays sticky.
+
+## Roles, edit forms, comments, deletes (ADR-018)
+
+Use three synthetic accounts on the emulators: an owner, an administrator and a viewer in one organization.
+- [ ] Owner invites one address as **Administrator** and one as **Viewer** (an administrator's invite form has no role choice: Viewer only). Members shows the roles; there is no "Member" role.
+- [ ] Administrator, on no project: **+ Task** on a project row creates a task; the dialog says "In Org › Project" and asks for no project. **+ Project** on an organization row: "In Org", no organization picker.
+- [ ] Open a task as administrator: heading **Edit task**, title once as a field, no Back, no badge, no "Edit details". Empty title → "Enter a title." Delegated without a name → "Enter who is doing it." Save returns to the same list with the same filters, expansion and scroll; Cancel discards.
+- [ ] Comments: "Name: text", the same look for everyone (also the owner with a photo), your own shown by your name. Post comment doesn't save the form, and Cancel doesn't drop a posted comment.
+- [ ] Viewer: no + Project, + Task, Edit or Delete anywhere; a task opens read-only with Comments, and commenting works. No Save button.
+- [ ] Delete task (row trash or the form's "Delete task"): a dialog naming the task and organization; Cancel keeps it; offline → the error shows and the dialog stays; Delete removes it.
+- [ ] Archive project, remove member, cancel invitation, leave organization: each asks first.
+- [ ] Edit project / Edit organization (pencil on the row or page): Save and Cancel return to where you were.
+- [ ] ⓘ buttons open on tap/click/Enter and close on ✕ or Escape.
+- [ ] At 320px and in Tight display: + Project / + Task stay on their parent rows; no sideways scrolling; Save/Cancel easy to tap.
+- [ ] Tight display on Today, My tasks and All Tasks: the same tree as normal display (Org > Proj > Tasks, triangles, the button starting at Collapse All, pencil/trash on tasks), just more compact. Opening a task and coming back keeps what was open.
+- [ ] Me with no Personal list: **Create Personal list** opens it; back on Me it says **Open Personal list**. Another account can't open its address.
+- [ ] As an administrator: Members → **Make administrator** on a viewer (asks first). Not shown for administrators or the owner; no role picker. As a viewer: no promotion control.
 
 ## After the production release
 

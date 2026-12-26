@@ -9,7 +9,7 @@ import { Timestamp, collection, doc, getDoc, getDocs, query, setDoc, where } fro
 import { buildSampleOrgs, buildStartingOrg } from '../scripts/starting-org.js';
 import { setOrgRole } from '../src/services/orgs.js';
 import { addProjectMember, removeProjectMember } from '../src/services/projects.js';
-import { assignTask, createTask, orgTasksQuery, projectTasksQuery } from '../src/services/tasks.js';
+import { addComment, assignTask, createTask, orgTasksQuery, projectTasksQuery } from '../src/services/tasks.js';
 import { createInvite } from '../src/services/invites.js';
 
 let env;
@@ -56,26 +56,30 @@ test('the owner and the admin both manage both test projects', async () => {
   await assertSucceeds(removeProjectMember(as('admin'), newsletter, 'member'));
 });
 
-test('an ordinary member sees both projects (organization-wide), works only on theirs, and cannot manage', async () => {
+test('a viewer sees both projects (organization-wide) and comments, but changes nothing, even with a legacy project place', async () => {
   const { cleanup, newsletter } = built.projects;
   assert.equal((await tasksIn('member', cleanup)).size, 3);
   assert.equal((await tasksIn('member', newsletter)).size, 2, 'every org member sees every project');
   await assertSucceeds(getDoc(doc(as('member'), `tasks/${built.tasks.draft}`)));
   await assertSucceeds(getDoc(doc(as('member'), `projects/${newsletter}`)));
-  // Seeing is not editing: nothing on Newsletter, which they are not on.
+  const m = await getDoc(doc(as('owner'), `orgMembers/${built.orgId}_member`));
+  assert.equal(m.data().role, 'viewer', 'invited as a viewer');
   const draft = { id: built.tasks.draft, orgId: built.orgId, projectId: newsletter };
+  const bags = { id: built.tasks.bags, orgId: built.orgId, projectId: cleanup };
   await assertFails(createTask(as('member'), 'member', { orgId: built.orgId, projectId: newsletter, title: 'Not allowed' }));
+  await assertFails(createTask(as('member'), 'member', { orgId: built.orgId, projectId: cleanup, title: 'Not on my old project either' }));
   await assertFails(assignTask(as('member'), 'member', draft, 'member'));
+  await assertFails(assignTask(as('member'), 'member', bags, 'admin'));
   await assertFails(addProjectMember(as('member'), 'member', { projectId: newsletter, orgId: built.orgId, uid: 'member' }));
   await assertFails(setOrgRole(as('member'), built.orgId, 'member', 'admin'));
   await assertFails(createInvite(as('member'), { uid: 'member', name: 'member' }, { org: { id: built.orgId, name: 'x' }, email: 'friend@example.com' }));
-  // A contributor can't hand a task to someone else.
-  const bags = { id: built.tasks.bags, orgId: built.orgId, projectId: cleanup };
-  await assertFails(assignTask(as('member'), 'member', bags, 'admin'));
+  await assertSucceeds(addComment(as('member'), 'member', bags, 'I have spare gloves.'));
 });
 
-test('only the owner changes roles; an admin cannot promote anyone', async () => {
-  await assertFails(setOrgRole(as('admin'), built.orgId, 'member', 'admin'));
+test('an admin may promote a viewer; only the owner demotes an administrator', async () => {
+  await assertSucceeds(setOrgRole(as('admin'), built.orgId, 'member', 'admin'));
+  await assertFails(setOrgRole(as('admin'), built.orgId, 'member', 'viewer'));
+  await assertSucceeds(setOrgRole(as('owner'), built.orgId, 'member', 'viewer'));
   await assertSucceeds(setOrgRole(as('owner'), built.orgId, 'member', 'admin'));
 });
 

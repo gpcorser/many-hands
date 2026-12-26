@@ -71,7 +71,7 @@ test('new app on the OLD (live) rules: every per-organization task query is refu
   await assertSucceeds(orgs.createOrganization(as(oldEnv, 'viewer'), 'viewer', card('viewer'), 'Corser Partners'));
 });
 
-test('old app (or a cached PWA) on the NEW rules: everything it reads and writes still works', async () => {
+test('old app (or a cached PWA) on the NEW rules: its reads and comments still work; task changes need an owner or administrator', async () => {
   const mem = as(newEnv, 'mem');
   // The old app's reads: own memberships, then each project it's on, by project.
   const mine = await assertSucceeds(getDocs(projects.myProjectMembershipsQuery(mem, 'mem')));
@@ -81,13 +81,15 @@ test('old app (or a cached PWA) on the NEW rules: everything it reads and writes
   await assertSucceeds(getDocs(projects.projectRosterQuery(mem, 'club', 'p1')));
   await assertSucceeds(getDocs(tasks.taskCommentsQuery(mem, { id: 't1', orgId: 'club', projectId: 'p1' })));
   await assertSucceeds(getDocs(projects.orgProjectsQuery(as(newEnv, 'own'), 'club')));
-  // Its writes, in the shapes it sends.
-  await assertSucceeds(tasks.createTask(mem, 'mem', { orgId: 'club', projectId: 'p1', title: 'Coffee' }));
-  await assertSucceeds(tasks.claimTask(mem, 'mem', { id: 't1', orgId: 'club', projectId: 'p1' }));
+  // Its writes, in the shapes it sends: comments by anyone in the organization, task changes by the owner.
   await assertSucceeds(tasks.addComment(mem, 'mem', { id: 't1', orgId: 'club', projectId: 'p1' }, 'On it'));
-  await assertSucceeds(orgs.renameOrganization(as(newEnv, 'own'), 'club', 'The Alano Club'));
+  const own = as(newEnv, 'own');
+  await assertSucceeds(tasks.createTask(own, 'own', { orgId: 'club', projectId: 'p1', title: 'Coffee' }));
+  await assertSucceeds(tasks.claimTask(own, 'own', { id: 't1', orgId: 'club', projectId: 'p1' }));
+  await assertSucceeds(orgs.renameOrganization(own, 'club', 'The Alano Club'));
   await assertSucceeds(orgs.createOrganization(mem, 'mem', card('mem'), 'Corser Partners'));
-  // And what it couldn't do before, it still can't: no editing outside your project.
+  // A legacy member is a viewer now (ADR-018): a legacy contributor place on p1 no longer lets them add tasks.
+  await assertFails(tasks.createTask(mem, 'mem', { orgId: 'club', projectId: 'p1', title: 'x' }));
   await assertFails(tasks.createTask(mem, 'mem', { orgId: 'club', projectId: 'p2', title: 'x' }));
 });
 

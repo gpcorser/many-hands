@@ -20,7 +20,7 @@ import { DateField, ErrorNote, FormHead, Icons, InfoTip, Modal, Segmented } from
  */
 export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose, onAdded }) {
   const { card } = useAuth();
-  const { uid, orgs, myProjects, projectById, orgById, roster, can } = useData();
+  const { uid, orgs, myProjects, projectById, orgById, directory, can } = useData();
   const ids = useId();
   const targets = fixedProjectId ? [] : addTaskTargets({ uid, orgs, myProjects });
   const [orgId, setOrgId] = useState(() => (fixedProjectId ? projectById.get(fixedProjectId)?.orgId || '' : personalOrgId(uid)));
@@ -39,7 +39,8 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
   // A project from another organization can't be used, even for a moment after switching.
   const problem = fixedProjectId ? '' : targetProblem(targets, orgId, projectId);
   const consistent = Boolean(choice) && choice.orgId === orgId && !problem;
-  const people = existing ? assignableMembers(can, existing.id, roster(existing.id)) : [{ uid, name: 'Me' }];
+  // Anyone in the project's organization can be made responsible (owners and administrators choose).
+  const people = existing ? assignableMembers(can, existing.orgId, directory(existing.orgId)) : [{ uid, name: 'Me' }];
   const assigneeValid = !assignee || people.some((m) => m.uid === assignee);
 
   const changeOrg = (next) => {
@@ -90,15 +91,8 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
         </label>
 
         {fixedProjectId ? (
-          // From a project page: the destination is that project. Shown, not editable.
-          <div className="where-fixed">
-            <div className="lbl"><span id={`${ids}-o`}>Organization</span>
-              <p className="field field-readonly ent-org" aria-labelledby={`${ids}-o`}>{orgFullName(fixedOrg)}</p>
-            </div>
-            <div className="lbl"><span id={`${ids}-p`}>Project</span>
-              <p className="field field-readonly ent-project" aria-labelledby={`${ids}-p`}>{choice.name}</p>
-            </div>
-          </div>
+          // From a project's "+ Task": the destination is that project, shown once as context, not chosen again.
+          <p className="where-line">In <span className="ent-org">{orgFullName(fixedOrg)}</span> › <span className="ent-project">{choice.name}</span></p>
         ) : (
           <div className="two-col">
             <div className="lbl">
@@ -136,12 +130,9 @@ export function AddTaskForm({ projectId: fixedProjectId, forMe = false, onClose,
             <Segmented label="Priority" name="add-priority" options={PRIORITY} value={priority} onChange={setPriority} />
             <label className="lbl">Who is responsible?
               <select className="field select" value={assigneeValid ? assignee : ''} onChange={(e) => setAssignee(e.target.value)}>
-                <option value="">Nobody yet (anyone in the project can take it)</option>
+                <option value="">Nobody yet</option>
                 {people.map((m) => <option key={m.uid} value={m.uid}>{m.uid === uid ? 'Me' : m.name}</option>)}
               </select>
-              {existing && people.length <= 1 && orgById.get(existing.orgId)?.kind === 'org' && (
-                <span className="hint">Only project managers can assign tasks to other members.</span>
-              )}
             </label>
           </div>
         </details>

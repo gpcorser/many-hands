@@ -3,13 +3,14 @@ import { db } from '../firebase.js';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
 import { issueHealth } from '../lib/health.js';
-import { canClaim } from '../lib/permissions.js';
+import { canClaim, canEditTask } from '../lib/permissions.js';
 import { orgCompactName } from '../lib/model.js';
 import { todayISO } from '../lib/dates.js';
 import { claimTask } from '../services/tasks.js';
 import { categoryOf } from '../lib/categories.js';
 import { DueBadge, ErrorNote, FollowUpBadge, OrgName, PriorityBadge, ProjectName, StatusBadge, firstName } from './ui.jsx';
 import { useStatusChange } from './StatusUndo.jsx';
+import { TaskRowActions } from './RowActions.jsx';
 
 export const taskPath = (task) => `/task/${task.id}`;
 
@@ -52,8 +53,8 @@ export function DoneButton({ task }) {
 }
 
 /**
- * One task in a list. The whole row opens the task. My open tasks get a labeled Mark done button;
- * unassigned tasks get Take it. quiet.dueToday / quiet.followUpToday drop a badge the section
+ * One task in a list. The whole row opens the task. For owners and administrators, my open tasks get a
+ * labeled Mark done button, unassigned tasks get Take it, and every task gets Edit and Delete. quiet.dueToday / quiet.followUpToday drop a badge the section
  * heading already says ("Due today", "Follow-ups due").
  */
 export function TaskRow({ task, showProject = true, showAssignee = true, quiet = {} }) {
@@ -87,8 +88,11 @@ export function TaskRow({ task, showProject = true, showAssignee = true, quiet =
           {showAssignee && <span className={`badge ${task.assigneeId ? 'tone-todo' : 'tone-open'}`}>{who}</span>}
         </span>
       </div>
-      {mine && open && <DoneButton task={task} />}
-      {!task.assigneeId && open && canClaim(can, task) && <TakeButton task={task} />}
+      <span className="task-row-actions">
+        {mine && open && canEditTask(can, task) && <DoneButton task={task} />}
+        {!task.assigneeId && open && canClaim(can, task) && <TakeButton task={task} />}
+        <TaskRowActions task={task} />
+      </span>
     </li>
   );
 }

@@ -295,3 +295,43 @@ Rules that apply to everyone:
 
 **Consequences.** One small rules change (decline); no indexes, no schema migration. A person still has to confirm their email (Firebase's own verification) before invitations can be read: that is the privacy boundary, not an invitation email.
 
+
+## ADR-018: Three roles (Owner, Administrator, Viewer); traditional edit forms; uniform comments; confirmed deletes (December 2026)
+
+**Context.** Editing rights depended on two overlapping systems: the organization role (owner/admin/member) and a per-project roster (manager/contributor), plus "assigned to me". People couldn't predict who could change what, and a project manager or contributor could edit content without any organization-level role. Task screens had a read view, then an "Edit details" step, then a second toolbar. Comments gave people with photos more prominence. Creation buttons asked for the parent again. Some destructive actions happened on one tap.
+
+**Decision.**
+- **Three organization roles.** Everyone in an organization is a *member* (the Members list). Their role is one of:
+
+  | | Owner | Administrator | Viewer |
+  | --- | --- | --- | --- |
+  | See the organization's projects, tasks, members, comments | ✓ | ✓ | ✓ |
+  | Add, edit (own) and delete (own) comments | ✓ | ✓ | ✓ |
+  | Message members of a shared organization | ✓ | ✓ | ✓ |
+  | Create, edit, archive, move projects; create, edit, delete tasks; change category and responsible member | ✓ | ✓ | – |
+  | Edit organization name and label; invite viewers; cancel invitations; remove viewers; delete anyone's comment | ✓ | ✓ | – |
+  | Promote a viewer to administrator | ✓ | ✓ | – |
+  | Invite administrators; demote or remove administrators; any other role change; transfer ownership | ✓ | – | – |
+  | Delete a project or organization | – (never) | – | – |
+
+  Personal account settings (profile, photo, appearance) are each person's own. A Personal workspace's owner is its only member.
+- **Stored values.** `orgMembers.role` is `owner`, `admin` or `viewer`. The legacy stored `member` **means Viewer** in the rules and in the app (`normalizeOrgRole`), so no one gains or loses anything from the rename, and no one is promoted to Administrator. New invitations and role changes write `viewer`. `invites.orgRole` accepts `viewer` and legacy `member` (any owner/admin), or `admin` (owners only).
+- **Project roles grant nothing.** `projectMembers` rows (manager/contributor) are kept as history and are still written when an invitation names a project, but no rule or permission reads them for editing. A legacy "manager" or "contributor" with the Viewer role can only read and comment. Owners and administrators need no roster row: project creation no longer writes one.
+- **Responsible member** may be anyone in the organization (any role); assignment remains separate from outside delegation (`delegatedTo`, ADR from PR #13).
+- **Enforcement.** `firestore.rules` is authoritative: `canEditIn(orgId)` (owner/admin) guards project create/update, task create/update/delete and activity entries; comments need organization membership. The same checks are in `src/lib/permissions.js` and `src/assistant/plan.js`, so screens and the assistant refuse before writing.
+- **Editing.** Owners and administrators open a task directly into **Edit task** (title once as a field, category segmented control, delegation, responsible member, description, dates, priority, Save and Cancel at the bottom). Nothing is written until Save; Save writes only changed fields in one batch with their history entries; Cancel discards. Viewers get a read-only **Task** screen with Comments. **Edit project** and **Edit organization** follow the same pattern; archive, move, invitations and members stay in the project page's *Manage project* area and on the organization page. Forms open over the originating screen (`backgroundLocation`), so returning keeps filters, expansion and scroll.
+- **Comments** read "Name: text" with a subdued time, no avatars, identical styling for everyone (including the signed-in user, shown by name). Posting a comment is its own button, separate from Save/Cancel. History (activity) stays, folded under "History" below the form.
+- **Optional help** sits behind small ⓘ buttons (click/tap/Enter, Escape or ✕ to close, an accessible name), not in paragraphs on edit screens.
+- **Contextual creation.** Organization rows have **+ Project** (orange); project rows have **+ Task** (action color); the toolbar has **+ Organization** (blue). The parent is shown as "In …" and not asked again. Empty organizations and projects stay visible where the viewer may create in them.
+- **Deletion.** Only tasks and comments can be deleted; every delete (and archive, remove member, cancel invitation, leave organization) goes through a confirmation naming the item and its consequences, with Cancel focused, and stays open with an error if it fails. A task delete removes only the task document: its comments and history are not cascaded (they remain, unreachable from the app). **Projects and organizations cannot be deleted** (rules: `allow delete: if false`); projects are archived. *Proposal, not implemented:* a project/organization delete would need a server-side (Admin SDK) job to remove contained tasks, comments, activity, memberships, invitations and photos atomically; client-side batches can't do that reliably within the 500-write limit and rules.
+
+**Update (final decisions for PR #16).**
+- **Administrators promote viewers.** An owner or administrator may change a viewer (or legacy `member`) of their organization to administrator: Members → "Make administrator", confirmed first. Rules: a new `orgMembers` update branch (`isOrgAdmin`, not their own record, role only, `viewer`/`member` → `admin`); `promoteToAdmin` in `src/services/orgs.js` checks the same before writing. Demoting or removing administrators, inviting administrators and anything about the owner stay owner-only. Nobody is promoted automatically.
+- **Tight display is the same tree.** Today, My tasks and All Tasks use the same Org > Proj > Tasks tree in both displays: the same heading, three-step expansion button (starting at Collapse All), triangles, + Project / + Task, Edit and Delete. Tight display only tightens spacing and type (`[data-display='tight']` CSS); short labels appear there as a small tag beside the name. The separate flat table (`FlatBoard`) is gone; this supersedes the earlier Tight-display exceptions (ADR-015's flat rows, no expansion button, no task actions).
+- **Personal list from Me.** Me shows **Create Personal list** for anyone without one (including people in no organization), using the same duplicate-safe `ensurePersonalTasks` as the getting-started screen (fixed ids; the rules refuse a second create). Once it exists, Me links to it (**Open Personal list**). Privacy is unchanged: only its owner can read it.
+- **No cascading deletion** in this release: projects and organizations still can't be deleted; archiving and the task/comment deletes stay confirmed.
+
+**Consequences.**
+- Rules must be deployed before the app: the new app writes `viewer`, creates projects without a roster row and lets administrators create tasks without project membership, which the previous rules refuse.
+- Old cached apps keep working for owners and administrators. Former contributors/managers with the Member role see their edits refused ("You don't have permission…") until an owner makes them Administrator; old apps show the `viewer` role without a label until they update.
+- An optional, dry-run-by-default script (`scripts/migrate-member-to-viewer.mjs`) renames stored `member` to `viewer`; it changes no one's powers and is not required. Run it only after the new app is live.

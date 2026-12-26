@@ -29,10 +29,25 @@ async function verifyEmail(request, email) {
 const ADD_NAME = { 'New organization': 'Add organization', 'New project': 'Add project' };
 async function boardAction(page, name) {
   const direct = page.getByRole('button', { name, exact: true });
-  const add = page.getByRole('button', { name: ADD_NAME[name] || name, exact: true });
+  // + Project sits on each organization row (ADR-018); the first one is the newest organization's.
+  const add = name === 'New project'
+    ? page.getByRole('button', { name: /^Add project to / })
+    : page.getByRole('button', { name: ADD_NAME[name] || name, exact: true });
   await expect(direct.or(add).first()).toBeVisible();
   if (await direct.first().isVisible()) await direct.first().click();
   else await add.first().click();
+}
+
+// Creating a project from a row keeps the list on screen; open the new project by its link.
+// The getting-started form opens the new project by itself once the save resolves, which on a slow
+// machine can come after the list has already appeared; so retry until the project page is showing.
+async function openProject(page, name) {
+  const heading = page.getByRole('heading', { level: 1, name });
+  const link = page.getByRole('link', { name, exact: true }).first();
+  await expect(async () => {
+    if (!(await heading.isVisible())) await link.click({ timeout: 2000 });
+    await expect(heading).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 // A synthetic 640x480 PNG drawn in the page (two colored halves), handed back as file bytes.
@@ -59,41 +74,46 @@ test('project short label: set in settings, validated, shown in Tight display, f
   await page.getByLabel('Organization name').fill(`Label Club ${id}`);
   await page.getByRole('button', { name: 'Create organization' }).click();
   await boardAction(page, 'New project');
-  await page.getByLabel('Project name').fill('Spring fair and bake sale');
+  await page.getByRole('textbox', { name: 'Project name' }).fill('Spring fair and bake sale');
   // Optional at creation, validated like organization labels.
   await page.getByRole('textbox', { name: 'Short label (optional)' }).fill('BAD LABEL');
   await expect(page.getByRole('alert')).toBeVisible();
   await page.getByRole('textbox', { name: 'Short label (optional)' }).fill('');
   await page.getByRole('button', { name: 'Create project' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Spring fair and bake sale' })).toBeVisible();
+  await openProject(page, 'Spring fair and bake sale');
 
-  // Added later by the project's manager in Project settings.
+  // Added later in Edit project (owners and administrators).
   await page.getByRole('button', { name: 'Add task' }).first().click();
   const add = page.getByRole('dialog', { name: 'Add task' });
   await add.getByLabel('What needs doing?').fill('Book tables');
   await add.getByRole('button', { name: 'Add task' }).click();
   await expect(add).toBeHidden();
-  await page.getByText('Project settings').click();
-  const settings = page.getByRole('form', { name: 'Project settings' });
+  await page.getByRole('link', { name: 'Edit project Spring fair and bake sale' }).click();
+  const settings = page.getByRole('dialog', { name: 'Edit project' });
   await settings.getByRole('textbox', { name: 'Short label (optional)' }).fill('fair-2');
-  await expect(settings.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(settings.getByRole('alert')).toBeVisible();
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await expect(settings).toBeVisible(); // an invalid label is never saved
   await settings.getByRole('textbox', { name: 'Short label (optional)' }).fill('FAIR');
   await settings.getByRole('button', { name: 'Save' }).click();
-  await expect(settings.getByText('Saved.')).toBeVisible();
+  await expect(settings).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name: 'Spring fair and bake sale' })).toBeVisible(); // back where it was opened
 
-  // Tight display uses it in the Proj column; the full name stays in the normal display.
+  // Tight display shows it as a small tag beside the project name; normal display shows the name only.
   await page.goto('./#/me');
   await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
   await page.goto('./#/projects');
-  const table = page.getByRole('table').first();
-  await expect(table.locator('.c-proj', { hasText: 'FAIR' }).first()).toBeVisible();
+  await expect(page.locator('.tree-project .short-tag', { hasText: 'FAIR' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Spring fair and bake sale', exact: true }).first()).toBeVisible();
   await page.goto('./#/me');
   await page.getByRole('group', { name: 'Appearance' }).getByRole('switch', { name: 'Tight display' }).click();
+  await page.goto('./#/projects');
+  await expect(page.locator('.short-tag')).toHaveCount(0);
   // Search finds the project by its label.
   await page.goto('./#/projects');
   await page.getByRole('button', { name: 'Search' }).click();
   await page.getByRole('searchbox').fill('fair');
-  await expect(page.getByRole('link', { name: 'Spring fair and bake sale' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Spring fair and bake sale', exact: true }).first()).toBeVisible();
 });
 
 test('profile photo: choose, preview, save; a fellow member sees it; remove brings initials back; removal from the organization revokes it', async ({ browser, request }, info) => {
@@ -169,7 +189,7 @@ test('profile photo: choose, preview, save; a fellow member sees it; remove brin
   await owner.goto('./#/org');
   const gilRow = owner.locator('li', { hasText: 'Gil Guest' });
   await gilRow.getByRole('button', { name: 'Remove' }).click();
-  await gilRow.getByRole('button', { name: 'Remove', exact: true }).click();
+  await owner.getByRole('alertdialog', { name: 'Remove member?' }).getByRole('button', { name: 'Remove member' }).click();
   await expect(owner.locator('li', { hasText: 'Gil Guest' })).toHaveCount(0);
   await guest.goto('./#/people');
   await expect(guest.getByRole('link', { name: /Pia Photo/ })).toHaveCount(0);

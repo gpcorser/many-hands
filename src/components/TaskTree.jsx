@@ -4,11 +4,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
+import { useDisplay } from '../lib/display.jsx';
 import { EXPAND_ACTION, EXPAND_LABEL, HIERARCHY_HEADING, groupSummary, plural, projectSummary, readVisit, treeExpansion, writeVisit } from '../lib/board.js';
 import { TASK_CATEGORIES, includeDoneState } from '../lib/categories.js';
 import { formatDue, isOverdue } from '../lib/dates.js';
 import { TaskLink } from './cards.jsx';
 import { Icons, Segmented, StatusBadge } from './ui.jsx';
+import { OrgRowActions, ProjectRowActions, TaskRowActions } from './RowActions.jsx';
 
 const Triangle = ({ open }) => (
   <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className={`tri${open ? ' is-open' : ''}`}>
@@ -38,14 +40,23 @@ export const taskCountSummary = { org: (g) => plural(g.taskCount, 'task'), proje
 /** Counts for All Tasks: projects and tasks, and "No tasks" for an empty project. */
 export const boardSummary = { org: groupSummary, project: projectSummary };
 
+/** Tight display shows the optional short label beside the name, as a compact tag (aria-hidden: the name says it). */
+function ShortTag({ label }) {
+  const { tight } = useDisplay();
+  if (!tight || !label) return null;
+  return <span className="short-tag" aria-hidden="true">{label}</span>;
+}
+
 export function OrgLine({ group, open, onToggle, controls, state = 'ready', summary = boardSummary }) {
   return (
     <>
       <TriButton open={open} name={group.full} onToggle={onToggle} controls={controls} />
       <span className="tree-text">
         <TreeOrgName org={group.org}>{group.full}</TreeOrgName>
+        <ShortTag label={group.org.shortLabel} />
         <span className="tree-count">{state === 'ready' ? summary.org(group) : state === 'failed' ? 'Not available' : 'Loading…'}</span>
       </span>
+      {state === 'ready' && <OrgRowActions org={group.org} />}
     </>
   );
 }
@@ -56,8 +67,10 @@ export function ProjectLine({ item, open, onToggle, controls, summary = boardSum
       <TriButton open={open} name={item.name} onToggle={onToggle} controls={controls} />
       <span className="tree-text">
         <Link to={`/projects/${item.project.id}`} className="tree-name ent-project">{item.name}</Link>
+        <ShortTag label={item.project.shortLabel} />
         <span className="tree-count">{summary.project(item)}{item.archived && ' · archived'}</span>
       </span>
+      <ProjectRowActions project={item.project} />
     </>
   );
 }
@@ -81,7 +94,7 @@ export function TaskRowContent({ row, badges = null, action = null, showDue = tr
           {showDue && <Due row={row} />}
         </span>
       </span>
-      {action && <span className="tree-task-action">{action}</span>}
+      <span className="tree-task-action">{action}<TaskRowActions task={row.task} /></span>
     </>
   );
 }

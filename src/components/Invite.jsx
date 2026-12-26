@@ -7,22 +7,21 @@ import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { INVITE_DAYS, ORG_ROLE, PROJECT_ROLE, looksLikeEmail, normalizeEmail, orgFullName } from '../lib/model.js';
-import { canInvite } from '../lib/permissions.js';
+import { INVITE_DAYS, ORG_ROLE, looksLikeEmail, normalizeEmail, orgFullName } from '../lib/model.js';
+import { canInvite, canInviteAdmins } from '../lib/permissions.js';
 import { createInvite } from '../services/invites.js';
-import { ErrorNote, InfoTip, OrgName, ProjectName } from './ui.jsx';
+import { ErrorNote, InfoTip, OrgName } from './ui.jsx';
 
 // Optional: the app's Messages screen, where the invitation shows after signing in.
 const appLink = () => `${window.location.origin}${window.location.pathname}#/messages`;
 
-export function InviteForm({ org, presetProjectId, onCancel, bare = false }) {
+// An invitation names the organization and a role: Viewer, or Administrator (owners only). Project roles no
+// longer grant anything (ADR-018), so new invitations name no project.
+export function InviteForm({ org, onCancel, bare = false }) {
   const { member } = useAuth();
-  const { uid, orgRole, allProjectsIn } = useData();
-  const projects = allProjectsIn(org.id).filter((p) => p.status !== 'archived');
+  const { uid, can } = useData();
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState('member');
-  const [projectId, setProjectId] = useState(presetProjectId || '');
-  const [projectRole, setProjectRole] = useState('contributor');
+  const [role, setRole] = useState('viewer');
   const [made, setMade] = useState(null);
   const { busy, error, setError, run } = useAction();
 
@@ -34,9 +33,8 @@ export function InviteForm({ org, presetProjectId, onCancel, bare = false }) {
       return;
     }
     run(async () => {
-      const project = projects.find((p) => p.id === projectId) || null;
-      await createInvite(db, { uid, name: member.name }, { org, project, email: address, orgRole: role, projectRole });
-      setMade({ email: address, project: project?.name });
+      await createInvite(db, { uid, name: member.name }, { org, email: address, orgRole: role });
+      setMade({ email: address, role });
       setEmail('');
     });
   };
@@ -52,26 +50,17 @@ export function InviteForm({ org, presetProjectId, onCancel, bare = false }) {
         <input id={`invite-email-${org.id}`} className="field" type="email" required autoComplete="off" value={email}
           onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
       </div>
-      {orgRole(org.id) === 'owner' && (
-        <label className="lbl"><span>Role in <OrgName>{org.name}</OrgName></span>
-          <select className="field select" value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="member">{ORG_ROLE.member}</option>
+      {canInviteAdmins(can, org) && (
+        <div className="lbl">
+          <span className="lbl-row">
+            <label htmlFor={`invite-role-${org.id}`}>Role</label>
+            <InfoTip label="About roles" text="Viewers see everything in the organization and can comment. Administrators can also create and edit projects and tasks." />
+          </span>
+          <select id={`invite-role-${org.id}`} className="field select" value={role} onChange={(e) => setRole(e.target.value)}>
+            <option value="viewer">{ORG_ROLE.viewer}</option>
             <option value="admin">{ORG_ROLE.admin}</option>
           </select>
-        </label>
-      )}
-      <label className="lbl">Project (optional)
-        <select className="field select ent-project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-          <option value="">No project yet</option>
-          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
-      {projectId && (
-        <label className="lbl">Project role
-          <select className="field select" value={projectRole} onChange={(e) => setProjectRole(e.target.value)}>
-            {Object.entries(PROJECT_ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </label>
+        </div>
       )}
       <ErrorNote>{error}</ErrorNote>
       <div className="row-gap">
@@ -80,7 +69,7 @@ export function InviteForm({ org, presetProjectId, onCancel, bare = false }) {
       </div>
       {made && (
         <div role="status" className="note-box stack-sm">
-          <p><strong>Invitation created for {made.email} to join <OrgName>{org.name}</OrgName>{made.project && <>, project <ProjectName>{made.project}</ProjectName></>}.</strong> Valid once, for {INVITE_DAYS} days.</p>
+          <p><strong>Invitation created for {made.email} to join <OrgName>{org.name}</OrgName> as {ORG_ROLE[made.role].toLowerCase()}.</strong> Valid once, for {INVITE_DAYS} days.</p>
           <p>It will appear in their Messages when they sign in to Many Hands using {made.email} and confirm that address. No email is sent and nothing else is needed.</p>
           <details className="more-details">
             <summary className="textlink">Optional: copy a link to the app</summary>

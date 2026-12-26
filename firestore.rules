@@ -4,9 +4,10 @@ rules_version = '2';
 //
 // Access model (full table in docs/architecture-decisions.md, ADR-002):
 //   orgs/{orgId}                       an organization, or a personal workspace (id "personal-<uid>")
-//   orgMembers/{orgId}_{uid}           membership + role (owner | admin | member) + directory card
+//   orgMembers/{orgId}_{uid}           membership + role (owner | admin | viewer) + directory card
+//                                      ('member' is the legacy name of viewer: same powers, ADR-018)
 //   projects/{projectId}               belongs to exactly one org
-//   projectMembers/{projectId}_{uid}   explicit project access (manager | contributor)
+//   projectMembers/{projectId}_{uid}   legacy project roster (manager | contributor). Grants nothing (ADR-018).
 //   tasks, comments, activity          belong to exactly one project in that org
 //   invites/{id}                       email-bound, expiring, single-use invitations
 //
@@ -14,9 +15,10 @@ rules_version = '2';
 // projects, project rosters, tasks, comments and activity. Membership of one organization never
 // exposes another. A personal workspace ("personal-<uid>") can only ever have its owner as a member,
 // so its contents stay private.
-// CHANGING follows roles: tasks, comments and activity are written by members of the task's project
-// (who must also still be in the org); project settings and rosters by project managers or org
-// owners/admins; invitations by org owners/admins; roles by the org owner only.
+// CHANGING follows the organization role alone (ADR-018). Owners and administrators create and edit
+// projects and tasks anywhere in their organization, with no project membership or assignment needed.
+// Viewers (and legacy 'member's) only read and comment. Project roles (manager, contributor) never grant
+// anything. Invitations: owners/admins. Roles and other ownership powers: the owner only.
 // There is no "super admin" read path: the console-managed admins/{uid} list can only manage bans.
 //
 // MOVING A PROJECT to another organization (ADR-014) is the one way an orgId ever changes. The project
@@ -108,25 +110,26 @@ service cloud.firestore {
     function isOrgOwner(orgId) {
       return isOrgMember(orgId) && orgRole(orgId) == 'owner';
     }
+    // Creating and editing projects, tasks and their history: owners and administrators only.
+    function canEditIn(orgId) {
+      return isOrgAdmin(orgId);
+    }
+    // The roles with no editing powers. 'member' is the legacy name of 'viewer' (ADR-018).
+    function viewerRoles() {
+      return ['viewer', 'member'];
+    }
     // Reading anything in an organization: being a current member of it. Nothing more, nothing less.
     function canReadOrg(orgId) {
       return isOrgMember(orgId);
     }
-    // Working on a project needs BOTH memberships, so removing someone from the org revokes every project at once.
-    function isProjectMember(orgId, projectId) {
-      return isOrgMember(orgId) && exists(projectMemberPath(projectId, uid()));
-    }
-    function isProjectManager(orgId, projectId) {
-      return isProjectMember(orgId, projectId)
-        && get(projectMemberPath(projectId, uid())).data.role == 'manager';
-    }
-    // Project settings and membership: the project's managers, or the org's owner/admins.
+    // Project settings and the legacy roster: the org's owner/admins. A legacy project manager role adds
+    // nothing, so a viewer who is a project manager still can't change anything.
     function canManageProject(orgId, projectId) {
-      return isProjectManager(orgId, projectId) || isOrgAdmin(orgId);
+      return canEditIn(orgId);
     }
-    // Someone a task may be assigned to: currently in both the org and the project.
+    // Someone a task may be assigned to: currently a member of the task's organization (any role).
     function eligibleAssignee(orgId, projectId, userId) {
-      return exists(projectMemberPath(projectId, userId)) && exists(orgMemberPath(orgId, userId));
+      return exists(orgMemberPath(orgId, userId));
     }
     function projectDoc(projectId) {
       return get(path('projects', projectId)).data;
@@ -270,7 +273,7 @@ service cloud.firestore {
     function validOrgMember(memberId) {
       return hasExactly(['orgId', 'uid', 'role', 'name', 'email', 'phone', 'addedBy', 'createdAt', 'viaInvite'])
         && memberId == incoming().orgId + '_' + incoming().uid
-        && incoming().role in ['owner', 'admin', 'member']
+        && incoming().role in ['owner', 'admin', 'viewer', 'member']
         && validCard(incoming())
         && createdNow();
     }
@@ -304,18 +307,26 @@ service cloud.firestore {
           && validCard(incoming())
           && validPhotoField()
           && incoming().email == request.auth.token.email)
-        // Only the owner changes roles, never their own, and never to or from owner.
+        // The owner changes roles (either way), never their own, and never to or from owner. 'member' is still
+        // accepted from older clients and means viewer.
         || (isOrgOwner(existing().orgId)
           && existing().uid != uid()
           && changedOnly(['role'])
-          && existing().role in ['admin', 'member']
-          && incoming().role in ['admin', 'member'])
+          && existing().role in ['admin', 'viewer', 'member']
+          && incoming().role in ['admin', 'viewer', 'member'])
+        // Administrators (and owners) may promote a viewer of their organization to administrator. Only that:
+        // never their own record, never demoting an administrator, never touching the owner.
+        || (isOrgAdmin(existing().orgId)
+          && existing().uid != uid()
+          && changedOnly(['role'])
+          && existing().role in viewerRoles()
+          && incoming().role == 'admin')
       );
 
       allow delete: if active() && existing().role != 'owner' && (
         existing().uid == uid()                                                     // leave
         || isOrgOwner(existing().orgId)                                             // owner removes anyone else
-        || (isOrgAdmin(existing().orgId) && existing().role == 'member')            // admins remove members
+        || (isOrgAdmin(existing().orgId) && existing().role in viewerRoles())       // admins remove viewers
       );
     }
 
@@ -371,7 +382,7 @@ service cloud.firestore {
         && incoming().email == incoming().email.lower()
         && incoming().email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
         && isText(incoming().email, 3, 254)
-        && (incoming().orgRole == 'member' || (incoming().orgRole == 'admin' && isOrgOwner(incoming().orgId)))
+        && (incoming().orgRole in viewerRoles() || (incoming().orgRole == 'admin' && isOrgOwner(incoming().orgId)))
         && ((incoming().projectId == null && incoming().projectRole == null && incoming().projectName == null)
             || (incoming().projectId is string
                 && projectDoc(incoming().projectId).orgId == incoming().orgId
@@ -473,8 +484,9 @@ service cloud.firestore {
     match /projects/{projectId} {
       // Every member of the organization sees every project in it.
       allow read: if canReadOrg(resource.data.orgId);
-      // Any org member may start a project. They become its manager in the same batch.
-      allow create: if isOrgMember(incoming().orgId)
+      // Owners and administrators start projects. No project membership is needed (older clients still
+      // add themselves as manager in the same batch, which is allowed and grants nothing).
+      allow create: if canEditIn(incoming().orgId)
         && validId(projectId)
         // "personal-<uid>-tasks" is reserved for that account's default Personal project, so nobody can
         // take the id first and block it.
@@ -482,8 +494,7 @@ service cloud.firestore {
             || (incoming().orgId == 'personal-' + uid() && projectId == incoming().orgId + '-tasks'))
         && validProject()
         && incoming().createdBy == uid()
-        && createdNow()
-        && existsAfter(projectMemberPath(projectId, uid()));
+        && createdNow();
       allow update: if (canManageProject(existing().orgId, projectId)
           && validProject()
           && unchanged('orgId') && unchanged('createdBy') && unchanged('createdAt')
@@ -600,10 +611,6 @@ service cloud.firestore {
         || (incoming().assigneeId != existing().assigneeId
             && incoming().assignedBy == (incoming().assigneeId == null ? null : uid()));
     }
-    function contentFields() {
-      return ['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'delegatedTo', 'updatedAt'];
-    }
-
     // A task follows its moved project. Dates, status and history stay as they are. Its assignee stays
     // only if they are in the destination organization; otherwise (and only then) it is unassigned.
     function taskFollowsMove() {
@@ -617,54 +624,29 @@ service cloud.firestore {
     }
 
     match /tasks/{taskId} {
-      // Seeing a task needs only org membership. Changing one still needs a place on its project.
+      // Seeing a task needs only org membership. Creating, changing, assigning and deleting one needs an
+      // owner or administrator role in its organization; project roles and assignment add nothing.
       allow read: if canReadOrg(resource.data.orgId);
 
-      allow create: if isProjectMember(incoming().orgId, incoming().projectId)
+      allow create: if canEditIn(incoming().orgId)
         && projectDoc(incoming().projectId).orgId == incoming().orgId
         && validTask()
         && assigneeOk()
         && !('issueId' in incoming())
         && incoming().createdBy == uid()
         && createdNow()
-        // Contributors create unassigned tasks or take them on themselves; managers may assign anyone eligible.
-        && (incoming().assigneeId == null
-            || incoming().assigneeId == uid()
-            || isProjectManager(incoming().orgId, incoming().projectId))
         && incoming().assignedBy == (incoming().assigneeId == null ? null : uid());
 
-      allow update: if taskFollowsMove() || (isProjectMember(existing().orgId, existing().projectId)
+      allow update: if taskFollowsMove() || (canEditIn(existing().orgId)
         && settled(existing().projectId, existing().orgId)
         && validTask()
         && taskIdentityUnchanged()
         && assignmentRecorded()
         // Checked only when the assignee changes, so a task held by someone who has since left can
-        // still be reassigned by a manager.
-        && (incoming().assigneeId == existing().assigneeId || assigneeOk())
-        && (
-          // Managers manage everything in their project, including (re)assignment to eligible members.
-          isProjectManager(existing().orgId, existing().projectId)
-          // Claim an unassigned task.
-          || (existing().assigneeId == null
-              && incoming().assigneeId == uid()
-              && changedOnly(['assigneeId', 'assignedBy', 'status', 'updatedAt']))
-          // The assignee updates their own task, or gives it back. They can't hand it to someone else.
-          || (existing().assigneeId == uid()
-              && (incoming().assigneeId == uid() || incoming().assigneeId == null)
-              && changedOnly(['title', 'description', 'status', 'priority', 'dueDate', 'followUpDate', 'delegatedTo',
-                              'updatedAt', 'assigneeId', 'assignedBy']))
-          // The creator can still edit an unassigned task they created.
-          || (existing().createdBy == uid()
-              && existing().assigneeId == null
-              && incoming().assigneeId == null
-              && changedOnly(contentFields()))
-        ));
+        // still be edited and reassigned.
+        && (incoming().assigneeId == existing().assigneeId || assigneeOk()));
 
-      allow delete: if settled(existing().projectId, existing().orgId) && (
-        isProjectManager(existing().orgId, existing().projectId)
-        || (isProjectMember(existing().orgId, existing().projectId)
-            && existing().createdBy == uid()
-            && (existing().assigneeId == null || existing().assigneeId == uid())));
+      allow delete: if settled(existing().projectId, existing().orgId) && canEditIn(existing().orgId);
     }
 
     // ---- comments/{id} ---- Carry the task's project so they can be checked without extra reads.
@@ -675,30 +657,33 @@ service cloud.firestore {
         && getAfter(path('tasks', data.taskId)).data.orgId == data.orgId;
     }
 
+    // Every member of the organization, viewers included, may comment. Authors edit and delete their own;
+    // owners and administrators may delete any comment in their organization.
     match /comments/{commentId} {
       allow read: if canReadOrg(resource.data.orgId);
-      allow create: if isProjectMember(incoming().orgId, incoming().projectId)
+      allow create: if isOrgMember(incoming().orgId)
         && settled(incoming().projectId, incoming().orgId)
         && hasExactly(['taskId', 'projectId', 'orgId', 'authorId', 'text', 'createdAt'])
         && belongsToTask(incoming())
         && incoming().authorId == uid()
         && isText(incoming().text, 1, 2000)
         && createdNow();
-      allow update: if (isProjectMember(existing().orgId, existing().projectId)
+      allow update: if (isOrgMember(existing().orgId)
           && settled(existing().projectId, existing().orgId)
           && existing().authorId == uid()
           && changedOnly(['text'])
           && isText(incoming().text, 1, 2000))
         || (changedOnly(['orgId']) && followsProject(existing().projectId));
       allow delete: if settled(existing().projectId, existing().orgId) && (
-        (isProjectMember(existing().orgId, existing().projectId) && existing().authorId == uid())
-        || isProjectManager(existing().orgId, existing().projectId));
+        (isOrgMember(existing().orgId) && existing().authorId == uid())
+        || canEditIn(existing().orgId));
     }
 
     // ---- activity/{id} ---- Timestamped history of a task. Append-only.
     match /activity/{activityId} {
       allow read: if canReadOrg(resource.data.orgId);
-      allow create: if isProjectMember(incoming().orgId, incoming().projectId)
+      // Written with task changes, so by the same people: owners and administrators.
+      allow create: if canEditIn(incoming().orgId)
         && settled(incoming().projectId, incoming().orgId)
         && hasExactly(['taskId', 'projectId', 'orgId', 'actorId', 'type', 'text', 'createdAt'])
         && belongsToTask(incoming())

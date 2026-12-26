@@ -6,7 +6,7 @@ import { db } from '../firebase.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useData } from '../lib/data.jsx';
 import { useAction } from '../lib/errors.js';
-import { ORG_ROLE, PROJECT_ROLE } from '../lib/model.js';
+import { orgRoleLabel } from '../lib/model.js';
 import { inviteExpired } from '../lib/invitations.js';
 import { acceptInvite, declineInvite, duplicatesOf } from '../services/invites.js';
 import { ErrorNote, formatWhen } from './ui.jsx';
@@ -37,8 +37,8 @@ export default function InvitationCard({ invite, as = 'li', className = 'choice 
       <span className="invite-kind">Invitation</span>
       <h2 className="ent-org invite-org">{invite.orgName}</h2>
       <p className="muted-sm">
-        {invite.invitedByName} invited you as {(ORG_ROLE[invite.orgRole] || 'member').toLowerCase()}
-        {invite.projectName && <> and to the project <strong className="ent-project">{invite.projectName}</strong> as {(PROJECT_ROLE[invite.projectRole] || 'contributor').toLowerCase()}</>}.
+        {invite.invitedByName} invited you as {(orgRoleLabel(invite.orgRole) || 'Viewer').toLowerCase()}
+        {invite.projectName && <>, starting with the project <strong className="ent-project">{invite.projectName}</strong></>}.
         {invite.createdAt && <> <span className="invite-when">{formatWhen(invite.createdAt)}</span></>}
       </p>
       {expired ? (

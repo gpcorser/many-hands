@@ -32,7 +32,7 @@ export async function buildStartingOrg(dbFor, { owner, admin, member }, { orgNam
   const inviter = { uid: owner.uid, name: owner.card.name };
   const inviteAdmin = { orgId, orgRole: 'admin', projectId: null, projectRole: null, invitedBy: owner.uid };
   inviteAdmin.id = await createInvite(o, inviter, { org, email: admin.card.email, orgRole: 'admin' });
-  const inviteMember = { orgId, orgRole: 'member', projectId: cleanup, projectRole: 'contributor', invitedBy: owner.uid };
+  const inviteMember = { orgId, orgRole: 'viewer', projectId: cleanup, projectRole: 'contributor', invitedBy: owner.uid };
   inviteMember.id = await createInvite(o, inviter, { org, project: { id: cleanup, name: 'Spring cleanup' }, email: member.card.email });
   await acceptInvite(dbFor(admin.uid), admin.uid, admin.card, inviteAdmin);
   await acceptInvite(dbFor(member.uid), member.uid, member.card, inviteMember);
@@ -68,7 +68,7 @@ export async function buildSampleOrgs(dbFor, { owner, admin, member }) {
   await createProject(o, owner.uid, alano, { name: 'Fundraiser', description: 'No tasks yet: still listed so it can be found.' });
   await createTask(o, owner.uid, { orgId: alano, projectId: meeting, title: 'Book the hall', assigneeId: owner.uid, dueDate: day(7) });
   await createTask(o, owner.uid, { orgId: alano, projectId: meeting, title: 'Order coffee and snacks' });
-  const inviteSam = { orgId: alano, orgRole: 'member', projectId: null, projectRole: null, invitedBy: owner.uid };
+  const inviteSam = { orgId: alano, orgRole: 'viewer', projectId: null, projectRole: null, invitedBy: owner.uid };
   inviteSam.id = await createInvite(o, { uid: owner.uid, name: owner.card.name }, { org: { id: alano, name: 'Alano Club' }, email: member.card.email });
   await acceptInvite(dbFor(member.uid), member.uid, member.card, inviteSam);
 

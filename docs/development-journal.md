@@ -649,3 +649,47 @@ Rules first (one new branch: the invitee may decline). See docs/deploying-rules.
 - The invitee must confirm their email address (Firebase's verification email) before invitations can be read; that's the privacy boundary. No invitation email is sent.
 - Members of an organization that only you belong to don't exist, so the composer shows its empty state until you share an organization with someone.
 
+
+## 2026-12-26: Three roles, edit forms, uniform comments, confirmed deletes, contextual creation (ADR-018)
+
+### What changed
+- **Roles:** Owner, Administrator, Viewer. Owners and administrators create and edit everything in their organization without project membership; viewers read and comment. Owner-only powers (inviting administrators, changing roles, removing administrators, ownership) are unchanged. Project manager/contributor rows no longer grant anything. Stored `member` means Viewer; nobody was promoted.
+- **Edit task / Edit project / Edit organization:** one form each, name once as a field, Save and Cancel at the bottom, nothing written before Save, return to where they were opened. Viewers see a read-only task with Comments. The project page lost its roster, Join/Leave and settings form; archive and move live under *Manage project*. The organization page's settings form moved to Edit organization.
+- **Comments:** "Name: text", no avatars, the same style for everyone; posting is separate from Save.
+- **Edit/Delete row actions** (pencil, trash) on tasks; pencil on projects and organizations. Every destructive action asks first (`ConfirmDialog`).
+- **Contextual creation:** + Project on organization rows, + Task on project rows, + Organization at the top. The generic Add task / Add project buttons are gone. Empty parents stay listed for people who may create in them.
+- **Assistant:** the same permission checks (`src/assistant/plan.js`, split out so it can be unit tested); viewers may only comment through it.
+
+### Deletion behaviour (audited)
+- Tasks: deleted only after confirmation, by owners/administrators; the task document only (comments and activity are left orphaned, as before).
+- Comments: author, or an owner/administrator; confirmed.
+- Projects and organizations: cannot be deleted (rules); projects are archived (now confirmed). Proposal for real deletes: a server-side job, not implemented.
+- Members (remove), invitations (cancel), leaving an organization: confirmed; rules unchanged except the role names.
+
+### Deployment order
+Rules first (docs/deploying-rules.md, "Release: three roles…"), then merge. Optional `scripts/migrate-member-to-viewer.mjs` later, dry run by default; not run.
+
+### Tests
+- Unit: `tests/permissions.test.js` (rewritten), `tests/release-roles.test.js` (form save plan and validation, keep-empty board, assistant refusals, migration plan).
+- Rules: `tests/roles.rules.test.js` (admins without project membership; viewers comment but can't create/edit/delete/assign/change state; legacy manager/contributor with Viewer role can't edit; cross-organization blocked; invitations and role changes), plus older rules tests updated for the new model.
+- e2e: `tests/e2e/release-roles.spec.js` (three accounts, Edit task save/cancel/validation/delegation/return with filters, uniform comments with and without a photo, viewer read-only, delete cancel/failure/success, Edit project/organization, ⓘ by mouse/keyboard/touch, contextual creation, 320px, Tight display), plus older specs updated for the new buttons and forms.
+
+### Known limitations
+- ~~Tight display has no per-task pencil/trash~~ (resolved in the update below).
+- Former project managers/contributors with the Member role lose editing until an owner makes them Administrator.
+- Old cached apps show the `viewer` role without a label until reopened.
+
+## 2026-12-26 (later): PR #16 final decisions: Tight display as the same tree, Personal list from Me, administrators promote viewers
+
+### What changed
+- **Tight display** now renders the same Org > Proj > Tasks tree as normal display on Today, My tasks and All Tasks: the same heading, three-step expansion button (starting at Collapse All), triangles, + Project / + Task and Edit/Delete. It is only more compact (`[data-display='tight']` styles). `FlatBoard` (the separate Org | Proj | Task table) was removed. Short labels show as a small tag beside names in Tight display.
+- **Me → Create Personal list** for anyone without one, using the duplicate-safe `ensurePersonalTasks` (the old Me button made a randomly named "My list" each time). Once it exists: **Open Personal list**.
+- **Administrators promote viewers**: Members → Make administrator (confirmed). New rules branch and `promoteToAdmin` service check; demotion stays owner-only. `ConfirmDialog` gained `danger={false}` for non-destructive confirmations.
+
+### Deployment order
+Unchanged: rules first (they include the new promotion branch), then merge.
+
+### Tests
+- Rules: administrators promote viewers and legacy members only; never demote, never the owner, never themselves, role only, no ownership transfer; viewers promote nobody; no cross-organization changes; Personal list private to its owner.
+- Unit: `canPromoteToAdmin`.
+- e2e: Tight display on all three screens at 320px/390px/desktop (heading, cycle, triangles, row actions not toggling, Edit/Delete with confirmation, expansion kept after a task), Personal list from Me (create once, then link, private), administrator promotes a viewer (cancel, confirm, live update), viewer sees no promotion control.

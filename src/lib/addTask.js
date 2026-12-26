@@ -1,14 +1,14 @@
 // Where the global Add task may put a task. Pure, so the safety rules are unit-tested:
 // - it starts in the signed-in account's own Personal workspace and its default project, every time;
 // - Personal is recognized by kind, owner and reserved id, never by its name;
-// - other organizations are offered only where the account holds a place on an active project;
+// - other organizations are offered only where the account may create tasks (owner or administrator);
 // - a project is only ever accepted together with the organization it belongs to.
 import { PERSONAL_TASKS_NAME, isMyPersonalOrg, personalOrgId, personalTasksProjectId } from './model.js';
 
 /**
  * Where a new task can go, for the global Add task: the private Personal workspace first (always offered,
- * even before it exists), then every organization where I hold a place on at least one active project.
- * Projects I can only see aren't offered: adding a task needs a place on the project (the rules agree).
+ * even before it exists), then every organization with an active project where I may create tasks.
+ * myProjects holds only projects in organizations where I'm an owner or administrator (the rules agree).
  */
 export function addTaskTargets({ uid, orgs, myProjects }) {
   const personalId = personalOrgId(uid);

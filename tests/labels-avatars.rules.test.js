@@ -43,7 +43,7 @@ beforeEach(async () => {
       ['orgs/alano', { name: 'Alano Club', kind: 'org', ownerId: 'george', createdAt: when, shortLabel: 'ALNO' }],
       ['orgs/hoa', { name: 'Meadow Lake', kind: 'org', ownerId: 'xena', createdAt: when }],
       ['orgs/personal-george', { name: 'Personal', kind: 'personal', ownerId: 'george', createdAt: when }],
-      om('alano', 'george', 'owner'), om('alano', 'ann', 'admin'), om('alano', 'mia', 'member'), om('alano', 'cal', 'member'),
+      om('alano', 'george', 'owner'), om('alano', 'ann', 'admin'), om('alano', 'mia', 'admin'), om('alano', 'cal', 'viewer'),
       om('alano', 'banned', 'member'), om('hoa', 'xena', 'owner'), om('personal-george', 'george', 'owner'),
       ['bans/banned', { name: 'banned', email: 'banned@example.com', phone: '', memberCreatedAt: when }],
       ['projects/meet', { orgId: 'alano', name: 'Monthly meeting', description: '', status: 'active', createdBy: 'mia', createdAt: when, updatedAt: when, dueDate: null }],
@@ -69,11 +69,11 @@ test('project short label: optional at creation, same format as an organization 
   }
 });
 
-test('project short label: managers and organization admins edit or remove it; contributors and others cannot', async () => {
+test('project short label: owners and administrators edit or remove it; viewers and others cannot', async () => {
   await assertSucceeds(projects.updateProject(fs('mia'), 'meet', { shortLabel: 'MEET' }));
   assert.equal((await getDoc(doc(fs('mia'), 'projects/meet'))).data().shortLabel, 'MEET');
   await assertSucceeds(projects.updateProject(fs('ann'), 'meet', { shortLabel: 'MTG' })); // org admin
-  await assertFails(projects.updateProject(fs('cal'), 'meet', { shortLabel: 'CAL' })); // contributor
+  await assertFails(projects.updateProject(fs('cal'), 'meet', { shortLabel: 'CAL' })); // viewer (a legacy contributor)
   await assertFails(projects.updateProject(fs('xena'), 'meet', { shortLabel: 'HOA' })); // another organization
   await assertSucceeds(projects.updateProject(fs('mia'), 'meet', { shortLabel: '' })); // removed
   assert.ok(!('shortLabel' in (await getDoc(doc(fs('mia'), 'projects/meet'))).data()));

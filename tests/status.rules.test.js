@@ -1,7 +1,8 @@
 // Task status: deliberate changes, history, and an Undo that never overwrites someone else's change.
 // Runs the app's own service code in the Firestore emulator (npm run test:rules). Synthetic data only.
 //
-// Cast (org "club", project "fair"): mia manager, cal contributor (assignee of "t1"), dee contributor.
+// Cast (org "club", project "fair"): mia owner, cal administrator (assignee of "t1"), dee viewer (a legacy
+// contributor on the project). Only owners and administrators change tasks (ADR-018).
 import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -26,7 +27,7 @@ beforeEach(async () => {
     const db = ctx.firestore();
     const card = (uid) => ({ name: uid, email: `${uid}@example.com`, phone: '' });
     await setDoc(doc(db, 'orgs/club'), { name: 'Club', kind: 'org', ownerId: 'mia', createdAt: when });
-    for (const [uid, role] of [['mia', 'owner'], ['cal', 'member'], ['dee', 'member']]) {
+    for (const [uid, role] of [['mia', 'owner'], ['cal', 'admin'], ['dee', 'viewer']]) {
       await setDoc(doc(db, `orgMembers/${orgMemberId('club', uid)}`), { orgId: 'club', uid, role, ...card(uid), addedBy: 'mia', createdAt: when, viaInvite: null });
     }
     await setDoc(doc(db, 'projects/fair'), { orgId: 'club', name: 'Fair', description: '', status: 'active', createdBy: 'mia', createdAt: when, updatedAt: when });
@@ -119,7 +120,7 @@ test('editing details no longer changes the status', async () => {
 
 test('people who may not change the task can neither change nor undo its status', async () => {
   const change = await tasks.setStatus(asUser('cal'), 'cal', T1, 'done');
-  // Dee is on the project but isn't the assignee or a manager.
+  // Dee is a viewer: a legacy place on the project grants nothing.
   await assertFails(tasks.setStatus(asUser('dee'), 'dee', T1, 'todo'));
   await assertFails(tasks.undoStatusChange(asUser('dee'), 'dee', change));
   assert.equal(await statusOf(), 'done');

@@ -61,7 +61,7 @@ export function NewOrgForm({ onDone, onCancel }) {
       });
     }}>
       <div className="form-title">New organization
-        <InfoTip label="About new organizations" text="For a club, association or team. You'll be its owner and can invite members. Every member sees all of its projects and tasks." />
+        <InfoTip label="About new organizations" text="For a club, association or team. You'll be its owner. Invite administrators to help edit, and viewers to follow along and comment." />
       </div>
       <OrgFields name={name} setName={setName} label={label} setLabel={setLabel} idPrefix="new-org" />
       <ErrorNote>{error}</ErrorNote>
@@ -73,7 +73,11 @@ export function NewOrgForm({ onDone, onCancel }) {
   );
 }
 
-export function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
+/**
+ * Add project. With one organization (from its row's "+ Project") the organization is fixed and shown as
+ * context; with several, chosen here. onCreated(name) instead of opening the new project.
+ */
+export function NewProjectForm({ orgs, defaultOrgId, onCancel, onCreated }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [orgId, setOrgId] = useState(defaultOrgId || orgs[0]?.id || '');
@@ -86,8 +90,13 @@ export function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
     <form className="inline-create" aria-label="New project" onSubmit={(e) => {
       e.preventDefault();
       if (bad) return;
-      run(async () => navigate(`/projects/${await createProject(db, user.uid, orgId, { name, shortLabel: label })}`));
+      run(async () => {
+        const id = await createProject(db, user.uid, orgId, { name, shortLabel: label });
+        if (onCreated) onCreated(name.trim());
+        else navigate(`/projects/${id}`);
+      });
     }}>
+      {orgs.length === 1 && <p className="where-line">In <span className="ent-org">{orgFullName(orgs[0])}</span></p>}
       {orgs.length > 1 && (
         <div className="lbl">
           <label htmlFor={`${uid}-org`}>Organization</label>
@@ -97,10 +106,7 @@ export function NewProjectForm({ orgs, defaultOrgId, onCancel }) {
         </div>
       )}
       <div className="lbl">
-        <span className="lbl-row">
-          <label htmlFor={`${uid}-name`}>Project name</label>
-          <InfoTip label="About new projects" text="You'll manage it. Everyone in the organization can see it; you choose who works on it." />
-        </span>
+        <label htmlFor={`${uid}-name`}>Project name</label>
         <input id={`${uid}-name`} className="field" autoFocus required maxLength={120} placeholder="e.g. Spring clean-up" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
       <ShortLabelField value={label} onChange={setLabel} idPrefix={`${uid}-p`} example="SPRING" help={PROJECT_LABEL_HELP} />

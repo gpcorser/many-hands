@@ -60,9 +60,6 @@ function taskCompare(key, dir) {
  * @param {boolean} [p.includeArchived]  also show archived projects (independent of includeDone)
  * @param {boolean} [p.onlyWithTasks]    list only projects and organizations that contain a task
  *                                       (Today and My tasks); Projects lists empty ones too
- * @param {Function} [p.keepEmpty] orgId -> boolean: with onlyWithTasks, still list that organization and its
- *                                 active projects when they have no task to show, so their contextual
- *                                 creation buttons stay reachable (organizations where I can create)
  * @param {string} [p.query]      search text
  * @param {{key, dir}} [p.sort]   key 'none' keeps the given task order
  * @returns {{ groups: Array<{ org, compact, full, projectCount, taskCount,
@@ -71,7 +68,6 @@ function taskCompare(key, dir) {
  */
 export function buildBoard({
   orgs, projects, tasks, personName, includeDone = false, includeArchived = false, onlyWithTasks = false, query = '', sort = DEFAULT_SORT,
-  keepEmpty = null,
 }) {
   const q = query.trim().toLowerCase();
   const has = (text) => Boolean(q) && String(text || '').toLowerCase().includes(q);
@@ -92,7 +88,6 @@ export function buildBoard({
     const compact = orgCompactName(org);
     const full = orgFullName(org);
     const orgMatch = !q || has(org.name) || has(org.shortLabel) || has(compact);
-    const keep = onlyWithTasks && !q && Boolean(keepEmpty?.(org.id));
     const children = [];
     for (const project of projects) {
       if (project.orgId !== org.id) continue;
@@ -111,11 +106,11 @@ export function buildBoard({
       // A matching organization or project shows everything in it; otherwise only matching tasks.
       const shown = projectMatch ? rows : rows.filter((r) => has(r.title) || has(r.person));
       // A project with nothing to show is kept when it matches, so it stays discoverable.
-      if (!shown.length && (!projectMatch || onlyWithTasks) && !(keep && project.status !== 'archived')) continue;
+      if (!shown.length && (!projectMatch || onlyWithTasks)) continue;
       shown.sort(compareTasks);
       children.push({ project, name: project.name, archived: project.status === 'archived', taskCount: shown.length, tasks: shown });
     }
-    if (!children.length && ((q && !orgMatch) || (onlyWithTasks && !keep))) continue;
+    if (!children.length && ((q && !orgMatch) || onlyWithTasks)) continue;
     children.sort((a, b) => projectDir * cmp(a.name, b.name) || cmp(a.project.id, b.project.id));
     groups.push({
       org, compact, full, projects: children,
@@ -131,6 +126,15 @@ export function buildBoard({
     taskCount: groups.reduce((n, g) => n + g.taskCount, 0),
   };
 }
+
+/**
+ * Today and My tasks: the given (already filtered) tasks under their projects and organizations, in the
+ * given order. A project is listed only if it holds one of these tasks, and an organization only if it holds
+ * such a project: no empty rows, in normal and Tight display alike. All Tasks lists empty ones.
+ */
+export const focusedBoard = ({ orgs, projects, tasks, personName }) => buildBoard({
+  orgs, projects, tasks, personName, includeDone: true, includeArchived: true, onlyWithTasks: true, sort: { key: 'none' },
+});
 
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

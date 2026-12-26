@@ -1,5 +1,6 @@
 // Inviting a member: the form (used on an organization's page) and InvitePanel, which adds an organization
-// picker so People, Projects and Me can open the real form directly. Invitations only ever go into a shared
+// picker so Projects and Me can open the real form directly, and AddMemberHere (the Members screen's
+// "+ Member" beside each organization), which opens it for that organization. Invitations only ever go into a shared
 // organization where the signed-in person is an owner or administrator (canInvite, and the rules agree);
 // never into a Personal workspace, and no account is created for anyone.
 import { useId, useState } from 'react';
@@ -10,7 +11,7 @@ import { useAction } from '../lib/errors.js';
 import { INVITE_DAYS, ORG_ROLE, looksLikeEmail, normalizeEmail, orgFullName } from '../lib/model.js';
 import { canInvite, canInviteAdmins } from '../lib/permissions.js';
 import { createInvite } from '../services/invites.js';
-import { ErrorNote, InfoTip, OrgName } from './ui.jsx';
+import { ErrorNote, Icons, InfoTip, Modal, OrgName } from './ui.jsx';
 
 // Optional: the app's Messages screen, where the invitation shows after signing in.
 const appLink = () => `${window.location.origin}${window.location.pathname}#/messages`;
@@ -141,5 +142,31 @@ export function InvitePanel({ onCancel, defaultOrgId }) {
       )}
       <InviteForm key={org.id} org={org} onCancel={onCancel} bare />
     </div>
+  );
+}
+
+/**
+ * "+ Member" beside one organization on the Members screen: the same invitation form, with that organization
+ * already chosen (no picker). Only for people who may invite into it (canInvite; the rules agree).
+ */
+export function AddMemberHere({ org }) {
+  const { can } = useData();
+  const [open, setOpen] = useState(false);
+  if (!canInvite(can, org)) return null;
+  const close = () => setOpen(false);
+  return (
+    <>
+      <button type="button" className="create-btn create-member" aria-label={`Add member to ${orgFullName(org)}`} onClick={() => setOpen(true)}>
+        <Icons.plus width="16" height="16" /><span>Member</span>
+      </button>
+      {open && (
+        <Modal title="Invite member" onClose={close}>
+          <div className="modal-note">
+            <p className="muted-sm invite-to">To <OrgName>{orgFullName(org)}</OrgName></p>
+            <InviteForm org={org} onCancel={close} bare />
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

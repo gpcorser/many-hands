@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
-import { todayItems } from '../lib/today.js';
-import { buildBoard, initialView, openChecker, toggled, viewFor } from '../lib/board.js';
-import { DEFAULT_CATEGORY, TASK_CATEGORIES, inCategory, includeDoneState } from '../lib/categories.js';
+import { todayFor } from '../lib/today.js';
+import { focusedBoard, initialView, openChecker, toggled, viewFor } from '../lib/board.js';
+import { DEFAULT_CATEGORY, TASK_CATEGORIES, includeDoneState } from '../lib/categories.js';
 import { formatDue } from '../lib/dates.js';
 import { PageBar } from '../components/Layout.jsx';
 import { DoneButton } from '../components/cards.jsx';
@@ -14,7 +14,7 @@ import { Icons } from '../components/ui.jsx';
 import { GetStarted } from './Projects.jsx';
 import { AddOrgButton } from '../components/RowActions.jsx';
 import { useDisplay } from '../lib/display.jsx';
-import { canEditIn, canEditTask } from '../lib/permissions.js';
+import { canEditTask } from '../lib/permissions.js';
 
 // Calendar isn't a phone tab, so Today keeps a one-tap way there (desktops have it in the sidebar).
 const CalendarLink = () => (
@@ -58,18 +58,13 @@ export default function Today() {
   // The category then narrows that set (src/lib/categories.js). Include done adds finished tasks that meet
   // the same date criteria (src/lib/today.js); Done lists only those, whatever the checkbox says.
   const withDone = includeDoneState(category, includeDone).effective;
-  const items = todayItems(tasks, uid, { now, includeDone: withDone })
-    .filter((i) => inCategory(i.task, category, { includeDone }));
+  const items = todayFor(tasks, uid, { now, category, includeDone });
   const reasonsById = new Map(items.map((i) => [i.task.id, i.reasons]));
   const itemKey = items.map((i) => `${i.task.id}:${i.task.status}:${i.reasons.join(',')}`).join('|');
   const board = useMemo(
-    () => buildBoard({
-      orgs, projects, tasks: items.map((i) => i.task), personName: nameOf, includeDone: true, includeArchived: true, onlyWithTasks: true, sort: { key: 'none' },
-      // Organizations where I can create stay listed with their projects, so + Project and + Task are always at hand.
-      keepEmpty: (orgId) => canEditIn(can, orgId),
-    }),
+    () => focusedBoard({ orgs, projects, tasks: items.map((i) => i.task), personName: nameOf }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orgs, projects, itemKey, nameOf, can],
+    [orgs, projects, tasks, itemKey, nameOf],
   );
 
   if (!projects.length) {
@@ -102,14 +97,14 @@ export default function Today() {
         {!items.length && (
           <p className={category === 'todo' ? 'all-clear' : 'empty'} role="status">{category === 'todo' && <Icons.check />} {(withDone && EMPTY_WITH_DONE[category]) || EMPTY[category]}</p>
         )}
-        {/* Normal and Tight display: the same tree; Tight is only more compact (CSS). */}
+        {/* Normal and Tight display: the same tree and filtering; Tight is more compact and has no Mark done. */}
         {!board.groups.length ? null : (
           <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => update({ view: toggled(view, kind, id) })} idPrefix="today"
             label={`Today's ${name} tasks by organization and project`} summary={taskCountSummary} emptyText="Nothing today"
             renderTask={(row) => (
               <TaskRowContent row={row} showDue={false}
                 badges={<ReasonBadges task={row.task} reasons={reasonsById.get(row.task.id) || []} short={tight} />}
-                action={row.task.assigneeId === uid && row.task.status !== 'done' && canEditTask(can, row.task) ? <DoneButton task={row.task} /> : null} />
+                action={!tight && row.task.assigneeId === uid && row.task.status !== 'done' && canEditTask(can, row.task) ? <DoneButton task={row.task} /> : null} />
             )} />
         )}
       </div>

@@ -693,3 +693,19 @@ Unchanged: rules first (they include the new promotion branch), then merge.
 - Rules: administrators promote viewers and legacy members only; never demote, never the owner, never themselves, role only, no ownership transfer; viewers promote nobody; no cross-organization changes; Personal list private to its owner.
 - Unit: `canPromoteToAdmin`.
 - e2e: Tight display on all three screens at 320px/390px/desktop (heading, cycle, triangles, row actions not toggling, Edit/Delete with confirmation, expansion kept after a task), Personal list from Me (create once, then link, private), administrator promotes a viewer (cancel, confirm, live update), viewer sees no promotion control.
+
+## 2026-12-26 (evening): Focused Today and My tasks, no Mark done in Tight display, + Member per organization
+
+### What changed
+- **Today and My tasks hide empty rows.** Only projects holding a task that matches the screen's filters, and only organizations holding such a project, in normal and Tight display. Both screens now share `focusedBoard`, `todayFor` and `myTasksFor`, so the tests exercise exactly what the screens show. The `keepEmpty` option from PR #16 (empty parents kept for their + Project / + Task) is gone; All Tasks keeps listing every organization and project. Today's date rules are unchanged. The tree is recalculated whenever tasks change (it used to recalculate only when the set of task ids/statuses changed).
+- **Tight display: no Mark done** on Today and My tasks task rows. Edit and Delete stay.
+- **Members: + Member beside each organization** where the person may invite, opening the invitation form for that organization (no picker) in a dialog. The global + is gone. Organizations where one may invite stay listed even with nobody else or no search match (the row's count reads "0 members"; "No other members." shows only when no organization is listed). Members uses the same tree in Tight display; the flat table and its CSS are removed.
+
+### Deployment order
+App only: no rules or index changes.
+
+### Tests
+- Unit (tests/focused-lists.test.js): hierarchy and empty-row hiding on both screens; assignment, date, category and Include done changes; Today's overdue/follow-up rules unchanged; expansion kept across recalculation; `peopleByOrg` keep; source checks for no Mark done in Tight and + Member wiring.
+- e2e (tests/e2e/focused-lists.spec.js): both screens in normal and Tight display at desktop, 390px and 320px; changes through the edit form; Mark done only in normal display; Edit/Delete with confirmation; + Member targets the right organization (the invitation names it); viewers get no + Member.
+
+- **My tasks is only what's assigned to me, in every category.** Waiting and Delegated no longer include follow-ups (tasks I created or assigned to someone else); those are on All Tasks. "Take it" no longer appears on My tasks, since unassigned tasks aren't listed there.

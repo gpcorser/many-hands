@@ -101,9 +101,9 @@ test('my tasks tabs keep their filters', () => {
     task({ title: 'lee own', assigneeId: 'lee', assignedBy: 'lee', createdBy: 'lee', status: 'waiting' }),
   ];
   const l = myTaskLists(tasks, 'me');
-  // Each task in one tab. Assigning to a member ('gave sam') is not delegating: it isn't in my lists at all.
+  // Each task in one tab, and only tasks assigned to me: what I gave Sam is on All Tasks, not here.
   assert.deepEqual(ids(l.todo).sort(), ['mine']);
-  assert.deepEqual(ids(l.waiting).sort(), ['gave sam waiting', 'mine waiting']);
+  assert.deepEqual(ids(l.waiting).sort(), ['mine waiting']);
   assert.deepEqual(ids(l.delegated), [], 'nothing is delegated outside Many Hands');
   assert.deepEqual(ids(l.done), ['mine done']);
 });

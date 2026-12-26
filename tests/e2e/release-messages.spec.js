@@ -43,10 +43,10 @@ async function firstOrgAndProject(page, orgName, projectName) {
 }
 
 async function invite(page, orgName, email) {
+  // + Member beside the organization: the form opens with it already chosen.
   await page.goto('./#/people');
-  await page.getByRole('button', { name: 'Invite member' }).click();
-  const org = page.getByLabel('Organization', { exact: true });
-  if (await org.count()) await org.selectOption({ label: orgName });
+  await page.getByRole('button', { name: `Add member to ${orgName}`, exact: true }).click();
+  await expect(page.getByLabel('Organization', { exact: true })).toHaveCount(0);
   await page.getByLabel('Member email').fill(email);
   await page.getByRole('button', { name: 'Create invitation' }).click();
   await expect(page.getByRole('status').filter({ hasText: `Invitation created for ${email}` })).toBeVisible();

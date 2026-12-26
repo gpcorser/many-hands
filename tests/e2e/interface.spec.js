@@ -210,15 +210,21 @@ test('Me and People open the real forms; Tight display is the same tree, compact
   await page.getByRole('button', { name: 'New organization' }).click();
   await expect(page.getByLabel('Organization name')).toBeVisible();
 
-  // People: never lists the signed-in account. Tess is alone in Tight Club, so there's nobody to show,
-  // no group and no Expand button, but Invite member is still right there.
+  // Members: never lists the signed-in account. Tess is alone in Tight Club, so there's nobody to show, but
+  // the organization stays listed ("0 members") with its own + Member (she owns it); no global add button.
   await page.goto('./#/people');
-  await expect(page.getByText('No other members.')).toBeVisible();
   await expect(page.locator('main').getByRole('link', { name: /Tess Tight/ })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: `Tight Club ${id}`, exact: true })).toHaveCount(0);
-  await expect(expandButton(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Invite member' }).click();
-  await expect(page.getByLabel('Member email')).toBeVisible();
+  await expect(page.getByRole('link', { name: `Tight Club ${id}`, exact: true })).toBeVisible();
+  await expect(page.getByText('0 members')).toBeVisible();
+  await expect(page.getByText('No other members.')).toHaveCount(0); // the row already says so
+  await expect(page.getByRole('button', { name: 'Invite member' })).toHaveCount(0);
+  await page.getByRole('button', { name: `Add member to Tight Club ${id}` }).click();
+  const inviteDialog = page.getByRole('dialog', { name: 'Invite member' });
+  await expect(inviteDialog.getByLabel('Member email')).toBeVisible();
+  await expect(inviteDialog.getByText(`To Tight Club ${id}`)).toBeVisible();
+  await expect(inviteDialog.getByLabel('Organization', { exact: true })).toHaveCount(0);
+  await inviteDialog.getByRole('button', { name: 'Cancel' }).first().click();
+  await expect(inviteDialog).toBeHidden();
 
   // Tight display: a switch next to Dark mode, independent of it.
   await page.goto('./#/me');
@@ -232,7 +238,13 @@ test('Me and People open the real forms; Tight display is the same tree, compact
 
   // Tight display uses the same Org > Proj > Tasks tree as normal display, only more compact (ADR-018 update):
   // the same heading, the same three-step button starting at Collapse All, the same triangles and row actions.
-  for (const [path, heading] of [['./#/tasks', 'My tasks'], ['./#/', 'Today'], ['./#/projects', 'All Tasks']]) {
+  // Today: Tess's only task has no date, so nothing matches and no organization or project row is listed.
+  await page.goto('./#/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await expect(page.locator('main .all-clear')).toBeVisible();
+  await expect(page.getByRole('link', { name: `Tight Club ${id}`, exact: true })).toHaveCount(0);
+  await expect(expandButton(page)).toHaveCount(0);
+  for (const [path, heading] of [['./#/tasks', 'My tasks'], ['./#/projects', 'All Tasks']]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
     await expect(expandButton(page)).toHaveText('Collapse All');
@@ -286,10 +298,10 @@ test('Me and People open the real forms; Tight display is the same tree, compact
   await expect(castle).toBeVisible();
   await expect(page.getByRole('link', { name: 'Empty corner', exact: true })).toHaveCount(0);
 
-  // People: with nobody else to show, still the plain message (and Invite member).
+  // Members in Tight display: the same tree, with + Member beside the organization.
   await page.goto('./#/people');
-  await expect(page.getByText('No other members.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Invite member' })).toBeVisible();
+  await expect(page.getByText('0 members')).toBeVisible();
+  await expect(page.getByRole('button', { name: `Add member to Tight Club ${id}` })).toBeVisible();
 
   // Remembered for this account on this device.
   await page.goto('./#/tasks');

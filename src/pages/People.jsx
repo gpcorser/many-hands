@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
 import { filterMembers } from '../lib/filter.js';
 import { peopleExpansion, readVisit, writeVisit } from '../lib/board.js';
-import { orgRoleLabel, orgCompactName, orgFullName } from '../lib/model.js';
+import { orgRoleLabel, orgFullName } from '../lib/model.js';
+import { canInvite } from '../lib/permissions.js';
 import { peopleByOrg } from '../lib/people.js';
 import { PageBar } from '../components/Layout.jsx';
 import { GroupsButton, TreeOrgName, TreeTools, TriButton } from '../components/TaskTree.jsx';
-import { InvitePanel } from '../components/Invite.jsx';
-import { useDisplay } from '../lib/display.jsx';
-import { Avatar, Icons } from '../components/ui.jsx';
+import { AddMemberHere } from '../components/Invite.jsx';
+import { Icons } from '../components/ui.jsx';
 import PersonAvatar from '../components/PersonAvatar.jsx';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -18,13 +18,13 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
  * Everyone else I share an organization with, grouped by organization (blue headings). Someone in two of
  * my organizations is listed under both, with that organization's role. I'm not listed (by account id):
  * this screen is for finding other people; my own profile is under Me. Only directories of organizations I
- * belong to are ever loaded, and Personal workspaces are never listed (src/lib/people.js).
+ * belong to are ever loaded, and Personal workspaces are never listed (src/lib/people.js). "+ Member" sits beside
+ * each organization the signed-in person may invite into, and those organizations stay listed even with nobody
+ * else in them or no search match. Normal and Tight display show the same tree; Tight is only more compact.
  */
 export default function People() {
-  const { uid, orgs, directory, currentOrg } = useData();
-  const { tight } = useDisplay();
+  const { uid, orgs, directory, can } = useData();
   const [search, setSearch] = useState('');
-  const [inviting, setInviting] = useState(false);
   const searchRef = useRef(null);
   // Lists start open. Closed organizations are remembered for this visit only (see board.js).
   const [closed, setClosed] = useState(() => new Set(readVisit('people', uid)?.closed || []));
@@ -35,7 +35,7 @@ export default function People() {
   const searching = Boolean(search.trim());
   useEffect(() => { if (!searching) setSearchClosed(new Set()); }, [searching]);
   useEffect(() => {
-    const onVisit = (e) => { if (e.detail === 'people') { setClosed(new Set()); setSearch(''); setInviting(false); } };
+    const onVisit = (e) => { if (e.detail === 'people') { setClosed(new Set()); setSearch(''); } };
     window.addEventListener('mh-visit', onVisit);
     return () => window.removeEventListener('mh-visit', onVisit);
   }, []);
@@ -56,7 +56,9 @@ export default function People() {
   const query = search.trim();
   // Everyone but me (by account id). Search and counts use only these.
   const others = peopleByOrg(orgs, directory, undefined, { excludeUid: uid });
-  const groups = peopleByOrg(orgs, directory, (list) => filterMembers(list, search), { searching, excludeUid: uid });
+  const keep = (org) => canInvite(can, org);
+  const groups = peopleByOrg(orgs, directory, (list) => filterMembers(list, search), { searching, excludeUid: uid, keep });
+  const matchCount = groups.reduce((n, g) => n + g.members.length, 0);
   const everyoneCount = new Set(others.flatMap((g) => g.members.map((m) => m.uid))).size;
   const flip = (prev, id) => {
     const next = new Set(prev);
@@ -73,14 +75,8 @@ export default function People() {
 
   return (
     <>
-      <PageBar title="Members">
-        <button type="button" className={`icon-btn${inviting ? ' is-on' : ''}`} aria-expanded={inviting} aria-controls="people-invite"
-          aria-label="Invite member" onClick={() => setInviting((v) => !v)}>
-          <Icons.plus />
-        </button>
-      </PageBar>
+      <PageBar title="Members" />
       <div className="page-body page-tight">
-        {inviting && <div id="people-invite"><InvitePanel defaultOrgId={currentOrg?.id} onCancel={() => setInviting(false)} /></div>}
         {everyoneCount > 4 && (
           <div className="list-tools member-tools" role="search">
             <label className="sr-only" htmlFor="member-search">Search members by name, email or phone</label>
@@ -88,38 +84,15 @@ export default function People() {
               autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
         )}
-        {!tight && groups.length > 0 && (
+        {groups.length > 0 && (
           <TreeTools label="List tools"><GroupsButton label={peopleExpansion(ids, isOpen)} onExpand={() => setAll(true)} onCollapse={() => setAll(false)} /></TreeTools>
         )}
-        {!others.length ? (
-          <p className="empty">No other members.</p>
-        ) : query && !groups.length ? (
+        {query && !matchCount ? (
           <p className="empty">No member matches "{query}". <button type="button" className="textlink" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>Clear search</button></p>
-        ) : tight ? (
-          // Tight display: one row per membership, Org | Member | Role. Someone in two organizations has two rows.
-          <div role="table" className="flat flat-people" aria-label="Members by organization">
-            <div role="rowgroup">
-              <div role="row" className="flat-row flat-head">
-                <span role="columnheader" className="flat-th c-org">Org</span>
-                <span role="columnheader" className="flat-th c-member">Member</span>
-                <span role="columnheader" className="flat-th c-role">Role</span>
-              </div>
-            </div>
-            <div role="rowgroup">
-              {groups.flatMap(({ org, members }) => members.map((m) => (
-                <div role="row" key={`${org.id}:${m.uid}`} className="flat-row">
-                  <span role="cell" className="flat-td c-org ent-org">
-                    <span aria-hidden="true" className="flat-clip">{orgCompactName(org)}</span><span className="sr-only">{orgFullName(org)}</span>
-                  </span>
-                  <span role="cell" className="flat-td c-member">
-                    <Link to={personLink(m, org)} className="stretched flat-title">{m.name}</Link>
-                  </span>
-                  <span role="cell" className="flat-td c-role muted-sm">{orgRoleLabel(m.role)}</span>
-                </div>
-              )))}
-            </div>
-          </div>
-        ) : (
+        ) : !groups.length ? (
+          <p className="empty">No other members.</p>
+        ) : null}
+        {groups.length > 0 && (
           <ul className="tree people-tree" aria-label="Members by organization">
             {groups.map(({ org, members, total }) => {
               const open = isOpen(org.id);
@@ -132,6 +105,8 @@ export default function People() {
                       <TreeOrgName org={org}>{orgFullName(org)}</TreeOrgName>
                       <span className="tree-count">{query ? `${members.length} of ${plural(total, 'member', 'members')}` : plural(total, 'member', 'members')}</span>
                     </span>
+                    {/* Its own button, outside the triangle: opening the form never expands or collapses the row. */}
+                    <span className="row-actions"><AddMemberHere org={org} /></span>
                   </div>
                   <ul id={kids} className="row-list people-list" hidden={!open}>
                     {members.map((m) => (

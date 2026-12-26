@@ -69,7 +69,7 @@ test('Projects and Today: each category over a set of tasks, distinct', () => {
 test('My tasks uses the same categories over my own work', () => {
   const off = myTaskLists(tasks, me);
   assert.deepEqual(ids(off.todo), ['doing-mine', 'todo-mine'], 'To do and In progress, not Waiting');
-  assert.deepEqual(ids(off.waiting), ['gave-sam-waiting', 'waiting-mine'], 'plain Waiting I hold or follow up on');
+  assert.deepEqual(ids(off.waiting), ['waiting-mine'], 'plain Waiting assigned to me; not one I gave Sam');
   assert.deepEqual(ids(off.delegated), ['outside-mine'], 'only outside delegation');
   assert.deepEqual(ids(off.done), ['done-mine']);
   const on = myTaskLists(tasks, me, { includeDone: true });

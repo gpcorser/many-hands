@@ -331,6 +331,11 @@ Rules that apply to everyone:
 - **Personal list from Me.** Me shows **Create Personal list** for anyone without one (including people in no organization), using the same duplicate-safe `ensurePersonalTasks` as the getting-started screen (fixed ids; the rules refuse a second create). Once it exists, Me links to it (**Open Personal list**). Privacy is unchanged: only its owner can read it.
 - **No cascading deletion** in this release: projects and organizations still can't be deleted; archiving and the task/comment deletes stay confirmed.
 
+**Update (focused lists and + Member).**
+- **Today and My tasks hide empty rows.** Both screens build their tree with `focusedBoard` (src/lib/board.js) from exactly the tasks their filters select (`todayFor` / `myTasksFor` in src/lib/today.js): a project only if it holds such a task, an organization only if it holds such a project. The earlier `keepEmpty` option (empty parents kept for their creation buttons) is removed; All Tasks remains the place to see every organization and project. Today's date rules are unchanged. My tasks lists only tasks assigned to me in every category (Waiting and Delegated no longer include follow-ups I created or assigned to others; All Tasks has those).
+- **Tight display has no Mark done** on task rows (Today and My tasks); Edit and Delete stay. Completion and task data are unchanged.
+- **Members: + Member per organization.** `AddMemberHere` (src/components/Invite.jsx) opens the same `InviteForm` for that organization in a dialog, only where `canInvite` allows (the rules agree). The global + button is gone. `peopleByOrg` takes `keep`, so organizations where one may invite stay listed with nobody else in them or no search match. Members now uses the same tree in Tight display (the flat Org | Member | Role table and the remaining flat-table CSS are removed).
+
 **Consequences.**
 - Rules must be deployed before the app: the new app writes `viewer`, creates projects without a roster row and lets administrators create tasks without project membership, which the previous rules refuse.
 - Old cached apps keep working for owners and administrators. Former contributors/managers with the Member role see their edits refused ("You don't have permission…") until an owner makes them Administrator; old apps show the `viewer` role without a label until they update.

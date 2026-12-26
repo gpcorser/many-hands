@@ -3,7 +3,7 @@
 // Reading is organization-wide, so the personal lists below filter by assignee.
 import { todayISO } from './dates.js';
 import { PRIORITY_RANK, priorityOf } from './model.js';
-import { INCLUDE_DONE_CATEGORIES, categoryOf, inCategory } from './categories.js';
+import { INCLUDE_DONE_CATEGORIES, categoryOf, inCategory, includeDoneState } from './categories.js';
 
 const notDone = (t) => t.status !== 'done';
 
@@ -96,6 +96,21 @@ export function myTaskLists(tasks, uid, { includeDone = false } = {}) {
     delegated: followed.filter((t) => categoryOf(t) === 'delegated').sort(byPriorityThenDue),
     done: all.filter((t) => t.status === 'done').reverse(),
   };
+}
+
+/**
+ * What the Today screen lists for its active filters: todayItems (the date rules, unchanged) narrowed to the
+ * category, with Include done as the screen applies it. Today's tree is built from exactly these tasks.
+ */
+export function todayFor(tasks, uid, { now = new Date(), category, includeDone = false }) {
+  const withDone = includeDoneState(category, includeDone).effective;
+  return todayItems(tasks, uid, { now, includeDone: withDone }).filter((i) => inCategory(i.task, category, { includeDone }));
+}
+
+/** What the My tasks screen lists for its active filters (Done always lists finished tasks; only To Do follows the checkbox). */
+export function myTasksFor(tasks, uid, { category, includeDone = false }) {
+  const withDone = includeDoneState(category, includeDone).effective && category !== 'done';
+  return myTaskLists(tasks, uid, { includeDone: withDone })[category];
 }
 
 /** Which My tasks tabs Include done applies to (the same rule on every screen: src/lib/categories.js). */

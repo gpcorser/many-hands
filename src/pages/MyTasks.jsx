@@ -1,17 +1,18 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data.jsx';
-import { myTaskLists } from '../lib/today.js';
+import { myTasksFor } from '../lib/today.js';
 import { AddOrgButton } from '../components/RowActions.jsx';
-import { buildBoard, initialView, openChecker, toggled, viewFor } from '../lib/board.js';
+import { focusedBoard, initialView, openChecker, toggled, viewFor } from '../lib/board.js';
 import { DEFAULT_CATEGORY, TASK_CATEGORIES as VIEWS, includeDoneState } from '../lib/categories.js';
-import { canClaim, canEditIn, canEditTask } from '../lib/permissions.js';
+import { canClaim, canEditTask } from '../lib/permissions.js';
 import { PageBar } from '../components/Layout.jsx';
 import { DoneButton, TakeButton } from '../components/cards.jsx';
 import {
   CategoryBar, IncludeDone, ListToolbar, TaskRowContent, TreeList, TreeTools, taskCountSummary, useVisit,
 } from '../components/TaskTree.jsx';
 import { Icons } from '../components/ui.jsx';
+import { useDisplay } from '../lib/display.jsx';
 
 // The categories (src/lib/categories.js), applied to my own work by myTaskLists.
 // Each visit starts fully expanded, on To Do, with Include done off.
@@ -28,19 +29,16 @@ const EMPTY_WITH_DONE = {
 
 export default function MyTasks() {
   const { uid, tasks, orgs, projects, nameOf, can } = useData();
+  const { tight } = useDisplay();
   const [{ view, category: tab, includeDone }, update] = useVisit('mytasks', uid, FRESH);
   // Done always lists finished tasks, Waiting and Delegated never do; only To Do follows the checkbox.
   const withDone = includeDoneState(tab, includeDone).effective && tab !== 'done';
-  const list = myTaskLists(tasks, uid, { includeDone: withDone })[tab];
+  const list = myTasksFor(tasks, uid, { category: tab, includeDone });
   const listKey = list.map((t) => `${t.id}:${t.status}:${t.assigneeId}`).join('|');
   const board = useMemo(
-    () => buildBoard({
-      orgs, projects, tasks: list, personName: nameOf, includeDone: true, includeArchived: true, onlyWithTasks: true, sort: { key: 'none' },
-      // Organizations where I can create stay listed with their projects, so + Project and + Task are always at hand.
-      keepEmpty: (orgId) => canEditIn(can, orgId),
-    }),
+    () => focusedBoard({ orgs, projects, tasks: list, personName: nameOf }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [orgs, projects, listKey, nameOf, can],
+    [orgs, projects, tasks, listKey, nameOf],
   );
   const n = list.length;
   const doneN = withDone ? list.filter((t) => t.status === 'done').length : 0;
@@ -49,7 +47,8 @@ export default function MyTasks() {
 
   const action = (task) => {
     if (task.status === 'done') return null;
-    if (task.assigneeId === uid && canEditTask(can, task)) return <DoneButton task={task} />;
+    // Tight display has no Mark done; the category still changes in the task's edit form.
+    if (task.assigneeId === uid && canEditTask(can, task)) return tight ? null : <DoneButton task={task} />;
     if (!task.assigneeId && canClaim(can, task)) return <TakeButton task={task} />;
     return null;
   };
@@ -68,7 +67,7 @@ export default function MyTasks() {
           </TreeTools>
         </ListToolbar>
         {!n && <p className="empty">{(withDone && EMPTY_WITH_DONE[tab]) || EMPTY[tab]}</p>}
-        {/* Normal and Tight display: the same tree; Tight is only more compact (CSS). */}
+        {/* Normal and Tight display: the same tree and filtering; Tight is more compact and has no Mark done. */}
         {!board.groups.length ? null : (
           <TreeList board={board} isOpen={isOpen} toggle={(kind, id) => update({ view: toggled(view, kind, id) })} idPrefix="mine"
             label={`${VIEWS[tab]} tasks by organization and project`} summary={taskCountSummary} emptyText="None of your tasks"

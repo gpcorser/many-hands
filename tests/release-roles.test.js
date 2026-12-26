@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { taskFormProblems, taskFormValues, taskSavePlan } from '../src/lib/taskForm.js';
-import { buildBoard, flatRows } from '../src/lib/board.js';
 import { planAction } from '../src/assistant/plan.js';
 import { planViewerRename, reversePlan } from '../scripts/migration/viewer.js';
 
@@ -61,22 +60,6 @@ test('leaving Delegated for To Do clears the outside name; renaming keeps Waitin
 test('a title is required; the problem is named for the field', () => {
   assert.deepEqual(taskFormProblems({ ...taskFormValues(task()), title: '   ' }), { title: 'Enter a title.' });
   assert.deepEqual(taskFormProblems(taskFormValues(task())), {});
-});
-
-// ---------------------------------------------------------------- parents stay, so creation stays at hand
-test('Today and My Tasks keep empty parents only where the person can create', () => {
-  const orgs = [{ id: 'o1', name: 'Garden Club', kind: 'org' }, { id: 'o2', name: 'Choir', kind: 'org' }];
-  const projects = [
-    { id: 'p1', orgId: 'o1', name: 'Spring', status: 'active' },
-    { id: 'p2', orgId: 'o1', name: 'Old', status: 'archived' },
-    { id: 'p3', orgId: 'o2', name: 'Concert', status: 'active' },
-  ];
-  const board = buildBoard({ orgs, projects, tasks: [], personName: () => '', includeArchived: true, onlyWithTasks: true, sort: { key: 'none' }, keepEmpty: (id) => id === 'o1' });
-  assert.deepEqual(board.groups.map((g) => g.org.id), ['o1'], 'viewer-only organizations stay hidden when empty');
-  assert.deepEqual(board.groups[0].projects.map((p) => p.project.id), ['p1'], 'archived projects are not kept');
-  assert.deepEqual(flatRows(board), [], 'no fake task rows');
-  const none = buildBoard({ orgs, projects, tasks: [], personName: () => '', onlyWithTasks: true, sort: { key: 'none' } });
-  assert.equal(none.groups.length, 0, 'unchanged without keepEmpty');
 });
 
 // ---------------------------------------------------------------- the assistant follows the same roles

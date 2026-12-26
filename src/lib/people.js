@@ -35,13 +35,14 @@ export function otherSharedOrgs(person, orgById, contextOrgId) {
  * belongs to appear; Personal workspaces never do. A person in several of them is listed under each, on
  * purpose. matches(members) filters each group (search); groups left empty by a search are dropped.
  * excludeUid leaves that account out of every group (the People screen hides the signed-in person); its
- * counts use what's left, and an organization with nobody else in it is left out. Display only: the
- * membership itself is untouched.
+ * counts use what's left, and an organization with nobody else in it is left out. keep(org) lists an
+ * organization even when it has nobody else in it or no search match (the Members screen keeps those where
+ * the signed-in person may invite, so + Member stays at hand). Display only: the membership itself is untouched.
  * @param {Array} orgs        the viewer's organizations
  * @param {Function} directoryOf orgId -> membership cards ({ uid, name, role, ... }) the viewer may read
  * @returns {Array<{ org, members: Array, total: number }>}
  */
-export function peopleByOrg(orgs, directoryOf, matches = (list) => list, { searching = false, excludeUid = null } = {}) {
+export function peopleByOrg(orgs, directoryOf, matches = (list) => list, { searching = false, excludeUid = null, keep = null } = {}) {
   return orgs
     .filter((org) => org.kind === 'org')
     .map((org) => {
@@ -50,7 +51,7 @@ export function peopleByOrg(orgs, directoryOf, matches = (list) => list, { searc
         .filter((m) => !excludeUid || m.uid !== excludeUid);
       return { org, members: matches(all), total: all.length };
     })
-    .filter((g) => g.total > 0 || !excludeUid)
-    .filter((g) => !searching || g.members.length > 0)
+    .filter((g) => (g.total > 0 || !excludeUid) || Boolean(keep?.(g.org)))
+    .filter((g) => !searching || g.members.length > 0 || Boolean(keep?.(g.org)))
     .sort((a, b) => orgCompactName(a.org).localeCompare(orgCompactName(b.org)) || a.org.name.localeCompare(b.org.name));
 }

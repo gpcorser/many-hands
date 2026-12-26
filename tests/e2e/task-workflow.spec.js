@@ -187,9 +187,11 @@ test('a new person sets up a project and works a task: add, take, comment, deleg
   await page.goto('./#/');
   await expect(page.getByText('Nothing overdue or due today.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Call the caterer', exact: true })).toHaveCount(0);
-  // Today is only what's due: no "Next up", no "Needs someone". + Task stays on the project line, even with nothing due.
+  // Today is only what's due: no "Next up", no "Needs someone". With nothing due, no organization or project
+  // rows either (All Tasks lists them, with their + Task).
   await expect(page.getByRole('button', { name: 'Add task', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add task to Fundraiser' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add task to Fundraiser' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Fundraiser', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /Next up|Needs someone/ })).toHaveCount(0);
 
   // No horizontal scrolling on this screen size.
@@ -674,10 +676,14 @@ test('every main screen has one title and no repeated heading', async ({ page })
     const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     expect(sw, `no sideways scrolling on ${path}`).toBeLessThanOrEqual(cw);
   }
-  // Today: compact date line, no greeting; + Organization at the top, + Project and + Task on their rows.
+  // Today: compact date line, no greeting; + Organization at the top. Nothing is due, so no organization or
+  // project rows (and so no + Project / + Task); All Tasks has them.
   await page.goto('./#/');
   await expect(page.getByRole('heading', { name: /^Hi,/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add organization', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Add project to Heading Club ${id}` })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add task to Spring fair' })).toHaveCount(0);
+  await page.goto('./#/projects');
   await expect(page.getByRole('button', { name: `Add project to Heading Club ${id}` })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add task to Spring fair' })).toBeVisible();
   // The organization page: name once, Invite member opens the form, help opens and closes.
@@ -711,9 +717,12 @@ test('Today and My tasks group by organization and project; + Task on each proje
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page.getByRole('link', { name: 'Bake sale', exact: true })).toBeVisible();
 
-  // My tasks: no generic Add task; + Task sits on each project line, even before I have tasks there.
+  // My tasks: no generic Add task, and no rows before I have tasks (empty projects are on All Tasks only).
   await page.goto('./#/tasks');
   await expect(page.getByRole('button', { name: 'Add task', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: club, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add task to Bake sale' })).toHaveCount(0);
+  await page.goto('./#/projects');
   await page.getByRole('button', { name: 'Add task to Bake sale' }).click();
   dialog = page.getByRole('dialog', { name: 'Add task' });
   await expect(dialog.locator('.where-line')).toHaveText(`In ${club} › Bake sale`);
@@ -724,6 +733,7 @@ test('Today and My tasks group by organization and project; + Task on each proje
   await dialog.getByLabel('Who is responsible?').selectOption({ label: 'Me' });
   await dialog.getByRole('button', { name: 'Add task' }).click();
   await expect(dialog).toBeHidden();
+  await page.goto('./#/tasks');
   // The tree starts fully expanded, so the new task shows at once, under the same column heading.
   await expect(page.getByRole('link', { name: 'Buy flour', exact: true })).toBeVisible();
   await expect(expandButton(page)).toHaveText('Collapse All');
@@ -736,9 +746,9 @@ test('Today and My tasks group by organization and project; + Task on each proje
   await expect(page.getByRole('link', { name: 'Bake sale', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Buy flour', exact: true })).toBeHidden();
   await expect(page.getByRole('link', { name: club, exact: true })).toBeVisible();
-  // A project without my tasks stays listed for someone who may add to it (ADR-018).
-  await expect(page.getByRole('link', { name: 'Spring fair', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add task to Spring fair' })).toBeVisible();
+  // A project without my tasks isn't listed; + Task sits on the project that is.
+  await expect(page.getByRole('link', { name: 'Spring fair', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add task to Bake sale' })).toBeVisible();
 
   // Today: the same tree, only what's due, fully expanded at first; one row with a short "Due today" badge.
   await page.goto('./#/');

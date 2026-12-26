@@ -129,7 +129,7 @@ test('profile photo: choose, preview, save; a fellow member sees it; remove brin
   // Invite a second person and let them join, so there's someone to see the photo.
   const guestEmail = `gil${id}@example.com`;
   await owner.goto('./#/people');
-  await owner.getByRole('button', { name: 'Invite member' }).click();
+  await owner.getByRole('button', { name: new RegExp(`^Add member to Photo Club ${id}`) }).click();
   await owner.getByLabel('Member email').fill(guestEmail);
   await owner.getByRole('button', { name: 'Create invitation' }).click();
   await expect(owner.getByRole('status').filter({ hasText: `Invitation created for ${guestEmail}` })).toBeVisible();

@@ -307,26 +307,27 @@ test('contextual creation and layouts on Today, My Tasks and All Tasks, includin
   await page.getByRole('dialog', { name: 'Add project' }).getByRole('button', { name: 'Create project' }).click();
   await addTaskTo(page, 'Bake sale', 'Buy flour');
 
-  // Today and My Tasks: no task today, but the parents stay with their creation buttons; no generic Add task.
+  // Today and My Tasks: nothing of mine matches, so no organization or project rows at all (no empty parents
+  // just for their creation buttons; All Tasks lists those). + Organization stays.
   for (const [path, heading] of [['./#/', 'Today'], ['./#/tasks', 'My tasks']]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-    await expect(page.getByRole('button', { name: `Add project to ${club}` })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add task to Empty project' })).toBeVisible();
+    await expect(page.locator('main .empty, main .all-clear').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: club, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: `Add project to ${club}` })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add task to Empty project' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Add task', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Add project', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Add organization' })).toBeVisible();
   }
   // Using a row action neither opens nor toggles its row.
-  await page.goto('./#/');
+  await page.goto('./#/projects');
   const toggle = page.getByRole('button', { name: 'Collapse Empty project' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('button', { name: 'Add task to Empty project' }).click();
   await page.getByRole('dialog', { name: 'Add task' }).getByLabel('What needs doing?').fill('Rent tables');
   await page.getByRole('dialog', { name: 'Add task' }).getByRole('button', { name: 'Add task' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'All Tasks' })).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await page.goto('./#/projects');
   await expect(page.getByRole('link', { name: 'Rent tables', exact: true })).toBeVisible(); // in the chosen project
   await shot(page, 'all-tasks-owner', info);
 
@@ -371,7 +372,13 @@ test('contextual creation and layouts on Today, My Tasks and All Tasks, includin
   const widths = info.project.name === 'phone' ? [390, 320] : [1280, 390];
   for (const width of widths) {
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ['./#/projects', './#/tasks', './#/']) {
+    // Today and My Tasks have nothing of Lou's here, so they list no rows in Tight display either.
+    for (const path of ['./#/tasks', './#/']) {
+      await page.goto(path);
+      await expect(page.getByRole('link', { name: club, exact: true })).toHaveCount(0);
+      expect(await noSideScroll(page), `${path} at ${width}px`).toBe(true);
+    }
+    for (const path of ['./#/projects']) {
       await page.goto(path);
       await page.reload(); // a new visit starts fully expanded
       await expect(page.locator('.expand-btn')).toHaveText('Collapse All');

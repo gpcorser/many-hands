@@ -132,7 +132,7 @@ Use two organizations you own or administer, on the emulator or test accounts on
 - [ ] Open a task and Edit profile: the bottom tabs are still there and work. Change a field, then tap a tab: "Discard your unsaved changes?" appears. **Cancel** keeps the text.
 - [ ] Calendar: ‹ Back returns to the screen you came from. Opened from a saved link, it goes to Today. The tabs stay visible.
 - [ ] Projects → search icon: the title reads "Projects › Search". Include done and Include archived sit above the field, and the result count (or "No results") sits right under it. Include archived works with Include done off. Closing search brings back the same open/closed rows.
-- [ ] People → **+** opens Invite member. An ordinary member sees a short "only owners and administrators" note instead. Expand all / Collapse all work.
+- [ ] ~~People → **+** opens Invite member.~~ (superseded: **+ Member** beside each organization) An ordinary member sees a short "only owners and administrators" note instead. Expand all / Collapse all work.
 - [ ] Me: New organization, New project and Invite members each open their form right there.
 - [ ] (Superseded for task screens by ADR-018's update: Tight display keeps the tree.) Me → **Tight display**: People becomes one-line rows. Tapping a row opens it. Dark mode is unaffected. Log out and in: still on for this account, off for another account on the same phone.
 - [ ] With Tight display at the largest text size: no sideways scrolling, and task names are readable.
@@ -185,6 +185,9 @@ Use three synthetic accounts on the emulators: an owner, an administrator and a 
 - [ ] At 320px and in Tight display: + Project / + Task stay on their parent rows; no sideways scrolling; Save/Cancel easy to tap.
 - [ ] Tight display on Today, My tasks and All Tasks: the same tree as normal display (Org > Proj > Tasks, triangles, the button starting at Collapse All, pencil/trash on tasks), just more compact. Opening a task and coming back keeps what was open.
 - [ ] Me with no Personal list: **Create Personal list** opens it; back on Me it says **Open Personal list**. Another account can't open its address.
+- [ ] Today and My tasks list only organizations and projects that hold a matching task (normal and Tight display); a project with no matching task, or an organization with none, doesn't appear. Changing a task's date, category, responsible member or Include done updates the rows. All Tasks still lists everything.
+- [ ] Tight display: no Mark done on task rows; pencil and trash remain (trash asks first). Normal display: Mark done is there.
+- [ ] Members: no + at the top; **+ Member** beside each organization you own or administer opens the invitation for that organization (no picker) and doesn't fold the row. Viewers see no + Member. At 320px it fits.
 - [ ] As an administrator: Members → **Make administrator** on a viewer (asks first). Not shown for administrators or the owner; no role picker. As a viewer: no promotion control.
 
 ## After the production release
